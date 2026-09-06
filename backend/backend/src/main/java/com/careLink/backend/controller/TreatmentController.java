@@ -4,6 +4,7 @@ import com.careLink.backend.dto.*;
 import com.careLink.backend.security.ClinicPrincipal;
 import com.careLink.backend.service.TreatmentService;
 import jakarta.validation.Valid;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.*;
@@ -17,7 +18,9 @@ public class TreatmentController {
     public TreatmentController(TreatmentService service) { this.service = service; }
 
     @GetMapping("/catalog")
-    TreatmentCatalogResponse catalog(@AuthenticationPrincipal ClinicPrincipal principal) { return service.catalog(principal); }
+    TreatmentCatalogResponse catalog(@AuthenticationPrincipal ClinicPrincipal principal, @RequestParam LocalDate date) {
+        return service.catalog(principal, date);
+    }
 
     @GetMapping
     List<TreatmentResponse> list(@AuthenticationPrincipal ClinicPrincipal principal) { return service.list(principal); }

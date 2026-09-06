@@ -10,10 +10,12 @@ import com.careLink.backend.dto.TreatmentResponse;
 import com.careLink.backend.entity.*;
 import com.careLink.backend.exception.ApiException;
 import com.careLink.backend.repository.ClinicStaffRepository;
+import com.careLink.backend.repository.AppointmentRepository;
 import com.careLink.backend.repository.TreatmentRepository;
 import com.careLink.backend.security.ClinicPrincipal;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,7 +24,8 @@ import org.junit.jupiter.api.Test;
 class TreatmentServiceTest {
     TreatmentRepository treatments = mock(TreatmentRepository.class);
     ClinicStaffRepository staff = mock(ClinicStaffRepository.class);
-    TreatmentService service = new TreatmentService(treatments, staff);
+    AppointmentRepository appointments = mock(AppointmentRepository.class);
+    TreatmentService service = new TreatmentService(treatments, staff, appointments);
     ClinicPrincipal principal = new ClinicPrincipal("uid", "clinic@example.com");
     AppUser user = new AppUser("uid", "clinic@example.com", "Admin", "+6012");
     Clinic clinic = new Clinic("Clinic", "REG-TX", "+6012", "clinic@example.com", "Address", "City", "State", "50000",
@@ -33,6 +36,13 @@ class TreatmentServiceTest {
         clinic.setVerificationStatus(VerificationStatus.VERIFIED, null);
         when(staff.findByUserFirebaseUid("uid")).thenReturn(Optional.of(new ClinicStaff(user, clinic)));
         when(treatments.save(any(Treatment.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        ClinicPatient patient = new ClinicPatient(clinic, "PT-10582", "Aisha Lim", "+60123456789",
+                "900101-10-1234", LocalDate.of(1990, 1, 1), "FEMALE", null, null);
+        Appointment appointment = new Appointment(clinic, patient, null, "Dr. Daniel Lee", LocalDate.of(2026, 9, 6),
+                LocalTime.of(10, 0), LocalTime.of(10, 15), "ONLINE", "Fever", 1, null);
+        when(appointments.findFirstByClinicIdAndPatientReferenceAndDoctorNameAndDate(
+                clinic.getId(), "PT-10582", "Dr. Daniel Lee", LocalDate.of(2026, 9, 6)))
+                .thenReturn(Optional.of(appointment));
     }
 
     @Test
@@ -72,8 +82,20 @@ class TreatmentServiceTest {
 
         ApiException error = assertThrows(ApiException.class, () -> service.create(principal, request));
 
-        assertEquals(409, error.getStatus().value());
-        assertTrue(error.getMessage().contains("selected doctor"));
+        assertEquals(400, error.getStatus().value());
+        assertTrue(error.getMessage().contains("booked or queued"));
+    }
+
+    @Test
+    void treatmentCatalogUsesTheSelectedQueueDate() {
+        LocalDate selectedDate = LocalDate.of(2026, 9, 5);
+        when(appointments.findByClinicIdAndDateAndStatusInOrderByStartTimeAsc(
+                clinic.getId(), selectedDate, List.of("WAITING", "IN_CONSULTATION"))).thenReturn(List.of());
+
+        service.catalog(principal, selectedDate);
+
+        verify(appointments).findByClinicIdAndDateAndStatusInOrderByStartTimeAsc(
+                clinic.getId(), selectedDate, List.of("WAITING", "IN_CONSULTATION"));
     }
 
     private TreatmentRequest request(List<PrescriptionRequest> prescriptions) {

@@ -13,13 +13,13 @@ function message(caught: unknown) {
     : 'The treatment request could not be completed.'
 }
 
-function firstForm(catalog: TreatmentCatalog): TreatmentInput {
+function firstForm(catalog: TreatmentCatalog, visitDate: string): TreatmentInput {
   const medication = catalog.medications[0]
-  const doctor = catalog.doctors[0] || ''
-  const patient = catalog.patients.find(option => option.doctorName === doctor)
+  const patient = catalog.patients[0]
+  const doctor = patient?.doctorName || catalog.doctors[0] || ''
   return {
     patientReference: patient?.reference || '', patientName: patient?.name || '',
-    doctorName: doctor, visitDate: today, diagnosis: '', clinicalNotes: '',
+    doctorName: doctor, visitDate, diagnosis: '', clinicalNotes: '',
     consultationFee: 50, prescriptions: medication ? [{ medicationCode: medication.code, dosage: medication.dosages[0], quantity: 1 }] : [],
   }
 }
@@ -34,18 +34,19 @@ export function TreatmentManagementPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [deleting, setDeleting] = useState<Treatment | null>(null)
+  const [queueDate, setQueueDate] = useState(today)
 
   const load = useCallback(async () => {
     setLoading(true); setError('')
     try {
       const [catalogResponse, treatmentResponse] = await Promise.all([
-        api.get<TreatmentCatalog>('/api/treatments/catalog'), api.get<Treatment[]>('/api/treatments'),
+        api.get<TreatmentCatalog>('/api/treatments/catalog', { params: { date: queueDate } }), api.get<Treatment[]>('/api/treatments'),
       ])
       setCatalog(catalogResponse.data); setTreatments(treatmentResponse.data)
-      setForm(current => current || firstForm(catalogResponse.data))
+      setForm(firstForm(catalogResponse.data, queueDate)); setEditingId(null)
     } catch (caught) { setError(message(caught)) }
     finally { setLoading(false) }
-  }, [])
+  }, [queueDate])
 
   useEffect(() => { void load() }, [load])
 
@@ -57,17 +58,18 @@ export function TreatmentManagementPage() {
   const total = medicationSubtotal + (form?.consultationFee || 0)
   const selectedPatient = catalog?.patients.find(patient => patient.reference === form?.patientReference)
   const availablePatients = useMemo(() => catalog?.patients.filter(patient => patient.doctorName === form?.doctorName) || [], [catalog?.patients, form?.doctorName])
+  const datedTreatments = useMemo(() => treatments.filter(treatment => treatment.visitDate === queueDate), [treatments, queueDate])
 
   function startNew() {
     if (!catalog) return
-    setEditingId(null); setForm(firstForm(catalog)); setError(''); setNotice('')
+    setEditingId(null); setForm(firstForm(catalog, queueDate)); setError(''); setNotice('')
   }
 
   function edit(treatment: Treatment) {
     setEditingId(treatment.id)
     setForm({
       patientReference: treatment.patientReference, patientName: treatment.patientName,
-      doctorName: treatment.doctorName, visitDate: treatment.visitDate, diagnosis: treatment.diagnosis,
+      doctorName: treatment.doctorName, visitDate: queueDate, diagnosis: treatment.diagnosis,
       clinicalNotes: treatment.clinicalNotes || '', consultationFee: Number(treatment.consultationFee),
       prescriptions: treatment.prescriptions.map(item => ({ medicationCode: item.medicationCode, dosage: item.dosage, quantity: item.quantity })),
     })
@@ -123,7 +125,7 @@ export function TreatmentManagementPage() {
       if (editingId) await api.put(`/api/treatments/${editingId}`, form)
       else await api.post('/api/treatments', form)
       setNotice(editingId ? 'Treatment record updated successfully.' : 'Treatment completed and saved successfully.')
-      setEditingId(null); if (catalog) setForm(firstForm(catalog)); await load()
+      setEditingId(null); if (catalog) setForm(firstForm(catalog, queueDate)); await load()
     } catch (caught) { setError(message(caught)) }
     finally { setBusy(false) }
   }
@@ -145,7 +147,7 @@ export function TreatmentManagementPage() {
     {loading || !catalog || !form ? <div className="treatment-loading"><span className="slot-loader" />Loading treatment workspace…</div> : <>
       <section className="doctor-context-bar">
         <div><span className="doctor-context-icon">Dr</span><div><span className="eyebrow">Consultation context</span><h2>Which doctor is consulting?</h2><p>The patient queue below is filtered to bookings and walk-ins assigned to this doctor.</p></div></div>
-        <label><span>Consulting doctor</span><select value={form.doctorName} onChange={event => selectDoctor(event.target.value)}>{catalog.doctors.map(doctor => <option key={doctor}>{doctor}</option>)}</select></label>
+        <div className="doctor-filters"><label><span>Queue date</span><input type="date" required max={today} value={queueDate} onChange={event => { if (event.target.value) setQueueDate(event.target.value); setNotice(''); setError('') }} /></label><label><span>Consulting doctor</span><select value={form.doctorName} onChange={event => selectDoctor(event.target.value)}>{catalog.doctors.map(doctor => <option key={doctor}>{doctor}</option>)}</select></label></div>
       </section>
       <form className="consultation-grid" onSubmit={save}>
         <section className="consultation-card patient-card">
@@ -155,7 +157,6 @@ export function TreatmentManagementPage() {
             {selectedPatient ? <div className="patient-summary"><span>{selectedPatient.name.split(' ').map(part => part[0]).join('')}</span><div><strong>{selectedPatient.name}</strong><small>{selectedPatient.reference} · {selectedPatient.details}</small><small>{selectedPatient.appointmentTime} · {selectedPatient.bookingSource === 'ONLINE' ? 'Online booking' : 'Walk-in'}</small><em>Allergies: {selectedPatient.allergies}</em></div></div> : null}
           </div>
           <div className="consultation-fields">
-            <label><span>Visit date</span><input type="date" max={today} required value={form.visitDate} onChange={event => setForm({ ...form, visitDate: event.target.value })} /></label>
             <label className="field-full"><span>Diagnosis</span><input required maxLength={300} placeholder="e.g. Acute upper respiratory infection" value={form.diagnosis} onChange={event => setForm({ ...form, diagnosis: event.target.value })} /></label>
             <label className="field-full"><span>Clinical notes</span><textarea maxLength={4000} placeholder="Symptoms, examination and treatment advice" value={form.clinicalNotes} onChange={event => setForm({ ...form, clinicalNotes: event.target.value })} /></label>
           </div>
@@ -186,9 +187,9 @@ export function TreatmentManagementPage() {
         </aside>
       </form>
 
-      <section className="records-section"><div className="records-heading"><div><span className="eyebrow">Clinic history</span><h2>Saved treatments</h2></div><strong>{treatments.length} record{treatments.length === 1 ? '' : 's'}</strong></div>
-        {treatments.length === 0 ? <div className="records-empty"><span>Rx</span><h3>No treatment records yet</h3><p>Complete the consultation above to save the first record.</p></div>
-          : <div className="treatment-records">{treatments.map(treatment => <article key={treatment.id}><div className="record-patient"><span>{treatment.patientName.split(' ').map(part => part[0]).join('')}</span><div><strong>{treatment.patientName}</strong><small>{treatment.patientReference} · {new Intl.DateTimeFormat('en-MY', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${treatment.visitDate}T00:00:00`))}</small></div></div><div><small>Diagnosis</small><strong>{treatment.diagnosis}</strong><span>{treatment.doctorName}</span></div><div><small>Prescription</small><strong>{treatment.prescriptions.length} medication{treatment.prescriptions.length === 1 ? '' : 's'}</strong><span>{treatment.prescriptions.map(item => item.medicationName).join(', ')}</span></div><div className="record-total"><small>Total</small><strong>{money.format(Number(treatment.totalAmount))}</strong><span>Completed</span></div><div className="record-actions"><button type="button" onClick={() => edit(treatment)}>Edit</button><button className="danger-text" type="button" onClick={() => setDeleting(treatment)}>Delete</button></div></article>)}</div>}
+      <section className="records-section"><div className="records-heading"><div><span className="eyebrow">Clinic history for selected date</span><h2>Saved treatments</h2></div><strong>{datedTreatments.length} record{datedTreatments.length === 1 ? '' : 's'}</strong></div>
+        {datedTreatments.length === 0 ? <div className="records-empty"><span>Rx</span><h3>No treatment records for this date</h3><p>Complete a consultation to save the first record for the selected queue date.</p></div>
+          : <div className="treatment-records">{datedTreatments.map(treatment => <article key={treatment.id}><div className="record-patient"><span>{treatment.patientName.split(' ').map(part => part[0]).join('')}</span><div><strong>{treatment.patientName}</strong><small>{treatment.patientReference}</small></div></div><div><small>Diagnosis</small><strong>{treatment.diagnosis}</strong><span>{treatment.doctorName}</span></div><div><small>Prescription</small><strong>{treatment.prescriptions.length} medication{treatment.prescriptions.length === 1 ? '' : 's'}</strong><span>{treatment.prescriptions.map(item => item.medicationName).join(', ')}</span></div><div className="record-total"><small>Total</small><strong>{money.format(Number(treatment.totalAmount))}</strong><span>Completed</span></div><div className="record-actions"><button type="button" onClick={() => edit(treatment)}>Edit</button><button className="danger-text" type="button" onClick={() => setDeleting(treatment)}>Delete</button></div></article>)}</div>}
       </section>
     </>}
   </section>

@@ -56,6 +56,11 @@ public class AppointmentSlot {
     public String getDoctorName() { return doctorName; }
     public int getCapacity() { return capacity; }
     public int getBookedCount() { return bookedCount; }
+    public void book() {
+        if (bookedCount >= capacity) throw new IllegalStateException("Appointment slot is full.");
+        bookedCount++;
+        updatedAt = Instant.now();
+    }
     public String getAppointmentType() { return appointmentType; }
     public boolean isAvailable() { return available; }
 }

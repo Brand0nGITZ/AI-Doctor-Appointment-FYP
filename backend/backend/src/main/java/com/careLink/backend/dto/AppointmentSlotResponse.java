@@ -18,6 +18,7 @@ public record AppointmentSlotResponse(
 ) {
     public static AppointmentSlotResponse from(AppointmentSlot slot) {
         return new AppointmentSlotResponse(slot.getId(), slot.getDate(), slot.getStartTime(), slot.getEndTime(),
-                slot.getDoctorName(), slot.getCapacity(), slot.getBookedCount(), slot.getAppointmentType(), slot.isAvailable());
+                slot.getDoctorName(), slot.getCapacity(), slot.getBookedCount(), slot.getAppointmentType(),
+                slot.isAvailable() && slot.getBookedCount() < slot.getCapacity());
     }
 }

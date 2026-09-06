@@ -1,0 +1,39 @@
+package com.careLink.backend.repository;
+
+import com.careLink.backend.entity.Appointment;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+public interface AppointmentRepository extends JpaRepository<Appointment, UUID> {
+    List<Appointment> findByClinicIdAndDateBetweenOrderByDateAscStartTimeAsc(UUID clinicId, LocalDate from, LocalDate to);
+    List<Appointment> findByClinicIdAndDateAndStatusInOrderByStartTimeAsc(UUID clinicId, LocalDate date, Collection<String> statuses);
+    Optional<Appointment> findFirstByClinicIdAndPatientReferenceAndDoctorNameAndDate(UUID clinicId, String reference, String doctorName, LocalDate date);
+
+    @Query("select coalesce(max(a.queueNumber), 0) from Appointment a where a.clinic.id = :clinicId and a.date = :date")
+    int maxQueueNumber(@Param("clinicId") UUID clinicId, @Param("date") LocalDate date);
+
+    @Query("""
+            select count(a) > 0 from Appointment a
+            where a.clinic.id = :clinicId and a.date = :date and lower(a.doctorName) = lower(:doctorName)
+              and a.status <> 'CANCELLED' and a.startTime < :endTime and a.endTime > :startTime
+            """)
+    boolean hasDoctorOverlap(@Param("clinicId") UUID clinicId, @Param("date") LocalDate date,
+                             @Param("doctorName") String doctorName, @Param("startTime") LocalTime startTime,
+                             @Param("endTime") LocalTime endTime);
+
+    @Query("""
+            select count(a) > 0 from Appointment a
+            where a.clinic.id = :clinicId and a.patient.id = :patientId and a.date = :date
+              and a.status <> 'CANCELLED' and a.startTime < :endTime and a.endTime > :startTime
+            """)
+    boolean hasPatientOverlap(@Param("clinicId") UUID clinicId, @Param("patientId") UUID patientId,
+                              @Param("date") LocalDate date, @Param("startTime") LocalTime startTime,
+                              @Param("endTime") LocalTime endTime);
+}

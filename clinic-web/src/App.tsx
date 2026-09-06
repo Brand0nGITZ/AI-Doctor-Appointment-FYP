@@ -10,6 +10,7 @@ import type { ApiErrorBody } from './types'
 import { ClinicLayout } from './ClinicLayout'
 import { SlotManagementPage } from './SlotManagementPage'
 import { TreatmentManagementPage } from './TreatmentManagementPage'
+import { AnalyticsDashboardPage } from './AnalyticsDashboardPage'
 import './styles.css'
 
 function Shell({ children, compact = false }: { children: ReactNode; compact?: boolean }) {
@@ -93,4 +94,4 @@ function DashboardPage() {
 
 function NotFoundPage() { return <div className="not-found"><span className="brand-mark">+</span><h1>Page not found</h1><p>The page you requested does not exist.</p><Link className="primary link-button" to="/clinic/login">Return to clinic portal</Link></div> }
 
-export default function App() { return <AuthProvider><BrowserRouter><Routes><Route path="/" element={<Navigate to="/clinic/login" replace />} /><Route path="/clinic/login" element={<GuestRoute><LoginPage /></GuestRoute>} /><Route path="/clinic/forgot-password" element={<GuestRoute><ForgotPasswordPage /></GuestRoute>} /><Route path="/clinic/register" element={<RegistrationRoute><RegisterPage /></RegistrationRoute>} /><Route path="/clinic/application-status" element={<StatusRoute><StatusPage /></StatusRoute>} /><Route path="/clinic/dashboard" element={<DashboardRoute><DashboardPage /></DashboardRoute>} /><Route path="/clinic/slots" element={<DashboardRoute><SlotManagementPage /></DashboardRoute>} /><Route path="/clinic/treatments" element={<DashboardRoute><TreatmentManagementPage /></DashboardRoute>} /><Route path="*" element={<NotFoundPage />} /></Routes></BrowserRouter></AuthProvider> }
+export default function App() { return <AuthProvider><BrowserRouter><Routes><Route path="/" element={<Navigate to="/clinic/login" replace />} /><Route path="/clinic/login" element={<GuestRoute><LoginPage /></GuestRoute>} /><Route path="/clinic/forgot-password" element={<GuestRoute><ForgotPasswordPage /></GuestRoute>} /><Route path="/clinic/register" element={<RegistrationRoute><RegisterPage /></RegistrationRoute>} /><Route path="/clinic/application-status" element={<StatusRoute><StatusPage /></StatusRoute>} /><Route path="/clinic/dashboard" element={<DashboardRoute><AnalyticsDashboardPage /></DashboardRoute>} /><Route path="/clinic/slots" element={<DashboardRoute><SlotManagementPage /></DashboardRoute>} /><Route path="/clinic/treatments" element={<DashboardRoute><TreatmentManagementPage /></DashboardRoute>} /><Route path="*" element={<NotFoundPage />} /></Routes></BrowserRouter></AuthProvider> }

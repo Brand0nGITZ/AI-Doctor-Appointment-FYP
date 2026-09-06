@@ -25,10 +25,16 @@ public class ClinicAccessService {
 
     @Transactional(readOnly = true)
     public DashboardSummaryResponse dashboard(ClinicPrincipal principal) {
+        Clinic clinic = verifiedClinic(principal);
+        return new DashboardSummaryResponse(clinic.getId(), clinic.getName(), "Your verified clinic dashboard is ready.");
+    }
+
+    @Transactional(readOnly = true)
+    public Clinic verifiedClinic(ClinicPrincipal principal) {
         Clinic clinic = membership(principal).getClinic();
         if (clinic.getVerificationStatus() != VerificationStatus.VERIFIED)
             throw new ApiException(HttpStatus.FORBIDDEN, "Clinic verification is required before dashboard access.");
-        return new DashboardSummaryResponse(clinic.getId(), clinic.getName(), "Your verified clinic dashboard is ready.");
+        return clinic;
     }
 
     private ClinicStaff membership(ClinicPrincipal principal) {

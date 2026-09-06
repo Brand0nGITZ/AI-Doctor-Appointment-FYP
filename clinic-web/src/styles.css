@@ -143,6 +143,7 @@ form { display: grid; gap: 18px; }
 .slots-header { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 32px; }
 .slots-header h1 { margin: 0 0 7px; font-size: 28px; line-height: 1.2; letter-spacing: -.025em; }
 .slots-header p { margin: 0; color: var(--muted); font-size: 12px; }
+.slots-header-actions { display: flex; align-items: center; gap: 10px; }
 .add-slot { min-width: 126px; padding: 12px 18px; box-shadow: none; }
 .add-slot span { margin-right: 7px; font-size: 17px; }
 .slots-alert { margin: -16px 0 22px; }
@@ -183,9 +184,30 @@ form { display: grid; gap: 18px; }
 .slot-time span, .slot-details span { color: var(--muted); font-size: 9px; }
 .slot-details strong { overflow: hidden; text-overflow: ellipsis; font-size: 11px; white-space: nowrap; }
 .slot-details small { margin-top: 7px; color: var(--deep); font-size: 8px; }
+.slot-patient { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 8px; border-radius: 8px; background: #eef9f7; }
+.slot-patient > span { display: grid; place-items: center; min-width: 30px; height: 30px; border-radius: 50%; color: white; background: var(--teal); font-size: 9px; font-weight: 800; }
+.slot-patient div { min-width: 0; display: grid; }
+.slot-patient div strong { font-size: 10px; }
+.slot-patient div small { margin-top: 2px; color: var(--muted); font-size: 8px; text-transform: capitalize; }
 .slot-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 7px; padding-top: 8px; border-top: 1px solid #edf1f3; }
 .slot-actions button { padding: 5px 9px; border: 1px solid var(--line); border-radius: 6px; color: var(--deep); background: white; font-size: 9px; font-weight: 600; }
 .slot-actions button.danger-text { color: #bd3e47; }
+.patient-queue-card { margin-top: 24px; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: white; box-shadow: 0 2px 8px rgba(16,33,58,.025); }
+.patient-queue-card > header { min-height: 84px; padding: 19px 22px; display: flex; align-items: center; justify-content: space-between; gap: 20px; border-bottom: 1px solid var(--line); }
+.patient-queue-card h2 { margin: 5px 0 0; font-size: 16px; letter-spacing: -.01em; }
+.patient-queue-card > header > strong { padding: 7px 12px; border-radius: 999px; color: var(--deep); background: var(--mint); font-size: 10px; }
+.patient-queue-card .slot-empty { min-height: 210px; }
+.patient-queue-list { display: grid; }
+.patient-queue-list article { display: grid; grid-template-columns: 48px 105px minmax(170px, 1.35fr) minmax(165px, 1fr) 112px; gap: 16px; align-items: center; min-height: 75px; padding: 13px 22px; border-bottom: 1px solid #edf1f3; }
+.patient-queue-list article:last-child { border-bottom: 0; }
+.queue-number { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; color: white; background: var(--teal); font-size: 10px; font-weight: 700; }
+.queue-time, .queue-patient, .queue-doctor { min-width: 0; display: grid; }
+.queue-time strong, .queue-patient strong, .queue-doctor strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.queue-time span, .queue-patient span, .queue-doctor span { overflow: hidden; color: var(--muted); font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
+.queue-status { justify-self: end; padding: 6px 9px; border-radius: 999px; color: #9a6700; background: #fff7d6; font-size: 8px; font-weight: 700; text-transform: capitalize; }
+.queue-status.completed { color: #12715f; background: #e1f7ef; }
+.queue-status.cancelled { color: #ae3540; background: #fff0ef; }
+.queue-status.in-consultation { color: #315b9c; background: #edf4ff; }
 .slot-modal-backdrop { position: fixed; inset: 0; z-index: 50; padding: 24px; display: grid; place-items: center; background: rgba(16,33,58,.42); backdrop-filter: blur(2px); }
 .slot-modal { width: min(680px, 100%); max-height: calc(100vh - 48px); overflow: auto; padding: 28px; border-radius: 16px; background: white; box-shadow: 0 22px 60px rgba(16,33,58,.18); }
 .slot-modal > header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 24px; }
@@ -201,6 +223,18 @@ form { display: grid; gap: 18px; }
 .availability-toggle input { width: 42px; height: 22px; accent-color: var(--teal); }
 .live-note { grid-column: 1 / -1; margin: 0; padding: 11px 13px; border-radius: 8px; color: var(--deep); background: var(--mint); font-size: 10px; }
 .slot-modal footer { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 10px; margin-top: 7px; }
+.walk-in-modal { width: min(880px, 100%); }
+.walk-in-intro { margin: -12px 0 20px; color: var(--muted); font-size: 12px; }
+.walk-in-form { display: grid; gap: 20px; }
+.walk-in-form fieldset { min-width: 0; margin: 0; padding: 18px; display: grid; grid-template-columns: 1fr 1fr; gap: 15px 18px; border: 1px solid var(--line); border-radius: 12px; }
+.walk-in-form legend { padding: 0 8px; color: var(--deep); font-size: 13px; font-weight: 800; }
+.walk-in-form label { display: grid; gap: 7px; color: #304f4d; font-size: 11px; font-weight: 700; }
+.walk-in-form input, .walk-in-form select, .walk-in-form textarea { box-sizing: border-box; min-width: 0; width: 100%; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: white; outline: none; }
+.walk-in-form input, .walk-in-form select { height: 42px; padding: 0 11px; }
+.walk-in-form textarea { min-height: 72px; padding: 10px 11px; resize: vertical; }
+.walk-in-form input:focus, .walk-in-form select:focus, .walk-in-form textarea:focus { border-color: var(--teal); box-shadow: 0 0 0 3px rgba(0,156,143,.1); }
+.walk-in-form .field-full { grid-column: 1 / -1; }
+.availability-note { margin: 0; padding: 10px 12px; border-radius: 8px; color: #24655f; background: #eaf8f5; font-size: 10px; line-height: 1.5; }
 .secondary, .danger-button { padding: 11px 18px; border-radius: 8px; font-weight: 600; }
 .secondary { border: 1px solid var(--line); color: var(--ink); background: white; }
 .danger-button { border: 0; color: white; background: #d64550; }
@@ -211,6 +245,47 @@ form { display: grid; gap: 18px; }
 .delete-symbol { margin: auto; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; color: #bd3e47; background: #fff0ef; font-size: 22px; font-weight: 700; }
 .delete-modal footer { margin-top: 24px; justify-content: center; }
 .dashboard-cta { margin-top: 30px; }
+
+/* Analytics dashboard — adapted from Figma 07 Analytics Dashboard */
+.analytics-page { max-width: 1192px; margin: auto; padding: 48px 40px 72px; }
+.analytics-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 28px; margin-bottom: 30px; }
+.analytics-header h1 { margin: 0 0 7px; font-size: 28px; line-height: 1.2; letter-spacing: -.025em; }
+.analytics-header p { margin: 0; color: var(--muted); font-size: 12px; }
+.analytics-controls { display: flex; align-items: flex-end; gap: 9px; }
+.analytics-controls label { display: grid; gap: 5px; color: var(--muted); font-size: 9px; font-weight: 600; }
+.analytics-controls input { height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: white; }
+.analytics-controls .secondary { height: 40px; padding: 0 14px; }
+.analytics-controls .secondary:disabled { opacity: .55; cursor: not-allowed; }
+.analytics-alert { margin: 0 0 22px; }
+.analytics-loading { min-height: 420px; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--muted); font-size: 12px; }
+.analytics-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 22px; }
+.analytics-kpis article, .analytics-card { border: 1px solid var(--line); border-radius: 16px; background: white; box-shadow: 0 2px 8px rgba(16,33,58,.025); }
+.analytics-kpis article { min-height: 138px; padding: 22px; display: grid; align-content: space-between; }
+.analytics-kpis span { color: var(--muted); font-size: 10px; font-weight: 600; }
+.analytics-kpis strong { color: var(--ink); font-size: 28px; line-height: 1.1; letter-spacing: -.035em; }
+.analytics-kpis small { color: #8390a0; font-size: 8px; }
+.analytics-kpis article:last-child strong { color: var(--deep); font-size: 23px; }
+.analytics-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(285px, .8fr); gap: 22px; }
+.analytics-card { min-height: 350px; padding: 24px; }
+.analytics-card > header { display: flex; justify-content: space-between; gap: 18px; }
+.analytics-card h2 { margin: 0 0 4px; font-size: 16px; letter-spacing: -.015em; }
+.analytics-card header p, .analytics-card header > span { margin: 0; color: var(--muted); font-size: 8px; }
+.trend-chart { height: 255px; margin-top: 22px; padding: 12px 4px 0; background: repeating-linear-gradient(to bottom, transparent 0, transparent 62px, #edf1f3 63px); }
+.trend-chart svg { width: 100%; height: 218px; overflow: visible; }
+.chart-axis { stroke: #dfe7eb; stroke-width: .5; }
+.chart-line { fill: none; stroke: var(--teal); stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
+.trend-chart circle { fill: white; stroke: var(--teal); stroke-width: .7; vector-effect: non-scaling-stroke; }
+.chart-labels { display: flex; justify-content: space-between; color: #8491a1; font-size: 8px; }
+.outcomes-card { display: grid; align-content: start; gap: 22px; }
+.outcome-row { display: grid; gap: 8px; }
+.outcome-row > div:first-child { display: flex; justify-content: space-between; color: var(--muted); font-size: 10px; }
+.outcome-row strong { color: var(--ink); }
+.outcome-track { height: 7px; overflow: hidden; border-radius: 999px; background: #edf1f3; }
+.outcome-track span { display: block; height: 100%; border-radius: inherit; background: var(--teal); }
+.outcome-track .cancelled { background: #f59e8b; }
+.outcome-track .no-show { background: #f3c364; }
+.outcome-track .upcoming { background: #6fa6dd; }
+.analytics-refreshed { margin: 18px 2px 0; color: #8b97a6; text-align: right; font-size: 8px; }
 
 /* Treatment consultation — extends the Figma Clinic Operations treatment flow */
 .treatment-page { max-width: 1192px; margin: auto; padding: 48px 40px 72px; }
@@ -226,8 +301,10 @@ form { display: grid; gap: 18px; }
 .doctor-context-bar h2 { margin: 3px 0 2px; font-size: 16px; }
 .doctor-context-bar p { margin: 0; color: var(--muted); font-size: 9px; }
 .doctor-context-bar label { width: min(310px, 42%); display: grid; gap: 6px; color: #304f4d; font-size: 10px; font-weight: 600; }
-.doctor-context-bar select { width: 100%; height: 43px; padding: 0 12px; border: 1px solid #9bd8d1; border-radius: 8px; color: var(--ink); background: white; outline: none; }
-.doctor-context-bar select:focus { border-color: var(--teal); box-shadow: 0 0 0 3px rgba(0,156,143,.1); }
+.doctor-context-bar .doctor-filters { min-width: 430px; display: grid; grid-template-columns: 150px minmax(230px, 1fr); align-items: end; gap: 12px; }
+.doctor-context-bar .doctor-filters label { width: auto; }
+.doctor-context-bar select, .doctor-context-bar input { box-sizing: border-box; width: 100%; height: 43px; padding: 0 12px; border: 1px solid #9bd8d1; border-radius: 8px; color: var(--ink); background: white; outline: none; }
+.doctor-context-bar select:focus, .doctor-context-bar input:focus { border-color: var(--teal); box-shadow: 0 0 0 3px rgba(0,156,143,.1); }
 .consultation-grid { display: grid; grid-template-columns: minmax(0, 1fr) 310px; gap: 22px; align-items: start; }
 .consultation-card, .price-card, .records-section { border: 1px solid var(--line); border-radius: 14px; background: white; box-shadow: 0 2px 8px rgba(16,33,58,.025); }
 .consultation-card { padding: 24px; }
@@ -315,15 +392,26 @@ form { display: grid; gap: 18px; }
   .clinic-account { display: none; }
   .slots-page { padding: 34px 18px 60px; }
   .slot-workspace { grid-template-columns: 1fr; }
+  .patient-queue-list article { grid-template-columns: 44px 90px minmax(150px, 1fr) 105px; }
+  .queue-doctor { grid-column: 3; }
+  .queue-status { grid-column: 4; grid-row: 1; }
   .calendar-card { overflow-x: auto; }
   .calendar-toolbar, .weekday-row, .month-grid { min-width: 580px; }
   .daily-panel { min-height: 360px; }
   .slot-empty { min-height: 270px; }
   .slot-form { grid-template-columns: 1fr; }
   .availability-toggle, .live-note, .slot-modal footer { grid-column: 1; }
+  .walk-in-form fieldset { grid-template-columns: 1fr; }
+  .walk-in-form .field-full { grid-column: 1; }
   .treatment-page { padding: 34px 18px 60px; }
+  .analytics-page { padding: 34px 18px 60px; }
+  .analytics-header { align-items: stretch; flex-direction: column; }
+  .analytics-controls { flex-wrap: wrap; }
+  .analytics-kpis { grid-template-columns: repeat(2, 1fr); }
+  .analytics-grid { grid-template-columns: 1fr; }
   .doctor-context-bar { align-items: stretch; flex-direction: column; }
   .doctor-context-bar label { width: 100%; }
+  .doctor-context-bar .doctor-filters { min-width: 0; grid-template-columns: 1fr 1fr; }
   .consultation-grid { grid-template-columns: 1fr; }
   .patient-card, .prescription-card, .price-card { grid-column: 1; }
   .price-card { grid-row: auto; position: static; }
@@ -339,11 +427,13 @@ form { display: grid; gap: 18px; }
   .clinic-logo { display: none; }
   .clinic-nav { justify-content: flex-start; }
   .slots-header { align-items: flex-start; }
+  .slots-header-actions { align-items: stretch; flex-direction: column-reverse; }
   .slots-header h1 { font-size: 23px; }
   .add-slot { min-width: auto; padding: 10px 12px; }
   .slot-modal { padding: 22px 18px; }
   .treatment-header { display: block; }
   .prototype-pill { display: inline-block; margin-top: 14px; }
+  .doctor-context-bar .doctor-filters { grid-template-columns: 1fr; }
   .consultation-card, .price-card, .records-section { padding: 18px; }
   .patient-select-row, .consultation-fields { grid-template-columns: 1fr; }
   .field-full { grid-column: 1; }

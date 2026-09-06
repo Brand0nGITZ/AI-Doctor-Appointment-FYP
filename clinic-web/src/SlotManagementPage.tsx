@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import axios from 'axios'
 import { api } from './api'
 import { ClinicLayout } from './ClinicLayout'
-import type { ApiErrorBody, AppointmentSlot, AppointmentSlotInput } from './types'
+import { WalkInRegistrationModal } from './WalkInRegistrationModal'
+import type { ApiErrorBody, AppointmentSlot, AppointmentSlotInput, QueueAppointment } from './types'
 
 const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const prototypeDoctors = ['Dr. Aisha Rahman', 'Dr. Daniel Lee', 'Dr. Nur Izzati'] as const
@@ -34,7 +35,8 @@ function calendarDays(month: Date) {
 
 function displayTime(value: string) {
   const [hour, minute] = value.slice(0, 5).split(':').map(Number)
-  return new Intl.DateTimeFormat('en-MY', { hour: 'numeric', minute: '2-digit' }).format(new Date(2000, 0, 1, hour, minute))
+  const period = hour >= 12 ? 'pm' : 'am'
+  return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${period}`
 }
 
 function slotLengthMinutes(startTime: string, endTime: string) {
@@ -52,6 +54,7 @@ export function SlotManagementPage() {
   const [month, setMonth] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1))
   const [selectedDate, setSelectedDate] = useState(() => isoDate(today))
   const [slots, setSlots] = useState<AppointmentSlot[]>([])
+  const [appointments, setAppointments] = useState<QueueAppointment[]>([])
   const [loading, setLoading] = useState(true)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -59,13 +62,17 @@ export function SlotManagementPage() {
   const [selectedSlot, setSelectedSlot] = useState<AppointmentSlot | null>(null)
   const [form, setForm] = useState<AppointmentSlotInput>({ ...defaultForm, date: selectedDate })
   const [busy, setBusy] = useState(false)
+  const [walkInOpen, setWalkInOpen] = useState(false)
   const range = useMemo(() => monthRange(month), [month])
 
   const loadSlots = useCallback(async () => {
     setLoading(true); setError('')
     try {
-      const response = await api.get<AppointmentSlot[]>('/api/clinic-slots', { params: range })
-      setSlots(response.data)
+      const [slotResponse, appointmentResponse] = await Promise.all([
+        api.get<AppointmentSlot[]>('/api/clinic-slots', { params: range }),
+        api.get<QueueAppointment[]>('/api/appointments', { params: range }),
+      ])
+      setSlots(slotResponse.data); setAppointments(appointmentResponse.data)
     } catch (caught) { setError(errorMessage(caught)) }
     finally { setLoading(false) }
   }, [range])
@@ -79,6 +86,9 @@ export function SlotManagementPage() {
     return counts
   }, [slots])
   const dailySlots = useMemo(() => slots.filter(slot => slot.date === selectedDate), [slots, selectedDate])
+  const dailyAppointments = useMemo(() => appointments.filter(appointment => appointment.date === selectedDate), [appointments, selectedDate])
+  const orderedDailyAppointments = useMemo(() => [...dailyAppointments].sort((left, right) =>
+    left.startTime.localeCompare(right.startTime) || left.queueNumber - right.queueNumber), [dailyAppointments])
 
   function changeMonth(offset: number) {
     const next = new Date(month.getFullYear(), month.getMonth() + offset, 1)
@@ -127,7 +137,7 @@ export function SlotManagementPage() {
     <section className="slots-page">
       <header className="slots-header">
         <div><h1>Appointment slots</h1><p>Create, edit and remove availability as separate actions.</p></div>
-        <button className="primary add-slot" type="button" onClick={openCreate}><span>+</span> Add slot</button>
+        <div className="slots-header-actions"><button className="secondary" type="button" onClick={() => setWalkInOpen(true)}>Register walk-in</button><button className="primary add-slot" type="button" onClick={openCreate}><span>+</span> Add slot</button></div>
       </header>
       {notice ? <div className="alert success slots-alert">{notice}</div> : null}
       {error && mode === null ? <div className="alert error slots-alert">{error}</div> : null}
@@ -150,16 +160,28 @@ export function SlotManagementPage() {
           </div>
         </section>
         <aside className="daily-panel">
-          <header><div><span className="eyebrow">Selected date</span><h2>{selectedLabel}</h2></div><strong>{dailySlots.length}</strong></header>
+          <header><div><span className="eyebrow">Selected date</span><h2>{selectedLabel}</h2></div><strong>{dailyAppointments.length} patient{dailyAppointments.length === 1 ? '' : 's'}</strong></header>
           {loading ? <div className="slot-empty"><span className="slot-loader" />Loading slots…</div>
             : dailySlots.length === 0 ? <div className="slot-empty"><span className="empty-calendar">□</span><h3>No slots yet</h3><p>Create availability for this date.</p><button type="button" onClick={openCreate}>+ Add a slot</button></div>
             : <div className="daily-list">{dailySlots.map(slot => <article className={slot.available ? '' : 'unavailable'} key={slot.id}>
                 <div className="slot-time"><strong>{displayTime(slot.startTime)}</strong><span>to {displayTime(slot.endTime)}</span></div>
-                <div className="slot-details"><strong>{slot.doctorName}</strong><span>{slot.appointmentType}</span><small>{slot.bookedCount}/{slot.capacity} booked · {slot.available ? 'Available' : 'Unavailable'}</small></div>
+                <div className="slot-details"><strong>{slot.doctorName}</strong><span>{slot.appointmentType}</span><small>{slot.bookedCount}/{slot.capacity} booked · {slot.bookedCount >= slot.capacity ? 'Full' : slot.available ? 'Available' : 'Unavailable'}</small></div>
                 <div className="slot-actions"><button type="button" onClick={() => openEdit(slot)}>Edit</button><button className="danger-text" type="button" onClick={() => openDelete(slot)}>Delete</button></div>
               </article>)}</div>}
         </aside>
       </div>
+      <section className="patient-queue-card">
+        <header><div><span className="eyebrow">Shared appointment queue</span><h2>{selectedLabel}</h2></div><strong>{orderedDailyAppointments.length} patient{orderedDailyAppointments.length === 1 ? '' : 's'}</strong></header>
+        {loading ? <div className="slot-empty"><span className="slot-loader" />Loading queue…</div>
+          : orderedDailyAppointments.length === 0 ? <div className="slot-empty"><h3>No patients in this queue</h3><p>Online bookings and registered walk-ins will appear here.</p></div>
+          : <div className="patient-queue-list">{orderedDailyAppointments.map(appointment => <article key={appointment.id}>
+              <div className="queue-number">Q{appointment.queueNumber}</div>
+              <div className="queue-time"><strong>{displayTime(appointment.startTime)}</strong><span>to {displayTime(appointment.endTime)}</span></div>
+              <div className="queue-patient"><strong>{appointment.patientName}</strong><span>{appointment.visitReason}</span></div>
+              <div className="queue-doctor"><strong>{appointment.doctorName}</strong><span>{appointment.bookingSource === 'WALK_IN' ? 'Walk-in' : 'Online booking'}</span></div>
+              <span className={`queue-status ${appointment.status.toLowerCase().replace('_', '-')}`}>{appointment.status.replace('_', ' ')}</span>
+            </article>)}</div>}
+      </section>
     </section>
 
     {mode === 'create' || mode === 'edit' ? <div className="slot-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) closeEditor() }}>
@@ -188,5 +210,6 @@ export function SlotManagementPage() {
         <footer><button className="secondary" type="button" onClick={closeEditor}>Cancel</button><button className="danger-button" type="button" disabled={busy || selectedSlot.bookedCount > 0} onClick={remove}>{busy ? 'Deleting…' : 'Delete slot'}</button></footer>
       </section>
     </div> : null}
+    {walkInOpen ? <WalkInRegistrationModal selectedDate={selectedDate} onClose={() => setWalkInOpen(false)} onSaved={message => { setWalkInOpen(false); setNotice(message); void loadSlots() }} /> : null}
   </ClinicLayout>
 }
