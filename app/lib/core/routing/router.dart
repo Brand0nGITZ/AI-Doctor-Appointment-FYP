@@ -2,49 +2,202 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:patient_app/features/auth/presentation/login_screen.dart';
 import 'package:patient_app/features/auth/presentation/register_screen.dart';
+import 'package:patient_app/features/auth/presentation/password_recovery_screens.dart';
 import 'package:patient_app/features/home/presentation/home_screen.dart';
+import 'package:patient_app/features/home/presentation/reminder_screens.dart';
 import 'package:patient_app/features/chatbot/presentation/chat_screen.dart';
+import 'package:patient_app/features/chatbot/presentation/chat_history_screen.dart';
 import 'package:patient_app/features/booking/presentation/booking_screen.dart';
+import 'package:patient_app/features/booking/domain/booking_models.dart';
+import 'package:patient_app/features/booking/presentation/appointment_flow_screens.dart';
+import 'package:patient_app/features/booking/presentation/appointment_management_screens.dart';
 import 'package:patient_app/features/payments/presentation/payment_screen.dart';
+import 'package:patient_app/features/payments/presentation/payment_flow_screens.dart';
+import 'package:patient_app/features/payments/presentation/payment_support_screens.dart';
+import 'package:patient_app/features/auth/presentation/auth_provider.dart';
+import 'package:patient_app/features/auth/presentation/profile_screen.dart';
+import 'package:patient_app/features/records/domain/medical_record.dart';
+import 'package:patient_app/features/records/presentation/records_screens.dart';
 
-final GoRouter appRouter = GoRouter(
-  initialLocation: '/login',
-  routes: <RouteBase>[
-    GoRoute(
-      path: '/login',
-      builder: (BuildContext context, GoRouterState state) {
-        return const LoginScreen();
+GoRouter createAppRouter(AuthProvider auth) => GoRouter(
+      initialLocation: '/login',
+      refreshListenable: auth,
+      redirect: (context, state) {
+        final path = state.uri.path;
+        if (auth.restoring) return path == '/startup' ? null : '/startup';
+        final publicPage = path == '/login' ||
+            path == '/register' ||
+            path == '/forgot-password' ||
+            path == '/reset-link-sent';
+        if (auth.currentUser == null) return publicPage ? null : '/login';
+        if (publicPage || path == '/startup') return '/home';
+        return null;
       },
-    ),
-    GoRoute(
-      path: '/register',
-      builder: (BuildContext context, GoRouterState state) {
-        return const RegisterScreen();
-      },
-    ),
-    GoRoute(
-      path: '/home',
-      builder: (BuildContext context, GoRouterState state) {
-        return const HomeScreen();
-      },
-    ),
-    GoRoute(
-      path: '/chat',
-      builder: (BuildContext context, GoRouterState state) {
-        return const ChatScreen();
-      },
-    ),
-    GoRoute(
-      path: '/book',
-      builder: (BuildContext context, GoRouterState state) {
-        return const BookingScreen();
-      },
-    ),
-    GoRoute(
-      path: '/payments',
-      builder: (BuildContext context, GoRouterState state) {
-        return const PaymentScreen();
-      },
-    ),
-  ],
-);
+      routes: <RouteBase>[
+        GoRoute(
+            path: '/startup',
+            builder: (context, state) => const Scaffold(
+                body: Center(child: CircularProgressIndicator()))),
+        GoRoute(
+            path: '/profile',
+            builder: (context, state) => const ProfileScreen()),
+        GoRoute(
+          path: '/login',
+          builder: (BuildContext context, GoRouterState state) {
+            return const LoginScreen();
+          },
+        ),
+        GoRoute(
+          path: '/register',
+          builder: (BuildContext context, GoRouterState state) {
+            return const RegisterScreen();
+          },
+        ),
+        GoRoute(
+          path: '/forgot-password',
+          builder: (context, state) => const ForgotPasswordScreen(),
+        ),
+        GoRoute(
+          path: '/reset-link-sent',
+          builder: (context, state) => ResetLinkSentScreen(
+            email: state.extra is String
+                ? state.extra! as String
+                : 'john@example.com',
+          ),
+        ),
+        GoRoute(
+          path: '/home',
+          builder: (BuildContext context, GoRouterState state) {
+            return const HomeScreen();
+          },
+        ),
+        GoRoute(
+          path: '/reminders/appointment',
+          builder: (context, state) => const AppointmentReminderScreen(),
+        ),
+        GoRoute(
+          path: '/reminders/medicine',
+          builder: (context, state) => const MedicineReminderScreen(),
+        ),
+        GoRoute(
+          path: '/chat',
+          builder: (BuildContext context, GoRouterState state) {
+            return const ChatScreen();
+          },
+        ),
+        GoRoute(
+          path: '/chat/history',
+          builder: (context, state) => const ChatHistoryScreen(),
+        ),
+        GoRoute(
+          path: '/book',
+          builder: (BuildContext context, GoRouterState state) {
+            return const BookingScreen();
+          },
+        ),
+        GoRoute(
+          path: '/book/doctor',
+          builder: (context, state) => DoctorProfileScreen(
+            doctor: state.extra is DoctorOption
+                ? state.extra! as DoctorOption
+                : DoctorOption.sarah,
+          ),
+        ),
+        GoRoute(
+          path: '/book/time',
+          builder: (context, state) {
+            final extra = state.extra;
+            return AppointmentTimeScreen(
+              doctor: extra is AppointmentDraft
+                  ? extra.doctor
+                  : extra is DoctorOption
+                      ? extra
+                      : DoctorOption.sarah,
+              existing: extra is AppointmentDraft ? extra : null,
+            );
+          },
+        ),
+        GoRoute(
+          path: '/book/confirmed',
+          builder: (context, state) => AppointmentBookedScreen(
+            appointment: state.extra is AppointmentDraft
+                ? state.extra! as AppointmentDraft
+                : AppointmentDraft.sample,
+          ),
+        ),
+        GoRoute(
+          path: '/appointments/details',
+          builder: (context, state) => AppointmentDetailsScreen(
+            appointment: state.extra is AppointmentDraft
+                ? state.extra! as AppointmentDraft
+                : AppointmentDraft.sample,
+          ),
+        ),
+        GoRoute(
+          path: '/appointments/reschedule',
+          builder: (context, state) => RescheduleAppointmentScreen(
+            appointment: state.extra is AppointmentDraft
+                ? state.extra! as AppointmentDraft
+                : AppointmentDraft.sample,
+          ),
+        ),
+        GoRoute(
+          path: '/appointments/cancel',
+          builder: (context, state) => CancelAppointmentScreen(
+            appointment: state.extra is AppointmentDraft
+                ? state.extra! as AppointmentDraft
+                : AppointmentDraft.sample,
+          ),
+        ),
+        GoRoute(
+          path: '/payments',
+          builder: (BuildContext context, GoRouterState state) {
+            return const PaymentScreen();
+          },
+        ),
+        GoRoute(
+          path: '/payments/invoice',
+          builder: (context, state) => const InvoiceDetailsScreen(),
+        ),
+        GoRoute(
+          path: '/payments/checkout',
+          builder: (context, state) => const SecureCheckoutScreen(),
+        ),
+        GoRoute(
+          path: '/payments/complete',
+          builder: (context, state) => const PaymentCompleteScreen(),
+        ),
+        GoRoute(
+          path: '/payments/history',
+          builder: (context, state) => const PaymentHistoryScreen(),
+        ),
+        GoRoute(
+          path: '/payments/documents/request',
+          builder: (context, state) => const DigitalDocumentRequestScreen(),
+        ),
+        GoRoute(
+          path: '/records',
+          builder: (context, state) => const MedicalRecordsScreen(),
+        ),
+        GoRoute(
+          path: '/records/upload',
+          builder: (context, state) => const UploadMedicalReportScreen(),
+        ),
+        GoRoute(
+          path: '/records/uploaded',
+          builder: (context, state) => ReportUploadedScreen(
+            record: state.extra is MedicalRecord
+                ? state.extra! as MedicalRecord
+                : MedicalRecord.completeBloodCount,
+          ),
+        ),
+        GoRoute(
+          path: '/records/details',
+          builder: (context, state) => MedicalReportDetailsScreen(
+            record: state.extra is MedicalRecord
+                ? state.extra! as MedicalRecord
+                : MedicalRecord.completeBloodCount,
+          ),
+        ),
+      ],
+    );

@@ -3,6 +3,11 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 class SecureStorageService {
   final _storage = const FlutterSecureStorage();
   static const _tokenKey = 'jwt_token';
+  static const _refreshKey = 'refresh_token';
+
+  Future<void> saveRefreshToken(String token) =>
+      _storage.write(key: _refreshKey, value: token);
+  Future<String?> getRefreshToken() => _storage.read(key: _refreshKey);
 
   Future<void> saveToken(String token) async {
     await _storage.write(key: _tokenKey, value: token);
@@ -14,5 +19,6 @@ class SecureStorageService {
 
   Future<void> deleteToken() async {
     await _storage.delete(key: _tokenKey);
+    await _storage.delete(key: _refreshKey);
   }
 }

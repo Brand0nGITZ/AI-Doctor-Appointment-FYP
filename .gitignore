@@ -9,6 +9,7 @@
 !.env.example
 *.keystore
 *.jks
+*firebase-adminsdk*.json
 key.properties
 local.properties
 
@@ -31,3 +32,4 @@ dist/
 *.pdf
 .DS_Store
 Thumbs.db
+supabase/.temp/

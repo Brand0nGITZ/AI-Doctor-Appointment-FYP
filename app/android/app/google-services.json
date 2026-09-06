@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "243134127481",
+    "project_id": "ai-doctor-appointment-fyp",
+    "storage_bucket": "ai-doctor-appointment-fyp.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:243134127481:android:91a3caaa6f2d75c38723a8",
+        "android_client_info": {
+          "package_name": "com.example.patient_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBpsXx_LOBJmr1Spv-qDFdT14YTHmDojP8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

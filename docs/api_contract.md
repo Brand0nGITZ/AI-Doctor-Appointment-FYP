@@ -1,5 +1,7 @@
 # Shared API Contract Specification
 
+> Implementation update (2026-09-05): Firebase Authentication owns registration, login and session refresh. Spring Boot verifies Firebase ID tokens and synchronizes application profiles to Supabase PostgreSQL. See [identity_setup.md](identity_setup.md); its identity contract supersedes the illustrative payloads below.
+
 This document details the HTTP REST API endpoints, JSON request/response schemas, and real-time events for the integration between the **Flutter Mobile App**, **React Web Dashboard**, and the **Spring Boot Backend**.
 
 > [!IMPORTANT]
@@ -148,6 +150,33 @@ For non-2xx HTTP status codes, the backend returns:
 ---
 
 ## 4. AI Symptom Assessment (Gemini Developer API) Endpoints
+
+### POST `/api/ai/chat/stream` (Current Guided-Triage Prototype)
+*   **Description**: Streams a short Gemini response through Spring Boot using Server-Sent Events. The client sends up to 20 previous turns so the assistant can collect symptoms one focused question at a time.
+*   **Request Headers**: `Content-Type: application/json`, `Accept: text/event-stream`, Firebase `Authorization: Bearer <id-token>`
+*   **Request Body**:
+```json
+{
+  "message": "Since yesterday",
+  "history": [
+    {"role": "assistant", "text": "What is the main symptom bothering you today?"},
+    {"role": "user", "text": "I have a headache"},
+    {"role": "assistant", "text": "When did the headache start?"}
+  ]
+}
+```
+*   **Stream Events**:
+```text
+event: token
+data: {"text":"How severe is "}
+
+event: token
+data: {"text":"the headache from 0 to 10?"}
+
+event: done
+data: {"text":""}
+```
+*   **Behavior**: Each incomplete interview response asks exactly one question. Immediate red flags stop the interview and produce emergency guidance. Final decision-tree classification and persistence will be added to the session endpoints below.
 
 ### POST `/triage/chats` (Initialize Triage Session)
 *   **Description**: Starts a new triage session.

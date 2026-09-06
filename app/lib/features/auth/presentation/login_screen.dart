@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:patient_app/core/theme/theme.dart';
+import 'package:patient_app/core/widgets/carelink_ui.dart';
 import 'package:provider/provider.dart';
+
 import 'auth_provider.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -16,28 +20,23 @@ class _LoginScreenState extends State<LoginScreen> {
   final _passwordController = TextEditingController();
 
   Future<void> _handleLogin() async {
-    if (_formKey.currentState!.validate()) {
-      final authProvider = context.read<AuthProvider>();
-      
-      // Attempt login
-      final success = await authProvider.login(
-        _emailController.text.trim(),
-        _passwordController.text.trim(),
-      );
-
-      if (success) {
-        if (mounted) context.go('/home');
-      } else {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(authProvider.errorMessage ?? 'Login failed'),
-              backgroundColor: Theme.of(context).colorScheme.error,
-            ),
-          );
-        }
-      }
+    if (!_formKey.currentState!.validate()) return;
+    final authProvider = context.read<AuthProvider>();
+    final success = await authProvider.login(
+      _emailController.text.trim(),
+      _passwordController.text,
+    );
+    if (!mounted) return;
+    if (success) {
+      context.go('/home');
+      return;
     }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(authProvider.errorMessage ?? 'Login failed'),
+        backgroundColor: Theme.of(context).colorScheme.error,
+      ),
+    );
   }
 
   @override
@@ -50,79 +49,112 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final isLoading = context.watch<AuthProvider>().isLoading;
-
     return Scaffold(
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24.0),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'CareLink AI',
-                  style: Theme.of(context).textTheme.displayLarge?.copyWith(
-                    color: Theme.of(context).colorScheme.primary,
+      body: SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(32, 34, 32, 28),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 326),
+              child: AutofillGroup(
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'CareLink AI',
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.outfit(
+                          color: AppTheme.brandText,
+                          fontSize: 32,
+                          fontWeight: FontWeight.w700,
+                          height: 40 / 32,
+                          letterSpacing: -0.3,
+                        ),
+                      ),
+                      Text(
+                        'Your intelligent health ecosystem',
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.inter(
+                          color: AppTheme.textLight,
+                          fontSize: 14,
+                          height: 20 / 14,
+                        ),
+                      ),
+                      const SizedBox(height: 38),
+                      Text(
+                        'Welcome',
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.outfit(
+                          color: AppTheme.textDark,
+                          fontSize: 24,
+                          fontWeight: FontWeight.w600,
+                          height: 32 / 24,
+                          letterSpacing: -0.1,
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      CareLinkTextField(
+                        controller: _emailController,
+                        label: 'Email address',
+                        hintText: 'name@example.com',
+                        supportingText:
+                            'Use the email registered with your clinic.',
+                        keyboardType: TextInputType.emailAddress,
+                        autofillHints: const [AutofillHints.email],
+                        textInputAction: TextInputAction.next,
+                        validator: (value) {
+                          if (value == null || value.trim().isEmpty) {
+                            return 'Please enter your email';
+                          }
+                          if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
+                              .hasMatch(value.trim())) {
+                            return 'Please enter a valid email';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 2),
+                      CareLinkTextField(
+                        controller: _passwordController,
+                        label: 'Password',
+                        hintText: '••••••••',
+                        supportingText: 'Minimum 8 characters.',
+                        obscureText: true,
+                        autofillHints: const [AutofillHints.password],
+                        textInputAction: TextInputAction.done,
+                        onFieldSubmitted: (_) => _handleLogin(),
+                        validator: (value) => value == null || value.isEmpty
+                            ? 'Please enter your password'
+                            : null,
+                      ),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: isLoading
+                              ? null
+                              : () => context.push('/forgot-password'),
+                          child: const Text('Forgot password?'),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      CareLinkPrimaryButton(
+                        label: 'Log in securely',
+                        loading: isLoading,
+                        onPressed: _handleLogin,
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed:
+                            isLoading ? null : () => context.push('/register'),
+                        child: const Text('New to CareLink?  Register now'),
+                      ),
+                    ],
                   ),
-                  textAlign: TextAlign.center,
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  'Your Intelligent Health Ecosystem',
-                  style: Theme.of(context).textTheme.bodyMedium,
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 48),
-                TextFormField(
-                  controller: _emailController,
-                  decoration: const InputDecoration(
-                    labelText: 'Email Address',
-                    prefixIcon: Icon(Icons.email_outlined),
-                  ),
-                  validator: (value) {
-                    if (value == null || value.isEmpty) {
-                      return 'Please enter your email';
-                    }
-                    if (!value.contains('@')) {
-                      return 'Please enter a valid email';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  controller: _passwordController,
-                  obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Password',
-                    prefixIcon: Icon(Icons.lock_outline),
-                  ),
-                  validator: (value) {
-                    if (value == null || value.isEmpty) {
-                      return 'Please enter your password';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 24),
-                ElevatedButton(
-                  onPressed: isLoading ? null : _handleLogin,
-                  child: isLoading 
-                      ? const SizedBox(
-                          height: 20, 
-                          width: 20, 
-                          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                        )
-                      : const Text('Log In'),
-                ),
-                const SizedBox(height: 16),
-                TextButton(
-                  onPressed: isLoading ? null : () => context.push('/register'),
-                  child: const Text('New user? Create a patient account'),
-                ),
-              ],
+              ),
             ),
           ),
         ),

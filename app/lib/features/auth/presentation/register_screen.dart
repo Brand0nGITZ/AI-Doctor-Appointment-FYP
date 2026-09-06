@@ -1,70 +1,258 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:patient_app/core/theme/theme.dart';
+import 'package:patient_app/core/widgets/carelink_ui.dart';
+import 'package:provider/provider.dart';
 
-class RegisterScreen extends StatelessWidget {
+import 'auth_provider.dart';
+
+class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
 
   @override
+  State<RegisterScreen> createState() => _RegisterScreenState();
+}
+
+class _RegisterScreenState extends State<RegisterScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _controllers = {
+    for (final field in [
+      'fullName',
+      'identityNumber',
+      'phone',
+      'email',
+      'password',
+    ])
+      field: TextEditingController(),
+  };
+  bool _acceptedPrivacy = false;
+  bool _showPrivacyError = false;
+
+  @override
+  void dispose() {
+    for (final controller in _controllers.values) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final valid = _formKey.currentState!.validate();
+    setState(() => _showPrivacyError = !_acceptedPrivacy);
+    if (!valid || !_acceptedPrivacy) return;
+
+    final auth = context.read<AuthProvider>();
+    final details = {
+      for (final entry in _controllers.entries)
+        entry.key: entry.key == 'password'
+            ? entry.value.text
+            : entry.value.text.trim(),
+    };
+    final message = await auth.register(details);
+    if (!mounted || message == null) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Account created'),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Go to login'),
+          ),
+        ],
+      ),
+    );
+    if (mounted) context.go('/login');
+  }
+
+  String? _validate(String key, String? value) {
+    if (value == null || value.trim().isEmpty) return 'This field is required';
+    if (key == 'email' &&
+        !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(value.trim())) {
+      return 'Enter a valid email';
+    }
+    if (key == 'identityNumber' &&
+        !RegExp(r'^\d{6}-\d{2}-\d{4}$').hasMatch(value.trim())) {
+      return 'Use IC format YYMMDD-SS-NNNN';
+    }
+    if (key == 'phone' && value.trim().length < 5) {
+      return 'Enter a valid phone number';
+    }
+    if (key == 'password' && value.length < 8) {
+      return 'Use at least 8 characters';
+    }
+    return null;
+  }
+
+  CareLinkTextField _field(
+    String key,
+    String label,
+    String hint,
+    String supportingText, {
+    int maxLength = 120,
+    bool secret = false,
+    TextInputType? keyboardType,
+  }) {
+    return CareLinkTextField(
+      controller: _controllers[key]!,
+      label: label,
+      hintText: hint,
+      supportingText: supportingText,
+      maxLength: maxLength,
+      obscureText: secret,
+      keyboardType: keyboardType,
+      textInputAction: secret ? TextInputAction.done : TextInputAction.next,
+      autofillHints: key == 'email'
+          ? const [AutofillHints.email]
+          : key == 'password'
+              ? const [AutofillHints.newPassword]
+              : null,
+      validator: (value) => _validate(key, value),
+      onFieldSubmitted: secret ? (_) => _submit() : null,
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
     return Scaffold(
-      appBar: AppBar(title: const Text('Create Patient Profile')),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text(
-              'Register & Medical Onboarding',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Fill in your details. You will be able to upload historical health records on your profile dashboard after onboarding.',
-              style: TextStyle(color: Colors.grey),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 32),
-            const TextField(
-              decoration: InputDecoration(
-                labelText: 'Full Name',
-                prefixIcon: Icon(Icons.person_outline),
+      body: SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 342),
+              child: AutofillGroup(
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      CareLinkAppBar(
+                        title: 'Create patient account',
+                        onBack: () => context.pop(),
+                      ),
+                      const SizedBox(height: 9),
+                      Text(
+                        'Step 1 of 1  •  Identity & account',
+                        style: GoogleFonts.inter(
+                          color: AppTheme.brandText,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          height: 20 / 14,
+                        ),
+                      ),
+                      const SizedBox(height: 9),
+                      Text(
+                        'Enter details exactly as shown on your identity document.',
+                        style: GoogleFonts.inter(
+                          color: AppTheme.textLight,
+                          fontSize: 14,
+                          height: 20 / 14,
+                        ),
+                      ),
+                      const SizedBox(height: 9),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _field(
+                              'fullName',
+                              'Full name',
+                              'John Doe',
+                              'As shown on MyKad or passport.',
+                            ),
+                            _field(
+                              'identityNumber',
+                              'IC number / passport',
+                              '901212-14-5678',
+                              'Used to match clinic records securely.',
+                              maxLength: 14,
+                            ),
+                            _field(
+                              'phone',
+                              'Phone number',
+                              '+60 12-345 6789',
+                              'For appointment reminders only.',
+                              maxLength: 30,
+                              keyboardType: TextInputType.phone,
+                            ),
+                            _field(
+                              'email',
+                              'Email address',
+                              'john@example.com',
+                              'This becomes your CareLink sign-in.',
+                              maxLength: 254,
+                              keyboardType: TextInputType.emailAddress,
+                            ),
+                            _field(
+                              'password',
+                              'Password',
+                              '••••••••',
+                              '8+ characters with a number and symbol.',
+                              maxLength: 128,
+                              secret: true,
+                            ),
+                            CheckboxListTile(
+                              value: _acceptedPrivacy,
+                              onChanged: auth.isLoading
+                                  ? null
+                                  : (value) => setState(() {
+                                        _acceptedPrivacy = value ?? false;
+                                        _showPrivacyError = false;
+                                      }),
+                              contentPadding: EdgeInsets.zero,
+                              dense: true,
+                              controlAffinity: ListTileControlAffinity.leading,
+                              visualDensity: VisualDensity.compact,
+                              title: Text(
+                                'I agree to the Privacy Notice and consent to secure processing of my health information.',
+                                style: GoogleFonts.inter(
+                                  color: AppTheme.textLight,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  height: 16 / 12,
+                                  letterSpacing: 0.2,
+                                ),
+                              ),
+                            ),
+                            if (_showPrivacyError)
+                              Text(
+                                'Consent is required to create an account.',
+                                style: GoogleFonts.inter(
+                                  color: AppTheme.errorColor,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            if (auth.errorMessage != null) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                auth.errorMessage!,
+                                style: GoogleFonts.inter(
+                                  color: AppTheme.errorColor,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 8),
+                            CareLinkPrimaryButton(
+                              label: 'Create account',
+                              loading: auth.isLoading,
+                              onPressed: _submit,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
-            const SizedBox(height: 16),
-            const TextField(
-              decoration: InputDecoration(
-                labelText: 'IC Number / Passport',
-                prefixIcon: Icon(Icons.badge_outlined),
-              ),
-            ),
-            const SizedBox(height: 16),
-            const TextField(
-              decoration: InputDecoration(
-                labelText: 'Phone Number',
-                prefixIcon: Icon(Icons.phone_outlined),
-              ),
-            ),
-            const SizedBox(height: 16),
-            const TextField(
-              decoration: InputDecoration(
-                labelText: 'Email Address',
-                prefixIcon: Icon(Icons.email_outlined),
-              ),
-            ),
-            const SizedBox(height: 16),
-            const TextField(
-              obscureText: true,
-              decoration: InputDecoration(
-                labelText: 'Password',
-                prefixIcon: Icon(Icons.lock_outline),
-              ),
-            ),
-            const SizedBox(height: 32),
-            ElevatedButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Create Account'),
-            ),
-          ],
+          ),
         ),
       ),
     );

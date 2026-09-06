@@ -1,30 +1,42 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:patient_app/features/auth/data/auth_service.dart';
+import 'package:patient_app/features/auth/presentation/auth_provider.dart';
+import 'package:patient_app/features/auth/presentation/register_screen.dart';
 
-import 'package:patient_app/main.dart';
+class WidgetTestIdentity implements FirebaseIdentityProvider {
+  @override
+  bool get hasCurrentUser => false;
+  @override
+  Future<void> createUser(String email, String password) async {}
+  @override
+  Future<void> deleteCurrentUser() async {}
+  @override
+  Future<String> idToken({bool forceRefresh = false}) async => 'test-token';
+  @override
+  Future<void> signIn(String email, String password) async {}
+  @override
+  Future<void> sendPasswordResetEmail(String email) async {}
+  @override
+  Future<void> signOut() async {}
+}
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
-
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
-
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
+  testWidgets('Registration validates empty fields before submitting',
+      (tester) async {
+    await tester.pumpWidget(ChangeNotifierProvider(
+      create: (_) => AuthProvider(
+          service: AuthService(dio: Dio(), identity: WidgetTestIdentity())),
+      child: const MaterialApp(home: RegisterScreen()),
+    ));
+    await tester.ensureVisible(find.text('Create account'));
+    await tester.tap(find.text('Create account'));
     await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    expect(find.text('This field is required'), findsNWidgets(5));
+    expect(
+        find.text('Consent is required to create an account.'), findsOneWidget);
+    expect(find.text('Check your email'), findsNothing);
   });
 }

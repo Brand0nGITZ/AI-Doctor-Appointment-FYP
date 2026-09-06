@@ -2,16 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 class AppTheme {
-  // Brand Harmonious HSL Colors
-  static const Color primaryColor = Color(0xFF0F172A); // Slate 900 (Dark Slate)
-  static const Color primaryTeal = Color(0xFF0D9488); // Teal 600 (Medical Teal)
-  static const Color accentColor = Color(0xFF10B981); // Emerald 500 (Clean Accent)
-  
-  static const Color backgroundColor = Color(0xFFF8FAFC); // Slate 50 (Off-white)
+  static const Color primaryColor = Color(0xFF10213A);
+  static const Color primaryTeal = Color(0xFF009C8F);
+  static const Color brandText = Color(0xFF00756C);
+  static const Color accentColor = Color(0xFF10B981);
+  static const Color backgroundColor = Color(0xFFF8FAFC);
   static const Color surfaceColor = Colors.white;
-  static const Color textDark = Color(0xFF0F172A); // Slate 900
-  static const Color textLight = Color(0xFF64748B); // Slate 500
-  
+  static const Color textDark = Color(0xFF10213A);
+  static const Color textLight = Color(0xFF64748B);
+  static const Color textMuted = Color(0xFF94A3B8);
+  static const Color borderColor = Color(0xFFDDE5EC);
+
   static const Color errorColor = Color(0xFFEF4444); // Red 500
   static const Color warningColor = Color(0xFFF59E0B); // Amber 500
   static const Color infoColor = Color(0xFF3B82F6); // Blue 500
@@ -24,12 +25,12 @@ class AppTheme {
         onPrimary: Colors.white,
         secondary: accentColor,
         onSecondary: Colors.white,
-        background: backgroundColor,
         surface: surfaceColor,
         error: errorColor,
         brightness: Brightness.light,
       ),
       scaffoldBackgroundColor: backgroundColor,
+      dividerColor: borderColor,
       textTheme: GoogleFonts.outfitTextTheme().copyWith(
         displayLarge: GoogleFonts.outfit(
           fontSize: 32,
@@ -53,7 +54,7 @@ class AppTheme {
         ),
       ),
       appBarTheme: const AppBarTheme(
-        backgroundColor: surfaceColor,
+        backgroundColor: backgroundColor,
         elevation: 0,
         centerTitle: true,
         iconTheme: IconThemeData(color: textDark),
@@ -63,7 +64,6 @@ class AppTheme {
           fontWeight: FontWeight.bold,
         ),
       ),
-
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: primaryTeal,
@@ -79,17 +79,27 @@ class AppTheme {
           ),
         ),
       ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: brandText,
+          textStyle: GoogleFonts.inter(
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: surfaceColor,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFFE2E8F0)), // Slate 200
+          borderSide: const BorderSide(color: borderColor),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+          borderSide: const BorderSide(color: borderColor),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),

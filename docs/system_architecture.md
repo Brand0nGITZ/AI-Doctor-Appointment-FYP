@@ -1,5 +1,7 @@
 # System Architecture & Technical Specifications
 
+> Identity increment (2026-09-05): **Firebase Authentication is the canonical identity provider**. Flutter sends Firebase ID tokens to Spring Boot, which verifies them with Firebase Admin SDK and performs server-owned PostgreSQL operations through restricted Supabase RPCs. See [identity_setup.md](identity_setup.md).
+
 This document describes the recommended architecture for the **AI-Driven Clinic Management and Patient Consultation Ecosystem**. The design favours services that are practical for a two-person Final Year Project while preserving a clear path to a production-style deployment.
 
 > [!IMPORTANT]
@@ -29,11 +31,14 @@ graph TB
     end
 
     subgraph external["External Services"]
+        auth["Firebase Authentication"]
         payment["Stripe / PayPal Sandbox"]
         fcm["Firebase Cloud Messaging"]
     end
 
     flutter -->|HTTPS REST + access token| springboot
+    flutter -->|Email/password authentication| auth
+    springboot -->|Verify Firebase ID token| auth
     react -->|HTTPS REST + access token| springboot
     react -->|WebSocket live events| springboot
     flutter -->|FCM listener| fcm
@@ -63,7 +68,7 @@ graph TB
 
 * **Role:** Patient-facing client.
 * **Primary features:** registration, patient profile, medical-record upload, symptom-assessment chat, clinic discovery, booking, QR display, payment and push notifications.
-* **Security:** stores an access token in `flutter_secure_storage` and sends it as a Bearer token. It never contains a Gemini API key, database password or Supabase service-role key.
+* **Security:** Firebase SDK persists the user session and supplies short-lived ID tokens sent as Bearer tokens. The app never contains a Gemini API key, database password, Firebase service account or Supabase service-role key.
 
 ### B. Web Dashboard (React)
 
