@@ -38,6 +38,16 @@ For non-2xx HTTP status codes, the backend returns:
 
 ## 2. Authentication & Onboarding Endpoints
 
+### POST `/api/clinic-registration` (Clinic Registration)
+
+The clinic web client sends `multipart/form-data` to `/api/clinic-registration` with a JSON `data` part and a PDF/JPEG/PNG `credential` part (maximum 10 MB). A Firebase ID token is required. Spring Boot stores the private Supabase Storage object path and returns the clinic profile with `verificationStatus: "PENDING"`; it never returns a password, service credential, or public credential URL.
+
+### Clinic access endpoints
+
+- `GET /api/clinics/me` returns the authenticated clinic profile.
+- `GET /api/clinics/application-status` returns `PENDING`, `VERIFIED`, or `REJECTED` and an optional rejection reason.
+- `GET /api/clinic-dashboard/summary` returns `403` unless the clinic is active and `VERIFIED`.
+
 ### POST `/auth/register` (Patient Registration)
 *   **Description**: Registers a new patient.
 *   **Request Body**:

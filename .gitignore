@@ -1,5 +1,6 @@
 # Local editor and tool state
 .idea/
+.vscode/
 *.iml
 .carelink-mobile-figma-state.json
 
@@ -7,6 +8,8 @@
 .env
 .env.*
 !.env.example
+**/firebase-service-account*.json
+**/*service-account*.json
 *.keystore
 *.jks
 *firebase-adminsdk*.json
@@ -25,6 +28,10 @@ coverage/
 target/
 .gradle/
 *.class
+
+# Node
+**/node_modules/
+*.tsbuildinfo
 
 # Generated output and logs
 dist/

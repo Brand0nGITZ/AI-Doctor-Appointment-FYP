@@ -1,0 +1,40 @@
+package com.careLink.backend.service;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+import com.careLink.backend.entity.*;
+import com.careLink.backend.exception.ApiException;
+import com.careLink.backend.repository.ClinicStaffRepository;
+import com.careLink.backend.security.ClinicPrincipal;
+import java.util.*;
+import org.junit.jupiter.api.*;
+
+class ClinicAccessServiceTest {
+    ClinicStaffRepository repository = mock(ClinicStaffRepository.class);
+    ClinicAccessService service = new ClinicAccessService(repository);
+    ClinicPrincipal principal = new ClinicPrincipal("uid", "clinic@example.com");
+    AppUser user = new AppUser("uid", "clinic@example.com", "Admin", "+6012");
+    Clinic clinic = new Clinic("Clinic", "REG-1", "+6012", "clinic@example.com", "Address", "City", "State", "50000",
+            List.of("General Practice"), "Description", "Mon-Fri", "clinics/uid/credentials/doc.pdf");
+
+    @BeforeEach void membership() { when(repository.findByUserFirebaseUid("uid")).thenReturn(Optional.of(new ClinicStaff(user, clinic))); }
+
+    @Test void pendingClinicIsDeniedDashboard() { assertEquals(403, assertThrows(ApiException.class, () -> service.dashboard(principal)).getStatus().value()); }
+
+    @Test void verifiedClinicCanOpenDashboard() {
+        clinic.setVerificationStatus(VerificationStatus.VERIFIED, null);
+        assertEquals("Clinic", service.dashboard(principal).clinicName());
+    }
+
+    @Test void rejectedClinicIsDeniedAndReasonIsReturned() {
+        clinic.setVerificationStatus(VerificationStatus.REJECTED, "Document is unreadable");
+        assertEquals("Document is unreadable", service.status(principal).rejectionReason());
+        assertThrows(ApiException.class, () -> service.dashboard(principal));
+    }
+
+    @Test void disabledUserIsDenied() {
+        user.setActive(false);
+        assertEquals(403, assertThrows(ApiException.class, () -> service.profile(principal)).getStatus().value());
+    }
+}

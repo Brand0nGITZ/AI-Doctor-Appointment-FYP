@@ -1,0 +1,22 @@
+package com.careLink.backend.controller;
+
+import com.careLink.backend.dto.*;
+import com.careLink.backend.security.ClinicPrincipal;
+import com.careLink.backend.service.ClinicAccessService;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+public class ClinicController {
+    private final ClinicAccessService service;
+    public ClinicController(ClinicAccessService service) { this.service = service; }
+
+    @GetMapping("/api/clinics/me")
+    ClinicProfileResponse me(@AuthenticationPrincipal ClinicPrincipal principal) { return service.profile(principal); }
+
+    @GetMapping("/api/clinics/application-status")
+    ApplicationStatusResponse status(@AuthenticationPrincipal ClinicPrincipal principal) { return service.status(principal); }
+
+    @GetMapping("/api/clinic-dashboard/summary")
+    DashboardSummaryResponse dashboard(@AuthenticationPrincipal ClinicPrincipal principal) { return service.dashboard(principal); }
+}
