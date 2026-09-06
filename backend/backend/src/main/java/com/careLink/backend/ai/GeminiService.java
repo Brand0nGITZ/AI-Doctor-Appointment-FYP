@@ -44,6 +44,20 @@ public class GeminiService {
             The application already displays an educational-use warning, so do not repeat it.
             """;
 
+    private static final String EXTRACTION_INSTRUCTION = """
+            You extract structured symptom-interview data from a patient conversation.
+            Read the whole conversation and return ONLY one JSON object with exactly these keys:
+            mainSymptom (string or null), duration (string or null),
+            severity ("MILD", "MODERATE" or "SEVERE", or null),
+            progression ("IMPROVING", "UNCHANGED" or "WORSENING", or null),
+            redFlagScreened (boolean, true when the assistant asked about emergency warning
+            signs and the patient clearly answered),
+            redFlagReported (boolean, true when the patient described an emergency warning sign),
+            medicalContext (string or null), interviewComplete (boolean).
+            Use null when the patient has not clearly answered that item yet. Never guess or
+            infer a missing value. Return raw JSON only, without code fences or extra text.
+            """;
+
     private final RestClient client;
     private final String model;
     private final JsonMapper jsonMapper;
@@ -56,6 +70,37 @@ public class GeminiService {
         this.client = geminiRestClient;
         this.model = model;
         this.jsonMapper = jsonMapper;
+    }
+
+    public TriageExtraction extractTriageFields(AiChatRequest chatRequest) {
+        InteractionRequest request = new InteractionRequest(
+                model,
+                buildHistoryInput(chatRequest.history()).toString(),
+                EXTRACTION_INSTRUCTION,
+                new GenerationConfig("minimal", 180),
+                false,
+                false
+        );
+
+        InteractionResponse interaction = client.post()
+                .uri("/interactions")
+                .body(request)
+                .retrieve()
+                .body(InteractionResponse.class);
+
+        StringBuilder replyBuilder = new StringBuilder();
+        if (interaction != null && interaction.steps() != null) {
+            for (InteractionStep step : interaction.steps()) {
+                if ("model_output".equals(step.type()) && step.content() != null) {
+                    for (InteractionContent content : step.content()) {
+                        if ("text".equals(content.type()) && content.text() != null) {
+                            replyBuilder.append(content.text());
+                        }
+                    }
+                }
+            }
+        }
+        return TriageExtraction.parse(TriageExtraction.parseTree(jsonMapper, replyBuilder.toString()));
     }
 
     public String generateReply(AiChatRequest chatRequest) {
@@ -124,19 +169,24 @@ public class GeminiService {
                 model,
                 buildConversationInput(request),
                 SYSTEM_INSTRUCTION,
-                new GenerationConfig("low", 800),
+                new GenerationConfig("minimal", 96),
                 false,
                 stream
         );
     }
 
     String buildConversationInput(AiChatRequest request) {
-        StringBuilder input = new StringBuilder("Conversation so far:\n");
-        for (AiChatMessage message : request.history()) {
-            input.append(message.role()).append(": ").append(message.text().trim()).append('\n');
-        }
+        StringBuilder input = buildHistoryInput(request.history());
         input.append("user: ").append(request.message().trim());
         return input.toString();
+    }
+
+    private StringBuilder buildHistoryInput(List<AiChatMessage> history) {
+        StringBuilder input = new StringBuilder("Conversation so far:\n");
+        for (AiChatMessage message : history) {
+            input.append(message.role()).append(": ").append(message.text().trim()).append('\n');
+        }
+        return input;
     }
 
     private void emitTextDelta(String data, Consumer<String> onText) {

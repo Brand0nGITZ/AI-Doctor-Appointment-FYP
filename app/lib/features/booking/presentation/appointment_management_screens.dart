@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:patient_app/core/theme/theme.dart';
+import 'package:patient_app/core/services/api_client.dart';
 import 'package:patient_app/core/widgets/carelink_ui.dart';
+import 'package:patient_app/features/booking/data/booking_service.dart';
 import 'package:patient_app/features/booking/domain/booking_models.dart';
 
 class RescheduleAppointmentScreen extends StatefulWidget {
@@ -38,6 +40,9 @@ class _RescheduleAppointmentScreenState
       timeLabel: _selectedTime,
       reason: widget.appointment.reason,
       reference: widget.appointment.reference,
+      appointmentId: widget.appointment.appointmentId,
+      clinic: widget.appointment.clinic,
+      slot: widget.appointment.slot,
     );
     context.go('/appointments/details', extra: updated);
     ScaffoldMessenger.of(context).showSnackBar(
@@ -108,9 +113,11 @@ class CancelAppointmentScreen extends StatefulWidget {
   const CancelAppointmentScreen({
     super.key,
     this.appointment = AppointmentDraft.sample,
+    this.service,
   });
 
   final AppointmentDraft appointment;
+  final BookingService? service;
 
   @override
   State<CancelAppointmentScreen> createState() =>
@@ -124,12 +131,39 @@ class _CancelAppointmentScreenState extends State<CancelAppointmentScreen> {
     'Other reason',
   ];
   String _reason = _reasons[1];
+  late final BookingService _service;
+  bool _cancelling = false;
 
-  void _cancel() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Appointment cancelled: $_reason.')),
-    );
-    context.go('/home');
+  @override
+  void initState() {
+    super.initState();
+    _service = widget.service ?? BookingService();
+  }
+
+  Future<void> _cancel() async {
+    final appointmentId = widget.appointment.appointmentId;
+    if (appointmentId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('This appointment cannot be cancelled online.')),
+      );
+      return;
+    }
+    setState(() => _cancelling = true);
+    try {
+      await _service.cancel(appointmentId);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Appointment cancelled: $_reason.')),
+      );
+      context.go('/home');
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(apiError(error))),
+      );
+      setState(() => _cancelling = false);
+    }
   }
 
   @override
@@ -159,8 +193,8 @@ class _CancelAppointmentScreenState extends State<CancelAppointmentScreen> {
           titleColor: Color(0xFFB91C1C),
         ),
         CareLinkDestructiveButton(
-          label: 'Cancel this appointment',
-          onPressed: _cancel,
+          label: _cancelling ? 'Cancelling...' : 'Cancel this appointment',
+          onPressed: _cancelling ? null : _cancel,
         ),
         CareLinkSecondaryButton(
           label: 'Keep my appointment',
@@ -247,7 +281,7 @@ class _AppointmentSummary extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'General medicine • Kuala Lumpur Family Clinic',
+            '${appointment.doctor.specialty} • ${appointment.clinicName}',
             style: _label12,
           ),
           const SizedBox(height: 8),

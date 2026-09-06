@@ -19,6 +19,9 @@ public class PatientRecord {
     @Column(name = "account_status", nullable = false) private String accountStatus;
     @Column(name = "created_at", nullable = false) private Instant createdAt;
     @Column(name = "updated_at", nullable = false) private Instant updatedAt;
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "app_user_id")
+    private AppUser appUser;
 
     protected PatientRecord() {}
 
@@ -42,4 +45,10 @@ public class PatientRecord {
     private static String trimToNull(String value) { return value == null || value.isBlank() ? null : value.trim(); }
     public Long getId() { return id; }
     public String getIcNumber() { return icNumber; }
+    public LocalDate getDateOfBirth() { return dateOfBirth; }
+    public String getGender() { return gender; }
+    public String getEmergencyContact() { return emergencyContact; }
+    public String getKnownAllergies() { return knownAllergies; }
+    public String getAccountStatus() { return accountStatus; }
+    public AppUser getAppUser() { return appUser; }
 }

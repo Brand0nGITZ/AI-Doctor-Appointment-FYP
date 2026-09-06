@@ -35,6 +35,7 @@ public class AppUser {
     public String getFirebaseUid() { return firebaseUid; }
     public String getEmail() { return email; }
     public String getFullName() { return fullName; }
+    public String getPhone() { return phone; }
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }
 }

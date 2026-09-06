@@ -27,6 +27,111 @@ class DoctorOption {
   );
 }
 
+class ClinicOption {
+  const ClinicOption({
+    required this.id,
+    required this.name,
+    required this.phone,
+    required this.address,
+    required this.city,
+    required this.state,
+    required this.postcode,
+    required this.specialities,
+    required this.description,
+    required this.operatingHours,
+    required this.nextAvailableDate,
+    required this.nextAvailableTime,
+    required this.availableSlotCount,
+  });
+
+  final String id;
+  final String name;
+  final String phone;
+  final String address;
+  final String city;
+  final String state;
+  final String postcode;
+  final List<String> specialities;
+  final String? description;
+  final String operatingHours;
+  final DateTime nextAvailableDate;
+  final String nextAvailableTime;
+  final int availableSlotCount;
+
+  String get fullAddress => '$address, $postcode $city, $state';
+  String get specialtyLabel =>
+      specialities.isEmpty ? 'General consultation' : specialities.join(', ');
+
+  factory ClinicOption.fromJson(Map<String, dynamic> json) => ClinicOption(
+        id: json['id'] as String,
+        name: json['name'] as String,
+        phone: json['phone'] as String,
+        address: json['address'] as String,
+        city: json['city'] as String,
+        state: json['state'] as String,
+        postcode: json['postcode'] as String,
+        specialities: (json['specialities'] as List<dynamic>? ?? const [])
+            .map((value) => value.toString().trim())
+            .where((value) => value.isNotEmpty)
+            .toList(),
+        description: json['description'] as String?,
+        operatingHours: json['operatingHours'] as String,
+        nextAvailableDate: DateTime.parse(json['nextAvailableDate'] as String),
+        nextAvailableTime: json['nextAvailableTime'] as String,
+        availableSlotCount: json['availableSlotCount'] as int,
+      );
+
+  static final sample = ClinicOption(
+    id: 'sample-clinic',
+    name: 'Clinic',
+    phone: '+60120000000',
+    address: 'Clinic address',
+    city: 'Kuala Lumpur',
+    state: 'Kuala Lumpur',
+    postcode: '50000',
+    specialities: const ['General consultation'],
+    description: 'Primary care clinic',
+    operatingHours: 'Contact clinic for opening hours',
+    nextAvailableDate: DateTime(2026, 9, 7),
+    nextAvailableTime: '09:00:00',
+    availableSlotCount: 1,
+  );
+}
+
+class AppointmentSlotOption {
+  const AppointmentSlotOption({
+    required this.id,
+    required this.clinicId,
+    required this.date,
+    required this.startTime,
+    required this.endTime,
+    required this.doctorName,
+    required this.appointmentType,
+    required this.remainingCapacity,
+  });
+
+  final String id;
+  final String clinicId;
+  final DateTime date;
+  final String startTime;
+  final String endTime;
+  final String doctorName;
+  final String appointmentType;
+  final int remainingCapacity;
+
+  factory AppointmentSlotOption.fromJson(Map<String, dynamic> json) =>
+      AppointmentSlotOption(
+        id: json['id'] as String,
+        clinicId: json['clinicId'] as String,
+        date: DateTime.parse(json['date'] as String),
+        startTime: json['startTime'] as String,
+        endTime: json['endTime'] as String,
+        doctorName: json['doctorName'] as String,
+        appointmentType: json['appointmentType'] as String,
+        remainingCapacity: json['remainingCapacity'] as int,
+      );
+}
+
 class AppointmentDraft {
   const AppointmentDraft({
     required this.doctor,
@@ -34,6 +139,9 @@ class AppointmentDraft {
     required this.timeLabel,
     required this.reason,
     this.reference = 'CL-88421',
+    this.clinic,
+    this.slot,
+    this.appointmentId,
   });
 
   final DoctorOption doctor;
@@ -41,6 +149,13 @@ class AppointmentDraft {
   final String timeLabel;
   final String reason;
   final String reference;
+  final ClinicOption? clinic;
+  final AppointmentSlotOption? slot;
+  final String? appointmentId;
+
+  String get clinicName => clinic?.name ?? 'Kuala Lumpur Family Clinic';
+  String get clinicAddress =>
+      clinic?.fullAddress ?? '12 Jalan Ampang, 50450 Kuala Lumpur';
 
   static const sample = AppointmentDraft(
     doctor: DoctorOption.sarah,

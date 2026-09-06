@@ -47,7 +47,8 @@ class GeminiServiceTests {
         server.expect(requestTo("https://gemini.test/interactions?alt=sse"))
                 .andExpect(content().string(org.hamcrest.Matchers.allOf(
                         org.hamcrest.Matchers.containsString("\"stream\":true"),
-                        org.hamcrest.Matchers.containsString("\"max_output_tokens\":800"),
+                        org.hamcrest.Matchers.containsString("\"thinking_level\":\"minimal\""),
+                        org.hamcrest.Matchers.containsString("\"max_output_tokens\":96"),
                         org.hamcrest.Matchers.containsString(
                                 "Do not provide a final urgency result until all required fields are present"
                         ),

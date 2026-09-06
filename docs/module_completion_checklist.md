@@ -65,13 +65,13 @@ Suggested UI inventory: registration, login, profile view/edit, medical record l
 
 ### P2. Symptom chatbot
 
-- [ ] P-FR06: Start and persist a new symptom consultation session.
-- [ ] P-FR07: Process symptoms and return the required triage classification; track this separately from basic chat CRUD.
-- [ ] P-FR08: Chronological saved session list and conversation detail.
-- [ ] P-FR09: Display next steps corresponding to the triage result.
-- [ ] Persistence: save session ownership, messages, timestamps and structured result; reopening retrieves the same conversation.
+- [x] P-FR06: Start and persist a new symptom consultation session.
+- [x] P-FR07: Process symptoms and return a Decision Tree triage classification with deterministic emergency overrides. Clinical-rule validation remains part of evaluation, not implementation completeness.
+- [x] P-FR08: Chronological saved session list and conversation detail.
+- [x] P-FR09: Display structured next steps and an appointment-booking CTA corresponding to the triage result.
+- [x] Persistence: save Firebase-linked session ownership, messages, timestamps and structured result; reopening retrieves the same conversation.
 
-Current `/api/ai/chat` request path is a prototype, not the session-based `/api/v1/triage/chats` contract. Do not mark classification or history complete based on a text reply.
+The mobile app now uses authenticated `/api/v1/triage/chats` session, history, detail, summary and SSE message endpoints. The older `/api/ai/chat` route remains a compatibility prototype and is not used for persisted patient consultations.
 
 ### P3. Appointment booking and management
 

@@ -9,7 +9,7 @@
       "program": "lib/main.dart",
       "deviceId": "emulator-5554",
       "toolArgs": [
-        "--dart-define=API_BASE_URL=http://127.0.0.1:8082"
+        "--dart-define=API_BASE_URL=http://10.0.2.2:8090"
       ]
     }
   ]

@@ -39,7 +39,9 @@ public class Appointment {
     }
 
     public void complete() { this.status = "COMPLETED"; this.consultationCompletedAt = Instant.now(); this.updatedAt = Instant.now(); }
+    public void cancel() { this.status = "CANCELLED"; this.updatedAt = Instant.now(); }
     public UUID getId() { return id; }
+    public Clinic getClinic() { return clinic; }
     public ClinicPatient getPatient() { return patient; }
     public AppointmentSlot getSlot() { return slot; }
     public String getDoctorName() { return doctorName; }

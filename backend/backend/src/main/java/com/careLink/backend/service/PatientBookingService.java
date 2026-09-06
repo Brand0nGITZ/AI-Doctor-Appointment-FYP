@@ -1,0 +1,126 @@
+package com.careLink.backend.service;
+
+import com.careLink.backend.dto.*;
+import com.careLink.backend.entity.*;
+import com.careLink.backend.exception.ApiException;
+import com.careLink.backend.repository.*;
+import com.careLink.backend.security.ClinicPrincipal;
+import java.time.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.stream.Collectors;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class PatientBookingService {
+    private static final ZoneId CLINIC_ZONE = ZoneId.of("Asia/Kuala_Lumpur");
+    private static final int MAX_RANGE_DAYS = 93;
+    private final AppointmentSlotRepository slots;
+    private final AppointmentRepository appointments;
+    private final PatientRecordRepository patientRecords;
+    private final ClinicPatientRepository clinicPatients;
+
+    public PatientBookingService(AppointmentSlotRepository slots, AppointmentRepository appointments,
+                                 PatientRecordRepository patientRecords, ClinicPatientRepository clinicPatients) {
+        this.slots = slots;
+        this.appointments = appointments;
+        this.patientRecords = patientRecords;
+        this.clinicPatients = clinicPatients;
+    }
+
+    @Transactional(readOnly = true)
+    public List<PatientClinicResponse> clinics(ClinicPrincipal principal, LocalDate from, LocalDate to) {
+        requirePatient(principal);
+        DateRange range = validRange(from, to);
+        Map<Clinic, List<AppointmentSlot>> byClinic = slots.findAvailableForPatients(
+                        range.from(), range.to(), range.today(), range.now())
+                .stream().collect(Collectors.groupingBy(AppointmentSlot::getClinic, LinkedHashMap::new, Collectors.toList()));
+        return byClinic.entrySet().stream().map(entry -> PatientClinicResponse.from(entry.getKey(), entry.getValue())).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<PatientSlotResponse> slots(ClinicPrincipal principal, UUID clinicId, LocalDate from, LocalDate to) {
+        requirePatient(principal);
+        DateRange range = validRange(from, to);
+        return slots.findAvailableForPatientClinic(clinicId, range.from(), range.to(), range.today(), range.now())
+                .stream().map(PatientSlotResponse::from).toList();
+    }
+
+    @Transactional
+    public PatientBookingResponse book(ClinicPrincipal principal, PatientBookingRequest request) {
+        PatientRecord patientRecord = requirePatient(principal);
+        AppointmentSlot slot = slots.findByIdForBooking(request.slotId())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "The selected appointment slot was not found."));
+        Clinic clinic = slot.getClinic();
+        ZonedDateTime current = ZonedDateTime.now(CLINIC_ZONE);
+        if (!clinic.isActive() || clinic.getVerificationStatus() != VerificationStatus.VERIFIED)
+            throw new ApiException(HttpStatus.CONFLICT, "This clinic is not currently available for booking.");
+        if (!slot.isAvailable() || slot.getBookedCount() >= slot.getCapacity()
+                || slot.getDate().isBefore(current.toLocalDate())
+                || (slot.getDate().equals(current.toLocalDate()) && !slot.getStartTime().isAfter(current.toLocalTime())))
+            throw new ApiException(HttpStatus.CONFLICT, "That appointment slot is no longer available. Choose another time.");
+
+        AppUser user = patientRecord.getAppUser();
+        ClinicPatient clinicPatient = clinicPatients.findByClinicIdAndIcNumber(clinic.getId(), patientRecord.getIcNumber())
+                .orElseGet(() -> new ClinicPatient(clinic, nextPatientReference(), user.getFullName(), user.getPhone(),
+                        patientRecord.getIcNumber(), patientRecord.getDateOfBirth(), patientRecord.getGender(),
+                        patientRecord.getEmergencyContact(), patientRecord.getKnownAllergies()));
+        clinicPatient.update(user.getFullName(), user.getPhone(), patientRecord.getIcNumber(), patientRecord.getDateOfBirth(),
+                patientRecord.getGender(), patientRecord.getEmergencyContact(), patientRecord.getKnownAllergies());
+        clinicPatient.linkPatientRecord(patientRecord);
+        clinicPatient = clinicPatients.save(clinicPatient);
+
+        if (appointments.hasPatientRecordOverlap(patientRecord.getId(), slot.getDate(), slot.getStartTime(), slot.getEndTime()))
+            throw new ApiException(HttpStatus.CONFLICT, "You already have an appointment during the selected time.");
+        int queueNumber = appointments.maxQueueNumber(clinic.getId(), slot.getDate()) + 1;
+        Appointment appointment = new Appointment(clinic, clinicPatient, slot, slot.getDoctorName(), slot.getDate(),
+                slot.getStartTime(), slot.getEndTime(), "ONLINE", request.visitReason(), queueNumber, null);
+        slot.book();
+        return PatientBookingResponse.from(appointments.save(appointment), clinic);
+    }
+
+    @Transactional
+    public PatientBookingResponse cancel(ClinicPrincipal principal, UUID appointmentId) {
+        requirePatient(principal);
+        Appointment appointment = appointments.findPatientAppointmentForUpdate(appointmentId, principal.uid())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "The appointment was not found."));
+        if ("CANCELLED".equals(appointment.getStatus()))
+            return PatientBookingResponse.from(appointment, appointment.getClinic());
+        if (!"ONLINE".equals(appointment.getBookingSource()) || appointment.getSlot() == null)
+            throw new ApiException(HttpStatus.CONFLICT, "Only online appointments can be cancelled in the patient app.");
+        if (!"WAITING".equals(appointment.getStatus()))
+            throw new ApiException(HttpStatus.CONFLICT, "This appointment can no longer be cancelled.");
+
+        AppointmentSlot slot = slots.findByIdForBooking(appointment.getSlot().getId())
+                .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "The appointment slot no longer exists."));
+        appointment.cancel();
+        slot.release();
+        return PatientBookingResponse.from(appointment, appointment.getClinic());
+    }
+
+    private PatientRecord requirePatient(ClinicPrincipal principal) {
+        if (principal == null) throw new ApiException(HttpStatus.UNAUTHORIZED, "A valid Firebase ID token is required.");
+        PatientRecord patient = patientRecords.findByAppUserFirebaseUid(principal.uid())
+                .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "A registered patient account is required."));
+        if (!"ACTIVE".equals(patient.getAccountStatus()) || !patient.getAppUser().isActive())
+            throw new ApiException(HttpStatus.FORBIDDEN, "This patient account is disabled.");
+        return patient;
+    }
+
+    private DateRange validRange(LocalDate from, LocalDate to) {
+        ZonedDateTime current = ZonedDateTime.now(CLINIC_ZONE);
+        LocalDate effectiveFrom = from == null || from.isBefore(current.toLocalDate()) ? current.toLocalDate() : from;
+        LocalDate effectiveTo = to == null ? effectiveFrom.plusDays(30) : to;
+        if (effectiveTo.isBefore(effectiveFrom) || ChronoUnit.DAYS.between(effectiveFrom, effectiveTo) > MAX_RANGE_DAYS)
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a valid appointment date range of up to 93 days.");
+        return new DateRange(effectiveFrom, effectiveTo, current.toLocalDate(), current.toLocalTime());
+    }
+
+    private static String nextPatientReference() {
+        return "PT-ON-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+    }
+
+    private record DateRange(LocalDate from, LocalDate to, LocalDate today, LocalTime now) {}
+}

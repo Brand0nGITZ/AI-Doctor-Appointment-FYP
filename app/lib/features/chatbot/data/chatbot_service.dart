@@ -4,13 +4,132 @@ import 'package:dio/dio.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
-class ChatHistoryMessage {
-  const ChatHistoryMessage({required this.role, required this.text});
+class TriageSession {
+  const TriageSession({required this.id, required this.initialPrompt});
 
-  final String role;
+  final int id;
+  final String initialPrompt;
+}
+
+class ResumedTriageSession {
+  const ResumedTriageSession({
+    required this.sessionId,
+    required this.messages,
+    required this.status,
+  });
+
+  final int sessionId;
+  final String status;
+  final List<TriageSessionMessage> messages;
+}
+
+class TriageSessionMessage {
+  const TriageSessionMessage({required this.isPatient, required this.text});
+
+  final bool isPatient;
   final String text;
+}
 
-  Map<String, String> toJson() => {'role': role, 'text': text};
+class TriageCompleteness {
+  const TriageCompleteness({
+    required this.collectedFields,
+    required this.missingFields,
+    required this.interviewComplete,
+  });
+
+  final List<String> collectedFields;
+  final List<String> missingFields;
+  final bool interviewComplete;
+
+  int get totalFields => collectedFields.length + missingFields.length;
+}
+
+class TriageResultData {
+  const TriageResultData({
+    required this.sessionId,
+    required this.urgency,
+    required this.symptomSummary,
+    required this.suggestedAction,
+    required this.specialist,
+  });
+
+  static const emergency = 'EMERGENCY';
+  static const urgent = 'URGENT';
+  static const routine = 'ROUTINE';
+
+  final int sessionId;
+  final String urgency;
+  final String symptomSummary;
+  final String suggestedAction;
+  final String specialist;
+
+  bool get isEmergency => urgency == emergency;
+}
+
+class TriageSessionSummary {
+  const TriageSessionSummary({
+    required this.sessionId,
+    required this.status,
+    required this.startedAt,
+    required this.urgencyLevel,
+    required this.symptomSummary,
+    required this.preview,
+  });
+
+  final int sessionId;
+  final String status;
+  final DateTime startedAt;
+  final String? urgencyLevel;
+  final String? symptomSummary;
+  final String preview;
+
+  bool get isActive => status == 'ACTIVE';
+}
+
+class TriageSessionDetail {
+  const TriageSessionDetail({
+    required this.sessionId,
+    required this.status,
+    required this.urgencyLevel,
+    required this.symptomSummary,
+    required this.suggestedAction,
+    required this.specialist,
+    required this.messages,
+  });
+
+  final int sessionId;
+  final String status;
+  final String? urgencyLevel;
+  final String? symptomSummary;
+  final String? suggestedAction;
+  final String? specialist;
+  final List<TriageSessionMessage> messages;
+}
+
+sealed class TriageStreamEvent {
+  const TriageStreamEvent();
+}
+
+class TriageTokenEvent extends TriageStreamEvent {
+  const TriageTokenEvent(this.text);
+
+  final String text;
+}
+
+class TriageMetaEvent extends TriageStreamEvent {
+  const TriageMetaEvent(this.completeness);
+
+  final TriageCompleteness completeness;
+}
+
+class TriageResultReceivedEvent extends TriageStreamEvent {
+  const TriageResultReceivedEvent(this.result);
+
+  final TriageResultData result;
+}
+
+class TriageStreamDoneEvent extends TriageStreamEvent {
+  const TriageStreamDoneEvent();
 }
 
 class ChatbotService {
@@ -27,6 +146,59 @@ class ChatbotService {
   final Dio _dio;
   final Future<String?> Function() _tokenProvider;
 
+  Future<TriageSession> startSession() async {
+    try {
+      final token = await _requiredToken();
+      final response = await _dio.post<Map<String, dynamic>>(
+        '/api/v1/triage/chats',
+        options: Options(headers: {'Authorization': 'Bearer $token'}),
+      );
+      final data = response.data;
+      final sessionId = data?['sessionId'];
+      final initialPrompt = data?['initialPrompt'];
+      if (sessionId is! num || initialPrompt is! String) {
+        throw const FormatException(
+            'The backend returned an invalid triage session.');
+      }
+      return TriageSession(id: sessionId.toInt(), initialPrompt: initialPrompt);
+    } on DioException catch (error) {
+      throw _requestException(error);
+    } on FormatException {
+      throw Exception('The backend returned an invalid triage session.');
+    }
+  }
+
+  Future<List<TriageSessionSummary>> fetchSessions() async {
+    final data = await _getAuthorizedJson('/api/v1/triage/chats');
+    if (data is! List) {
+      throw const FormatException(
+          'The backend returned an invalid chat history.');
+    }
+    return data
+        .map((item) => _sessionSummary(item as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<TriageSessionDetail> fetchSessionDetail(int sessionId) async {
+    final data = await _getAuthorizedJson('/api/v1/triage/chats/$sessionId');
+    if (data is! Map<String, dynamic>) {
+      throw const FormatException(
+          'The backend returned an invalid triage session.');
+    }
+    final messages = (data['messages'] as List? ?? [])
+        .map((message) => _sessionMessage(message as Map<String, dynamic>))
+        .toList();
+    return TriageSessionDetail(
+      sessionId: (data['sessionId'] as num?)?.toInt() ?? sessionId,
+      status: data['status'] as String? ?? 'ACTIVE',
+      urgencyLevel: data['urgencyLevel'] as String?,
+      symptomSummary: data['symptomSummary'] as String?,
+      suggestedAction: data['suggestedAction'] as String?,
+      specialist: data['specialist'] as String?,
+      messages: messages,
+    );
+  }
+
   static BaseOptions _defaultOptions() {
     const configuredUrl = String.fromEnvironment('API_BASE_URL');
 
@@ -34,9 +206,9 @@ class ChatbotService {
     if (configuredUrl.isNotEmpty) {
       baseUrl = configuredUrl;
     } else if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      baseUrl = 'http://10.0.2.2:8080';
+      baseUrl = 'http://10.0.2.2:8090';
     } else {
-      baseUrl = 'http://localhost:8080';
+      baseUrl = 'http://localhost:8090';
     }
 
     return BaseOptions(
@@ -47,22 +219,16 @@ class ChatbotService {
     );
   }
 
-  Stream<String> streamMessage({
+  Stream<TriageStreamEvent> streamMessage({
+    required int sessionId,
     required String message,
-    required List<ChatHistoryMessage> history,
   }) async* {
     try {
-      final token = await _tokenProvider();
-      if (token == null || token.isEmpty) {
-        throw Exception('Please sign in before using symptom triage.');
-      }
+      final token = await _requiredToken();
 
       final response = await _dio.post<ResponseBody>(
-        '/api/ai/chat/stream',
-        data: {
-          'message': message,
-          'history': history.map((entry) => entry.toJson()).toList(),
-        },
+        '/api/v1/triage/chats/$sessionId/messages/stream',
+        data: {'messageText': message},
         options: Options(
           responseType: ResponseType.stream,
           headers: {
@@ -91,13 +257,29 @@ class ChatbotService {
         if (!line.startsWith('data:')) continue;
 
         final data = jsonDecode(line.substring(5).trim());
-        final text = data is Map<String, dynamic> ? data['text'] : null;
-        if (eventName == 'token' && text is String && text.isNotEmpty) {
-          reply.write(text);
-          yield text;
+        if (data is! Map<String, dynamic>) continue;
+
+        if (eventName == 'token') {
+          final text = data['text'];
+          if (text is String && text.isNotEmpty) {
+            reply.write(text);
+            yield TriageTokenEvent(text);
+          }
+        } else if (eventName == 'meta') {
+          final completeness = _completeness(data);
+          if (completeness != null) {
+            yield TriageMetaEvent(completeness);
+          }
+        } else if (eventName == 'result') {
+          final result = _result(data);
+          if (result != null) {
+            yield TriageResultReceivedEvent(result);
+          }
         } else if (eventName == 'done') {
           streamCompleted = true;
+          yield const TriageStreamDoneEvent();
         } else if (eventName == 'error') {
+          final text = data['text'];
           throw Exception(
             text is String && text.isNotEmpty
                 ? text
@@ -112,33 +294,111 @@ class ChatbotService {
         throw Exception('The AI response ended early. Please retry.');
       }
     } on DioException catch (error) {
-      final status = error.response?.statusCode;
-      if (status == 401) {
-        throw Exception(
-          'Your Firebase session expired. Sign in again and retry.',
-        );
-      }
-      if (status == 403) {
-        throw Exception(
-          'The backend AI route is unavailable. Restart the updated Spring Boot server.',
-        );
-      }
-      if (error.type == DioExceptionType.connectionError ||
-          error.type == DioExceptionType.connectionTimeout) {
-        throw Exception(
-          'Cannot reach CareLink backend. Make sure Spring Boot is running on port 8080.',
-        );
-      }
-
-      throw Exception(
-          'AI request failed${status == null ? '' : ' (HTTP $status)'}.');
+      throw _requestException(error);
     } on FormatException {
       throw Exception('The backend returned an invalid AI stream.');
     }
   }
 
+  Future<Object> _getAuthorizedJson(String path) async {
+    try {
+      final token = await _requiredToken();
+      final response = await _dio.get<Object>(
+        path,
+        options: Options(headers: {'Authorization': 'Bearer $token'}),
+      );
+      return response.data as Object;
+    } on DioException catch (error) {
+      throw _requestException(error);
+    }
+  }
+
+  TriageSessionSummary _sessionSummary(Map<String, dynamic> data) {
+    final sessionId = data['sessionId'];
+    final status = data['status'] as String? ?? 'ACTIVE';
+    final startedAt = DateTime.tryParse(data['startedAt'] as String? ?? '');
+    if (sessionId is! num || startedAt == null) {
+      throw const FormatException('Invalid triage session.');
+    }
+    return TriageSessionSummary(
+      sessionId: sessionId.toInt(),
+      status: status,
+      startedAt: startedAt.toLocal(),
+      urgencyLevel: data['urgencyLevel'] as String?,
+      symptomSummary: data['symptomSummary'] as String?,
+      preview: data['preview'] as String? ?? 'Symptom assessment',
+    );
+  }
+
+  TriageSessionMessage _sessionMessage(Map<String, dynamic> data) {
+    return TriageSessionMessage(
+      isPatient: data['senderType'] == 'PATIENT',
+      text: data['text'] as String? ?? '',
+    );
+  }
+
+  TriageCompleteness? _completeness(Map<String, dynamic> data) {
+    final collected = data['collectedFields'];
+    final missing = data['missingFields'];
+    if (collected is! List || missing is! List) return null;
+    return TriageCompleteness(
+      collectedFields: collected.cast<String>(),
+      missingFields: missing.cast<String>(),
+      interviewComplete: data['interviewComplete'] as bool? ?? false,
+    );
+  }
+
+  TriageResultData? _result(Map<String, dynamic> data) {
+    final sessionId = data['sessionId'];
+    final urgency = data['urgency'];
+    if (sessionId is! num || urgency is! String) return null;
+    return TriageResultData(
+      sessionId: sessionId.toInt(),
+      urgency: urgency,
+      symptomSummary: data['symptomSummary'] as String? ?? '',
+      suggestedAction: data['suggestedAction'] as String? ?? '',
+      specialist: data['specialist'] as String? ?? '',
+    );
+  }
+
+  Future<String> _requiredToken() async {
+    final token = await _tokenProvider();
+    if (token == null || token.isEmpty) {
+      throw Exception('Please sign in before using symptom triage.');
+    }
+    return token;
+  }
+
+  Exception _requestException(DioException error) {
+    final status = error.response?.statusCode;
+    if (status == 401) {
+      return Exception(
+          'Your Firebase session expired. Sign in again and retry.');
+    }
+    if (status == 403) {
+      return Exception(
+        'The backend triage route is unavailable. Restart the updated Spring Boot server.',
+      );
+    }
+    if (status == 409) {
+      return Exception(
+        'Complete patient registration before starting symptom triage.',
+      );
+    }
+    if (error.type == DioExceptionType.connectionError ||
+        error.type == DioExceptionType.connectionTimeout) {
+      return Exception(
+        'Cannot reach CareLink backend. Check the configured API port.',
+      );
+    }
+    return Exception(
+      'Triage request failed${status == null ? '' : ' (HTTP $status)'}.',
+    );
+  }
+
   bool _isCompleteReply(String reply) {
     final trimmed = reply.trimRight();
-    return trimmed.isNotEmpty && RegExp(r'''[.!?]["')\]]?$''').hasMatch(trimmed);
+    return trimmed.isNotEmpty &&
+        RegExp(r'''[.!?]["')\]]?$''').hasMatch(trimmed);
   }
 }

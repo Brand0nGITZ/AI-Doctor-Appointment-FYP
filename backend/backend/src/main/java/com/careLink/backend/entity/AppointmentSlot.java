@@ -61,6 +61,10 @@ public class AppointmentSlot {
         bookedCount++;
         updatedAt = Instant.now();
     }
+    public void release() {
+        if (bookedCount > 0) bookedCount--;
+        updatedAt = Instant.now();
+    }
     public String getAppointmentType() { return appointmentType; }
     public boolean isAvailable() { return available; }
 }

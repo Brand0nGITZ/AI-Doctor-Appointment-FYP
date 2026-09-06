@@ -28,14 +28,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const message = axios.isAxiosError<ApiErrorBody>(caught) ? caught.response?.data?.message : undefined
       setProfile(null); setError(message || 'Unable to check clinic access. Please try again.')
       if (axios.isAxiosError(caught) && caught.response?.status === 403) { await signOut(auth); setUser(null) }
-      return null
+      throw caught
     }
   }, [])
 
   useEffect(() => onAuthStateChanged(auth, async (nextUser) => {
     setLoading(true); setUser(nextUser)
-    if (nextUser) { setError(null); await refreshProfile() } else setProfile(null)
-    setLoading(false)
+    try {
+      if (nextUser) { setError(null); await refreshProfile() } else setProfile(null)
+    } catch {
+      // refreshProfile stores the actionable error for the login screen.
+    } finally {
+      setLoading(false)
+    }
   }), [refreshProfile])
 
   const value = useMemo<AuthValue>(() => ({

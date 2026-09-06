@@ -6,7 +6,9 @@ import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -14,6 +16,32 @@ public interface AppointmentSlotRepository extends JpaRepository<AppointmentSlot
     List<AppointmentSlot> findByClinicIdAndDateBetweenOrderByDateAscStartTimeAsc(UUID clinicId, LocalDate from, LocalDate to);
 
     Optional<AppointmentSlot> findByIdAndClinicId(UUID id, UUID clinicId);
+
+    @Query("""
+            select s from AppointmentSlot s join fetch s.clinic c
+            where c.active = true and c.verificationStatus = com.careLink.backend.entity.VerificationStatus.VERIFIED
+              and s.available = true and s.bookedCount < s.capacity and s.date between :from and :to
+              and (s.date > :today or s.startTime > :now)
+            order by s.date asc, s.startTime asc
+            """)
+    List<AppointmentSlot> findAvailableForPatients(@Param("from") LocalDate from, @Param("to") LocalDate to,
+                                                    @Param("today") LocalDate today, @Param("now") LocalTime now);
+
+    @Query("""
+            select s from AppointmentSlot s join fetch s.clinic c
+            where c.id = :clinicId and c.active = true
+              and c.verificationStatus = com.careLink.backend.entity.VerificationStatus.VERIFIED
+              and s.available = true and s.bookedCount < s.capacity and s.date between :from and :to
+              and (s.date > :today or s.startTime > :now)
+            order by s.date asc, s.startTime asc
+            """)
+    List<AppointmentSlot> findAvailableForPatientClinic(@Param("clinicId") UUID clinicId,
+                                                         @Param("from") LocalDate from, @Param("to") LocalDate to,
+                                                         @Param("today") LocalDate today, @Param("now") LocalTime now);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from AppointmentSlot s join fetch s.clinic where s.id = :id")
+    Optional<AppointmentSlot> findByIdForBooking(@Param("id") UUID id);
 
     @Query("""
             select count(s) > 0 from AppointmentSlot s

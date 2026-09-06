@@ -7,6 +7,7 @@ import 'package:patient_app/features/home/presentation/home_screen.dart';
 import 'package:patient_app/features/home/presentation/reminder_screens.dart';
 import 'package:patient_app/features/chatbot/presentation/chat_screen.dart';
 import 'package:patient_app/features/chatbot/presentation/chat_history_screen.dart';
+import 'package:patient_app/features/chatbot/data/chatbot_service.dart';
 import 'package:patient_app/features/booking/presentation/booking_screen.dart';
 import 'package:patient_app/features/booking/domain/booking_models.dart';
 import 'package:patient_app/features/booking/presentation/appointment_flow_screens.dart';
@@ -82,12 +83,22 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
         GoRoute(
           path: '/chat',
           builder: (BuildContext context, GoRouterState state) {
-            return const ChatScreen();
+            final resume = state.extra;
+            return ChatScreen(
+              resume: resume is ResumedTriageSession ? resume : null,
+            );
           },
         ),
         GoRoute(
           path: '/chat/history',
           builder: (context, state) => const ChatHistoryScreen(),
+        ),
+        GoRoute(
+          path: '/chat/history/:sessionId',
+          builder: (context, state) => ChatSessionDetailScreen(
+            sessionId:
+                int.tryParse(state.pathParameters['sessionId'] ?? '') ?? 0,
+          ),
         ),
         GoRoute(
           path: '/book',
@@ -96,42 +107,33 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
           },
         ),
         GoRoute(
-          path: '/book/doctor',
-          builder: (context, state) => DoctorProfileScreen(
-            doctor: state.extra is DoctorOption
-                ? state.extra! as DoctorOption
-                : DoctorOption.sarah,
-          ),
+          path: '/book/clinic',
+          builder: (context, state) => state.extra is ClinicOption
+              ? ClinicProfileScreen(clinic: state.extra! as ClinicOption)
+              : const BookingScreen(),
         ),
         GoRoute(
           path: '/book/time',
           builder: (context, state) {
             final extra = state.extra;
-            return AppointmentTimeScreen(
-              doctor: extra is AppointmentDraft
-                  ? extra.doctor
-                  : extra is DoctorOption
-                      ? extra
-                      : DoctorOption.sarah,
-              existing: extra is AppointmentDraft ? extra : null,
-            );
+            return extra is ClinicOption
+                ? AppointmentTimeScreen(clinic: extra)
+                : const BookingScreen();
           },
         ),
         GoRoute(
           path: '/book/confirmed',
-          builder: (context, state) => AppointmentBookedScreen(
-            appointment: state.extra is AppointmentDraft
-                ? state.extra! as AppointmentDraft
-                : AppointmentDraft.sample,
-          ),
+          builder: (context, state) => state.extra is AppointmentDraft
+              ? AppointmentBookedScreen(
+                  appointment: state.extra! as AppointmentDraft)
+              : const BookingScreen(),
         ),
         GoRoute(
           path: '/appointments/details',
-          builder: (context, state) => AppointmentDetailsScreen(
-            appointment: state.extra is AppointmentDraft
-                ? state.extra! as AppointmentDraft
-                : AppointmentDraft.sample,
-          ),
+          builder: (context, state) => state.extra is AppointmentDraft
+              ? AppointmentDetailsScreen(
+                  appointment: state.extra! as AppointmentDraft)
+              : const BookingScreen(),
         ),
         GoRoute(
           path: '/appointments/reschedule',

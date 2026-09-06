@@ -24,8 +24,8 @@ public class IdentitySecurityConfig {
         cors.setAllowedMethods(List.of("GET", "POST", "PATCH", "OPTIONS"));
         cors.setAllowedHeaders(List.of("Content-Type", "Authorization"));
         var source = new UrlBasedCorsConfigurationSource();
-        source.registerCorsConfiguration("/api/v1/auth/**", cors);
-        http.securityMatcher("/api/v1/auth/**", "/clinic/**")
+        source.registerCorsConfiguration("/api/v1/**", cors);
+        http.securityMatcher("/api/v1/auth/**", "/api/v1/triage/**", "/clinic/**")
                 .csrf(csrf -> csrf.disable())
                 .cors(config -> config.configurationSource(source))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))

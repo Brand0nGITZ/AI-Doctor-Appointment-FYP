@@ -7,7 +7,9 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -36,4 +38,22 @@ public interface AppointmentRepository extends JpaRepository<Appointment, UUID> 
     boolean hasPatientOverlap(@Param("clinicId") UUID clinicId, @Param("patientId") UUID patientId,
                               @Param("date") LocalDate date, @Param("startTime") LocalTime startTime,
                               @Param("endTime") LocalTime endTime);
+
+    @Query("""
+            select count(a) > 0 from Appointment a
+            where a.patient.patientRecord.id = :patientRecordId and a.date = :date
+              and a.status <> 'CANCELLED' and a.startTime < :endTime and a.endTime > :startTime
+            """)
+    boolean hasPatientRecordOverlap(@Param("patientRecordId") Long patientRecordId,
+                                    @Param("date") LocalDate date, @Param("startTime") LocalTime startTime,
+                                    @Param("endTime") LocalTime endTime);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select a from Appointment a
+            where a.id = :appointmentId
+              and a.patient.patientRecord.appUser.firebaseUid = :firebaseUid
+            """)
+    Optional<Appointment> findPatientAppointmentForUpdate(@Param("appointmentId") UUID appointmentId,
+                                                           @Param("firebaseUid") String firebaseUid);
 }

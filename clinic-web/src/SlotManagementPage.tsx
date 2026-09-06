@@ -65,8 +65,9 @@ export function SlotManagementPage() {
   const [walkInOpen, setWalkInOpen] = useState(false)
   const range = useMemo(() => monthRange(month), [month])
 
-  const loadSlots = useCallback(async () => {
-    setLoading(true); setError('')
+  const loadSlots = useCallback(async (showLoading = true) => {
+    if (showLoading) setLoading(true)
+    setError('')
     try {
       const [slotResponse, appointmentResponse] = await Promise.all([
         api.get<AppointmentSlot[]>('/api/clinic-slots', { params: range }),
@@ -77,7 +78,18 @@ export function SlotManagementPage() {
     finally { setLoading(false) }
   }, [range])
 
-  useEffect(() => { void loadSlots() }, [loadSlots])
+  useEffect(() => {
+    void loadSlots()
+    const refresh = () => { if (document.visibilityState === 'visible') void loadSlots(false) }
+    const timer = window.setInterval(refresh, 5000)
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [loadSlots])
 
   const cells = useMemo(() => calendarDays(month), [month])
   const countByDate = useMemo(() => {
