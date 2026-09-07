@@ -1,17 +1,47 @@
-# patient_app
+# CareLink patient app
 
-A new Flutter project.
+Flutter patient application for CareLink. The Medical Records module uploads private PDF, JPEG, or PNG reports to the Spring Boot API and displays text extracted by the local PaddleOCR service.
 
-## Getting Started
+## Run the OCR medical-report flow
 
-This project is a starting point for a Flutter application.
+Keep these three terminals open.
 
-A few resources to get you started if this is your first Flutter project:
+### 1. OCR service
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+```powershell
+cd C:\Users\admin\AI-Doctor-Appointment-FYP\ocr-service
+.\.venv\Scripts\python.exe -m uvicorn app:app --host 127.0.0.1 --port 8001
+```
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+### 2. Spring Boot API
+
+```powershell
+cd C:\Users\admin\AI-Doctor-Appointment-FYP\backend\backend
+.\mvnw.cmd spring-boot:run
+```
+
+Wait for `Started BackendApplication` on port 8080.
+
+### 3. Flutter Android app
+
+```powershell
+cd C:\Users\admin\AI-Doctor-Appointment-FYP\app
+flutter run -d emulator-5554
+```
+
+The Android emulator reaches the local API at `http://10.0.2.2:8080`. Sign in with a registered patient account, open **Records**, and choose **Upload Report**.
+
+## Supported reports
+
+- PDF, JPEG, and PNG
+- Maximum size: 10 MB
+- Categories: Lab results, Imaging, Prescriptions, and Other
+
+Reports and extracted text belong only to the authenticated patient. Original files are stored in the private Supabase `medical-reports` bucket.
+
+## Checks
+
+```powershell
+flutter analyze
+flutter test
+```

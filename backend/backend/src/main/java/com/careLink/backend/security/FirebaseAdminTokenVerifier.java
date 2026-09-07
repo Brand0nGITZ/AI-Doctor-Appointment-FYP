@@ -20,7 +20,7 @@ public class FirebaseAdminTokenVerifier implements FirebaseTokenVerifier {
         FirebaseApp app = firebaseApp.getIfAvailable();
         if (app == null) throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Firebase Admin is not configured.");
         try {
-            FirebaseToken token = FirebaseAuth.getInstance(app).verifyIdToken(idToken, true);
+            FirebaseToken token = FirebaseAuth.getInstance(app).verifyIdToken(idToken, false);
             String email = token.getEmail();
             if (email == null || email.isBlank()) throw new ApiException(HttpStatus.UNAUTHORIZED, "Firebase account has no email address.");
             return new VerifiedFirebaseToken(token.getUid(), email, false);

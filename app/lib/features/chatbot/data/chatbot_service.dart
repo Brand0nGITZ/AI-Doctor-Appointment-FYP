@@ -206,9 +206,9 @@ class ChatbotService {
     if (configuredUrl.isNotEmpty) {
       baseUrl = configuredUrl;
     } else if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      baseUrl = 'http://10.0.2.2:8090';
+      baseUrl = 'http://10.0.2.2:8080';
     } else {
-      baseUrl = 'http://localhost:8090';
+      baseUrl = 'http://localhost:8080';
     }
 
     return BaseOptions(

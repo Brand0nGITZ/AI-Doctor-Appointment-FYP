@@ -26,7 +26,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     ResponseEntity<ApiError> handleSize(MaxUploadSizeExceededException exception, HttpServletRequest request) {
-        return response(HttpStatus.PAYLOAD_TOO_LARGE, "Credential file must not exceed 10 MB.", request, Map.of());
+        return response(HttpStatus.PAYLOAD_TOO_LARGE, "Uploaded file must not exceed 10 MB.", request, Map.of());
     }
 
     @ExceptionHandler(NoResourceFoundException.class)

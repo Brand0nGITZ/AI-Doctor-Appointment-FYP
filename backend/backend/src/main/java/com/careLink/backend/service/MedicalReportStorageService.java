@@ -1,0 +1,83 @@
+package com.careLink.backend.service;
+
+import com.careLink.backend.exception.ApiException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.*;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.multipart.MultipartFile;
+
+@Service
+public class MedicalReportStorageService {
+    private final RestClient client = RestClient.create();
+    private final String projectUrl;
+    private final String key;
+    private final String bucket;
+
+    public MedicalReportStorageService(@Value("${carelink.supabase.project-url}") String projectUrl,
+            @Value("${carelink.supabase.service-role-key}") String key,
+            @Value("${carelink.supabase.medical-reports-bucket:medical-reports}") String bucket) {
+        this.projectUrl = projectUrl.replaceAll("/+$", "");
+        this.key = key;
+        this.bucket = bucket;
+    }
+
+    public String upload(String firebaseUid, MultipartFile file) {
+        validate(file);
+        String resolvedType = contentType(file);
+        String extension = switch (resolvedType) {
+            case MediaType.APPLICATION_PDF_VALUE -> ".pdf";
+            case MediaType.IMAGE_PNG_VALUE -> ".png";
+            default -> ".jpg";
+        };
+        String path = "patients/" + firebaseUid.replaceAll("[^A-Za-z0-9_-]", "_")
+                + "/reports/" + UUID.randomUUID() + extension;
+        try {
+            client.post().uri(projectUrl + "/storage/v1/object/" + bucket + "/" + encode(path))
+                    .header("apikey", key).header(HttpHeaders.AUTHORIZATION, "Bearer " + key)
+                    .header("x-upsert", "false").contentType(MediaType.parseMediaType(resolvedType))
+                    .body(file.getBytes()).retrieve().toBodilessEntity();
+            return path;
+        } catch (Exception exception) {
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "Medical report upload failed.");
+        }
+    }
+
+    public void delete(String path) {
+        try {
+            client.delete().uri(projectUrl + "/storage/v1/object/" + bucket + "/" + encode(path))
+                    .header("apikey", key).header(HttpHeaders.AUTHORIZATION, "Bearer " + key)
+                    .retrieve().toBodilessEntity();
+        } catch (Exception exception) {
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "Medical report file could not be deleted.");
+        }
+    }
+
+    private void validate(MultipartFile file) {
+        if (file.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "Select a medical report file.");
+        if (file.getSize() > 10L * 1024 * 1024)
+            throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "Medical report must not exceed 10 MB.");
+        if (!Set.of(MediaType.APPLICATION_PDF_VALUE, MediaType.IMAGE_JPEG_VALUE, MediaType.IMAGE_PNG_VALUE)
+                .contains(contentType(file)))
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Medical report must be a PDF, JPEG, or PNG file.");
+    }
+
+    String contentType(MultipartFile file) {
+        if (Set.of(MediaType.APPLICATION_PDF_VALUE, MediaType.IMAGE_JPEG_VALUE, MediaType.IMAGE_PNG_VALUE)
+                .contains(file.getContentType())) return file.getContentType();
+        String name = Objects.requireNonNullElse(file.getOriginalFilename(), "").toLowerCase(Locale.ROOT);
+        if (name.endsWith(".pdf")) return MediaType.APPLICATION_PDF_VALUE;
+        if (name.endsWith(".png")) return MediaType.IMAGE_PNG_VALUE;
+        if (name.endsWith(".jpg") || name.endsWith(".jpeg")) return MediaType.IMAGE_JPEG_VALUE;
+        return Objects.requireNonNullElse(file.getContentType(), "");
+    }
+
+    private String encode(String path) {
+        return Arrays.stream(path.split("/"))
+                .map(part -> URLEncoder.encode(part, StandardCharsets.UTF_8).replace("+", "%20"))
+                .collect(java.util.stream.Collectors.joining("/"));
+    }
+}

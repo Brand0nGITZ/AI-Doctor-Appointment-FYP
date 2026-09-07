@@ -34,6 +34,9 @@ target/
 *.tsbuildinfo
 
 # Generated output and logs
+.venv/
+__pycache__/
+*.pyc
 dist/
 *.log
 *.pdf

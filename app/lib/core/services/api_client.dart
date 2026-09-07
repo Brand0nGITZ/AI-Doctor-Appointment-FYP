@@ -5,8 +5,8 @@ import 'package:flutter/foundation.dart';
 Dio createApiClient() {
   const configuredUrl = String.fromEnvironment('API_BASE_URL');
   final defaultUrl = !kIsWeb && defaultTargetPlatform == TargetPlatform.android
-      ? 'http://10.0.2.2:8090'
-      : 'http://localhost:8090';
+      ? 'http://10.0.2.2:8080'
+      : 'http://localhost:8080';
   return Dio(BaseOptions(
       baseUrl: configuredUrl.isEmpty ? defaultUrl : configuredUrl,
       connectTimeout: const Duration(seconds: 10),

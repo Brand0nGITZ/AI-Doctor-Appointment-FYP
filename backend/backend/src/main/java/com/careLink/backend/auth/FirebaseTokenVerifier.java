@@ -56,7 +56,7 @@ public class FirebaseTokenVerifier {
             return verifyIdentityPlatformToken(idToken);
         }
         try {
-            var token = firebaseAuth.verifyIdToken(idToken, true);
+            var token = firebaseAuth.verifyIdToken(idToken, false);
             return identity(token.getUid(), token.getEmail());
         } catch (FirebaseAuthException exception) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,

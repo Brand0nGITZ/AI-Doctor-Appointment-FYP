@@ -1,0 +1,49 @@
+package com.careLink.backend.controller;
+
+import com.careLink.backend.dto.*;
+import com.careLink.backend.security.ClinicPrincipal;
+import com.careLink.backend.service.MedicalReportService;
+import jakarta.validation.Valid;
+import java.time.LocalDate;
+import java.util.*;
+import org.springframework.http.*;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+@RestController
+@RequestMapping("/api/v1/records")
+public class MedicalReportController {
+    private final MedicalReportService service;
+    public MedicalReportController(MedicalReportService service) { this.service = service; }
+
+    @GetMapping
+    public List<MedicalReportResponse> list(@AuthenticationPrincipal ClinicPrincipal principal) {
+        return service.list(principal);
+    }
+
+    @GetMapping("/{id}")
+    public MedicalReportResponse get(@AuthenticationPrincipal ClinicPrincipal principal, @PathVariable UUID id) {
+        return service.get(principal, id);
+    }
+
+    @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    public MedicalReportResponse upload(@AuthenticationPrincipal ClinicPrincipal principal,
+            @RequestPart MultipartFile file, @RequestParam String title, @RequestParam String provider,
+            @RequestParam LocalDate reportDate, @RequestParam String category) {
+        return service.upload(principal, file, title, provider, reportDate, category);
+    }
+
+    @PatchMapping("/{id}")
+    public MedicalReportResponse update(@AuthenticationPrincipal ClinicPrincipal principal, @PathVariable UUID id,
+            @Valid @RequestBody MedicalReportUpdateRequest request) {
+        return service.update(principal, id, request);
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@AuthenticationPrincipal ClinicPrincipal principal, @PathVariable UUID id) {
+        service.delete(principal, id);
+    }
+}
