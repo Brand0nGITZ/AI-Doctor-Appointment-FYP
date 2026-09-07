@@ -27,7 +27,14 @@ public class ClinicRegistrationService {
 
     @Transactional
     public ClinicProfileResponse register(ClinicPrincipal principal, ClinicRegistrationRequest request, MultipartFile credential) {
-        validateCredential(credential);
+        return register(principal, request, credential, null);
+    }
+
+    @Transactional
+    public ClinicProfileResponse register(ClinicPrincipal principal, ClinicRegistrationRequest request,
+                                          MultipartFile businessRegistration, MultipartFile practiceLicence) {
+        validateCredential(businessRegistration, "Business registration certificate");
+        if (practiceLicence != null) validateCredential(practiceLicence, "Medical practice licence");
         if (!principal.email().equalsIgnoreCase(request.clinicEmail()))
             throw new ApiException(HttpStatus.BAD_REQUEST, "Clinic email must match the authenticated Firebase account.");
         if (users.existsByFirebaseUid(principal.uid()))
@@ -36,24 +43,32 @@ public class ClinicRegistrationService {
         if (clinics.existsByRegistrationNumberIgnoreCase(registrationNumber))
             throw new ApiException(HttpStatus.CONFLICT, "This clinic registration number is already registered.");
 
-        String objectPath = storage.upload(principal.uid(), credential);
+        String objectPath = storage.upload(principal.uid(), businessRegistration);
+        String practiceLicencePath = null;
         try {
+            if (practiceLicence != null) practiceLicencePath = storage.upload(principal.uid(), practiceLicence);
             AppUser user = users.save(new AppUser(principal.uid(), principal.email().toLowerCase(Locale.ROOT), request.clinicName().trim() + " Administrator", request.phoneNumber().trim()));
             Clinic clinic = clinics.save(new Clinic(request.clinicName().trim(), registrationNumber, request.phoneNumber().trim(),
                     principal.email().toLowerCase(Locale.ROOT), request.address().trim(), request.city().trim(), request.state().trim(),
                     request.postcode().trim(), request.specialities().stream().map(String::trim).toList(),
-                    request.description() == null ? null : request.description().trim(), request.operatingHours().trim(), objectPath));
+                    request.description() == null ? null : request.description().trim(), request.operatingHours().trim(),
+                    objectPath, practiceLicencePath));
             staff.save(new ClinicStaff(user, clinic));
             return ClinicProfileResponse.from(clinic);
         } catch (RuntimeException exception) {
             storage.deleteQuietly(objectPath);
+            storage.deleteQuietly(practiceLicencePath);
             throw exception;
         }
     }
 
     static void validateCredential(MultipartFile file) {
-        if (file == null || file.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "A credential document is required.");
-        if (file.getSize() > MAX_FILE_SIZE) throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "Credential file must not exceed 10 MB.");
-        if (!ALLOWED_TYPES.contains(file.getContentType())) throw new ApiException(HttpStatus.BAD_REQUEST, "Credential must be a PDF, JPEG, or PNG file.");
+        validateCredential(file, "Credential document");
+    }
+
+    static void validateCredential(MultipartFile file, String label) {
+        if (file == null || file.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, label + " is required.");
+        if (file.getSize() > MAX_FILE_SIZE) throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, label + " must not exceed 10 MB.");
+        if (!ALLOWED_TYPES.contains(file.getContentType())) throw new ApiException(HttpStatus.BAD_REQUEST, label + " must be a PDF, JPEG, or PNG file.");
     }
 }

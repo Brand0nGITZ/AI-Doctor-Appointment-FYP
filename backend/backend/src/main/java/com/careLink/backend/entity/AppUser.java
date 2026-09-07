@@ -36,6 +36,7 @@ public class AppUser {
     public String getEmail() { return email; }
     public String getFullName() { return fullName; }
     public String getPhone() { return phone; }
+    public String getRole() { return role; }
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }
 }

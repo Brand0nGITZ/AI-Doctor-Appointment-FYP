@@ -26,6 +26,7 @@ public class Clinic {
     @Column(name = "verification_status", nullable = false, length = 20) private VerificationStatus verificationStatus;
     @Column(name = "rejection_reason", columnDefinition = "text") private String rejectionReason;
     @Column(name = "credential_object_path", nullable = false, columnDefinition = "text") private String credentialObjectPath;
+    @Column(name = "practice_licence_object_path", columnDefinition = "text") private String practiceLicenceObjectPath;
     @Column(name = "is_active", nullable = false) private boolean active;
     @Column(name = "created_at", nullable = false) private Instant createdAt;
     @Column(name = "updated_at", nullable = false) private Instant updatedAt;
@@ -35,6 +36,13 @@ public class Clinic {
     public Clinic(String name, String registrationNumber, String phone, String email, String address,
                   String city, String state, String postcode, List<String> specialities, String description,
                   String operatingHours, String credentialObjectPath) {
+        this(name, registrationNumber, phone, email, address, city, state, postcode, specialities, description,
+                operatingHours, credentialObjectPath, null);
+    }
+
+    public Clinic(String name, String registrationNumber, String phone, String email, String address,
+                  String city, String state, String postcode, List<String> specialities, String description,
+                  String operatingHours, String credentialObjectPath, String practiceLicenceObjectPath) {
         this.id = UUID.randomUUID();
         this.name = name;
         this.registrationNumber = registrationNumber;
@@ -48,6 +56,7 @@ public class Clinic {
         this.description = description;
         this.operatingHours = operatingHours;
         this.credentialObjectPath = credentialObjectPath;
+        this.practiceLicenceObjectPath = practiceLicenceObjectPath;
         this.timezone = "Asia/Kuala_Lumpur";
         this.verificationStatus = VerificationStatus.PENDING;
         this.active = true;
@@ -67,9 +76,13 @@ public class Clinic {
     public List<String> getSpecialities() { return specialities == null || specialities.isBlank() ? List.of() : Arrays.asList(specialities.split(",")); }
     public String getDescription() { return description; }
     public String getOperatingHours() { return operatingHours; }
+    public String getCredentialObjectPath() { return credentialObjectPath; }
+    public String getPracticeLicenceObjectPath() { return practiceLicenceObjectPath; }
     public VerificationStatus getVerificationStatus() { return verificationStatus; }
     public String getRejectionReason() { return rejectionReason; }
     public boolean isActive() { return active; }
+    public Instant getCreatedAt() { return createdAt; }
+    public Instant getUpdatedAt() { return updatedAt; }
     public void setVerificationStatus(VerificationStatus status, String rejectionReason) {
         this.verificationStatus = status;
         this.rejectionReason = rejectionReason;

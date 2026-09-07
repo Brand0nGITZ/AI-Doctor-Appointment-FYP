@@ -18,7 +18,9 @@ public class ClinicRegistrationController {
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     ResponseEntity<ClinicProfileResponse> register(@AuthenticationPrincipal ClinicPrincipal principal,
                                                     @Valid @RequestPart("data") ClinicRegistrationRequest request,
-                                                    @RequestPart("credential") MultipartFile credential) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(service.register(principal, request, credential));
+                                                    @RequestPart("businessRegistration") MultipartFile businessRegistration,
+                                                    @RequestPart("practiceLicence") MultipartFile practiceLicence) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(service.register(principal, request, businessRegistration, practiceLicence));
     }
 }

@@ -47,6 +47,26 @@ public class SupabaseCredentialStorageService implements CredentialStorageServic
     }
 
     @Override
+    public CredentialFile download(String objectPath) {
+        ensureConfigured();
+        if (objectPath == null || objectPath.isBlank())
+            throw new ApiException(HttpStatus.NOT_FOUND, "This clinic has no credential document.");
+        try {
+            byte[] content = restClient.get()
+                    .uri(projectUrl + "/storage/v1/object/authenticated/" + bucket + "/" + encodePath(objectPath))
+                    .header("apikey", serviceRoleKey).header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceRoleKey)
+                    .retrieve().body(byte[].class);
+            if (content == null) throw new IllegalStateException("Credential response was empty.");
+            String filename = objectPath.substring(objectPath.lastIndexOf('/') + 1);
+            return new CredentialFile(content, contentType(filename), filename);
+        } catch (ApiException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "Credential document could not be retrieved.");
+        }
+    }
+
+    @Override
     public void deleteQuietly(String objectPath) {
         if (projectUrl.isBlank() || serviceRoleKey.isBlank() || objectPath == null) return;
         try {
@@ -65,5 +85,11 @@ public class SupabaseCredentialStorageService implements CredentialStorageServic
         return java.util.Arrays.stream(path.split("/"))
                 .map(segment -> URLEncoder.encode(segment, StandardCharsets.UTF_8).replace("+", "%20"))
                 .collect(java.util.stream.Collectors.joining("/"));
+    }
+    private MediaType contentType(String filename) {
+        String lower = filename.toLowerCase(java.util.Locale.ROOT);
+        if (lower.endsWith(".pdf")) return MediaType.APPLICATION_PDF;
+        if (lower.endsWith(".png")) return MediaType.IMAGE_PNG;
+        return MediaType.IMAGE_JPEG;
     }
 }

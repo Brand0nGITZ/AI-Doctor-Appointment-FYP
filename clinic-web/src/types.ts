@@ -1,4 +1,4 @@
-export type VerificationStatus = 'PENDING' | 'VERIFIED' | 'REJECTED'
+export type VerificationStatus = 'PENDING' | 'ADDITIONAL_INFO' | 'VERIFIED' | 'REJECTED'
 
 export interface ClinicProfile {
   clinicId: string; name: string; registrationNumber: string; email: string; phone: string;
@@ -7,6 +7,16 @@ export interface ClinicProfile {
 }
 
 export interface ApiErrorBody { message?: string; validationErrors?: Record<string, string> }
+
+export interface AdminIdentity { name: string; email: string; role: 'ADMINISTRATOR' }
+
+export interface AdminClinicApplication {
+  clinicId: string; name: string; registrationNumber: string; email: string; phone: string;
+  address: string; city: string; state: string; postcode: string; specialities: string[];
+  description?: string; operatingHours: string; verificationStatus: VerificationStatus;
+  rejectionReason?: string; credentialAvailable: boolean; practiceLicenceAvailable: boolean;
+  submittedAt: string; updatedAt: string;
+}
 
 export interface AppointmentSlot {
   id: string
