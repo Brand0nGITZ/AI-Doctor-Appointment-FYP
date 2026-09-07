@@ -4,16 +4,12 @@ import com.google.api.client.auth.openidconnect.IdToken;
 import com.google.api.client.googleapis.auth.oauth2.GooglePublicKeysManager;
 import com.google.api.client.http.javanet.NetHttpTransport;
 import com.google.api.client.json.gson.GsonFactory;
-import com.google.auth.oauth2.GoogleCredentials;
 import com.google.firebase.FirebaseApp;
-import com.google.firebase.FirebaseOptions;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseAuthException;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.security.GeneralSecurityException;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
@@ -32,11 +28,10 @@ public class FirebaseTokenVerifier {
     private final GooglePublicKeysManager identityToolkitKeys;
     private final GsonFactory jsonFactory = new GsonFactory();
 
-    public FirebaseTokenVerifier(
-            @Value("${firebase.project-id:}") String projectId,
-            @Value("${firebase.service-account-path:}") String serviceAccountPath) {
-        this.projectId = projectId;
-        this.firebaseAuth = initialize(projectId, serviceAccountPath);
+    public FirebaseTokenVerifier(ObjectProvider<FirebaseApp> firebaseApp) {
+        FirebaseApp app = firebaseApp.getIfAvailable();
+        this.projectId = app == null ? "" : app.getOptions().getProjectId();
+        this.firebaseAuth = app == null ? null : FirebaseAuth.getInstance(app);
         this.secureTokenKeys = keysManager(SECURE_TOKEN_KEYS_URL);
         this.identityToolkitKeys = keysManager(IDENTITY_TOOLKIT_KEYS_URL);
     }
@@ -119,20 +114,4 @@ public class FirebaseTokenVerifier {
         return new FirebaseIdentity(uid, email);
     }
 
-    private static FirebaseAuth initialize(String projectId, String serviceAccountPath) {
-        if (projectId.isBlank() || serviceAccountPath.isBlank()) return null;
-        try (var credentials = Files.newInputStream(Path.of(serviceAccountPath))) {
-            var options = FirebaseOptions.builder()
-                    .setCredentials(GoogleCredentials.fromStream(credentials))
-                    .setProjectId(projectId)
-                    .build();
-            var app = FirebaseApp.getApps().stream()
-                    .filter(existing -> existing.getName().equals("carelink-backend"))
-                    .findFirst()
-                    .orElseGet(() -> FirebaseApp.initializeApp(options, "carelink-backend"));
-            return FirebaseAuth.getInstance(app);
-        } catch (IOException exception) {
-            throw new IllegalStateException("Unable to read Firebase service account credentials.", exception);
-        }
-    }
 }
