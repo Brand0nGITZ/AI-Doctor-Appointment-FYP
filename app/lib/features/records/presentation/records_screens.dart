@@ -402,7 +402,7 @@ class _UploadMedicalReportScreenState extends State<UploadMedicalReportScreen> {
         Wrap(
           alignment: WrapAlignment.center,
           spacing: 6,
-          children: ['Lab results', 'Imaging', 'Prescriptions', 'Other']
+            children: ['Lab results', 'Imaging', 'Prescriptions', 'Medical certificate', 'Other']
               .map((type) => ChoiceChip(
                     label: Text(type),
                     selected: _reportType == type,

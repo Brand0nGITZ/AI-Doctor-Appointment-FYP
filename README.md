@@ -6,6 +6,12 @@ This repository contains three application areas:
 - `backend/backend`: Spring Boot REST API, Firebase token verification, Supabase PostgreSQL persistence, and private credential upload.
 - `app`: existing Flutter patient prototype.
 
+## One-click startup (Windows)
+
+Double-click `Start CareLink.cmd` in the repository root. The launcher starts only services that are not already running, launches the Pixel 7 emulator when necessary, and stores service output in `.carelink-logs`.
+
+OCR dependencies must be installed once in `ocr-service/.venv`, and the backend environment file must contain valid Supabase and Firebase configuration.
+
 ## Clinic registration foundation
 
 Clinic representatives create an email/password account with Firebase, then submit clinic details and a PDF/JPEG/PNG credential (maximum 10 MB) to Spring Boot. The backend verifies the Firebase ID token, uploads the file to the private Supabase `clinic-credentials` bucket, and transactionally creates `app_users`, `clinics`, and `clinic_staff` records. Only the private object path is stored.

@@ -19,7 +19,8 @@ class MedicalReportServiceTest {
     private final PatientRecordRepository patients = mock(PatientRecordRepository.class);
     private final MedicalReportStorageService storage = mock(MedicalReportStorageService.class);
     private final OcrProcessor ocr = mock(OcrProcessor.class);
-    private final MedicalReportService service = new MedicalReportService(reports, patients, storage, ocr);
+    private final MedicalDocumentValidator validator = mock(MedicalDocumentValidator.class);
+    private final MedicalReportService service = new MedicalReportService(reports, patients, storage, ocr, validator);
     private final ClinicPrincipal principal = new ClinicPrincipal("patient-uid", "patient@example.com");
 
     @Test
@@ -29,10 +30,12 @@ class MedicalReportServiceTest {
                 "file", "blood-test.png", "image/png", "image-content".getBytes());
         when(patients.findByAppUserFirebaseUid(principal.uid())).thenReturn(Optional.of(patient));
         when(storage.upload(principal.uid(), file)).thenReturn("patients/patient-uid/reports/report.png");
-        when(storage.contentType(file)).thenReturn("image/png");
+        when(storage.validateAndGetContentType(file)).thenReturn("image/png");
         when(reports.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         when(ocr.extract("blood-test.png", "image/png", file.getBytes()))
                 .thenReturn(new OcrProcessor.Result("Haemoglobin 13.5 g/dL", "{\"pages\":[]}"));
+        when(validator.validate("Lab results", "Haemoglobin 13.5 g/dL"))
+                .thenReturn(new MedicalDocumentValidator.ValidationResult(true, "Accepted"));
 
         var response = service.upload(principal, file, "Blood test", "CareLink Clinic",
                 LocalDate.now(), "Lab results");
@@ -40,6 +43,26 @@ class MedicalReportServiceTest {
         assertEquals("READY", response.status());
         assertEquals("Haemoglobin 13.5 g/dL", response.extractedText());
         verify(storage).upload(principal.uid(), file);
+    }
+
+    @Test
+    void rejectsDocumentThatDoesNotMatchSelectedCategory() throws Exception {
+        PatientRecord patient = activePatient();
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "holiday-photo.png", "image/png", "image-content".getBytes());
+        when(patients.findByAppUserFirebaseUid(principal.uid())).thenReturn(Optional.of(patient));
+        when(storage.validateAndGetContentType(file)).thenReturn("image/png");
+        when(ocr.extract("holiday-photo.png", "image/png", file.getBytes()))
+                .thenReturn(new OcrProcessor.Result("A sunny beach with palm trees", "{}"));
+        when(validator.validate("Lab results", "A sunny beach with palm trees"))
+                .thenReturn(new MedicalDocumentValidator.ValidationResult(false, "Not a lab report"));
+
+        ApiException exception = assertThrows(ApiException.class, () -> service.upload(principal, file,
+                "Blood test", "Demo Clinic", LocalDate.now(), "Lab results"));
+
+        assertEquals(422, exception.getStatus().value());
+        verify(storage, never()).upload(anyString(), any());
+        verifyNoInteractions(reports);
     }
 
     @Test

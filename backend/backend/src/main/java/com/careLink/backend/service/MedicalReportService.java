@@ -14,18 +14,20 @@ import org.springframework.web.multipart.MultipartFile;
 
 @Service
 public class MedicalReportService {
-    private static final Set<String> CATEGORIES = Set.of("Lab results", "Imaging", "Prescriptions", "Other");
+    private static final Set<String> CATEGORIES = Set.of("Lab results", "Imaging", "Prescriptions", "Medical certificate", "Other");
     private final MedicalReportRepository reports;
     private final PatientRecordRepository patients;
     private final MedicalReportStorageService storage;
     private final OcrProcessor ocr;
+    private final MedicalDocumentValidator validator;
 
     public MedicalReportService(MedicalReportRepository reports, PatientRecordRepository patients,
-            MedicalReportStorageService storage, OcrProcessor ocr) {
+            MedicalReportStorageService storage, OcrProcessor ocr, MedicalDocumentValidator validator) {
         this.reports = reports;
         this.patients = patients;
         this.storage = storage;
         this.ocr = ocr;
+        this.validator = validator;
     }
 
     @Transactional(readOnly = true)
@@ -47,17 +49,21 @@ public class MedicalReportService {
         validateMetadata(title, provider, reportDate, category);
         String originalName = Optional.ofNullable(file.getOriginalFilename()).filter(name -> !name.isBlank())
                 .orElse("medical-report");
-        String path = storage.upload(principal.uid(), file);
-        String contentType = storage.contentType(file);
-        MedicalReport report = reports.save(new MedicalReport(patient, title, provider, reportDate, category,
-                originalName, contentType,
-                file.getSize(), path));
+        String contentType = storage.validateAndGetContentType(file);
+        OcrProcessor.Result result;
         try {
-            OcrProcessor.Result result = ocr.extract(originalName, report.getContentType(), file.getBytes());
-            report.complete(result.text(), result.structuredData());
+            result = ocr.extract(originalName, contentType, file.getBytes());
         } catch (Exception exception) {
-            report.fail("Text extraction is unavailable, but the original report was saved securely.");
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "The document could not be read well enough for proof-of-concept validation.");
         }
+        MedicalDocumentValidator.ValidationResult validation = validator.validate(category, result.text());
+        if (!validation.accepted()) throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, validation.message());
+
+        String path = storage.upload(principal.uid(), file);
+        MedicalReport report = reports.save(new MedicalReport(patient, title, provider, reportDate, category,
+                originalName, contentType, file.getSize(), path));
+        report.complete(result.text(), result.structuredData());
         return MedicalReportResponse.from(report);
     }
 
