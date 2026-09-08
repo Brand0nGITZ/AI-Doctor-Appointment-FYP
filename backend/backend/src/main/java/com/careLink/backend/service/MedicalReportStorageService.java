@@ -26,8 +26,7 @@ public class MedicalReportStorageService {
     }
 
     public String upload(String firebaseUid, MultipartFile file) {
-        validate(file);
-        String resolvedType = contentType(file);
+        String resolvedType = validateAndGetContentType(file);
         String extension = switch (resolvedType) {
             case MediaType.APPLICATION_PDF_VALUE -> ".pdf";
             case MediaType.IMAGE_PNG_VALUE -> ".png";
@@ -56,13 +55,15 @@ public class MedicalReportStorageService {
         }
     }
 
-    private void validate(MultipartFile file) {
+    public String validateAndGetContentType(MultipartFile file) {
         if (file.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "Select a medical report file.");
         if (file.getSize() > 10L * 1024 * 1024)
             throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "Medical report must not exceed 10 MB.");
+        String resolvedType = contentType(file);
         if (!Set.of(MediaType.APPLICATION_PDF_VALUE, MediaType.IMAGE_JPEG_VALUE, MediaType.IMAGE_PNG_VALUE)
-                .contains(contentType(file)))
+                .contains(resolvedType))
             throw new ApiException(HttpStatus.BAD_REQUEST, "Medical report must be a PDF, JPEG, or PNG file.");
+        return resolvedType;
     }
 
     String contentType(MultipartFile file) {

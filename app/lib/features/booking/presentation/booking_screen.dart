@@ -54,7 +54,14 @@ class _BookingScreenState extends State<BookingScreen> {
                 children: [
                   CareLinkAppBar(
                     title: 'Choose a clinic',
-                    onBack: () => context.pop(),
+                    onBack: () {
+                      final router = GoRouter.of(context);
+                      if (router.canPop()) {
+                        router.pop();
+                      } else {
+                        router.go('/home');
+                      }
+                    },
                   ),
                   const SizedBox(height: 12),
                   Container(

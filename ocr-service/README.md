@@ -16,3 +16,5 @@ python -m uvicorn app:app --host 127.0.0.1 --port 8001
 The first OCR request downloads the PaddleOCR model and can take longer than later requests. Check the service with `http://localhost:8001/health`.
 
 Do not log uploaded files or extracted medical text. This prototype uses CPU inference and does not send documents to Gemini or another hosted AI model.
+
+The Spring Boot backend applies proof-of-concept structural validation after OCR. Synthetic documents marked `SAMPLE`, `DEMO`, or `NOT FOR CLINICAL USE` are supported. See `docs/poc_medical_document_validation.md` for the accepted fields and safe test templates.
