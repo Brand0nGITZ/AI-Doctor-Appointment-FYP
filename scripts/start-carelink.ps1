@@ -88,7 +88,8 @@ if (-not $flutter) {
     if (-not $deviceConnected) {
         Write-Host "[FAILED] Android emulator did not become ready." -ForegroundColor Red
     } else {
-        $appProcess = (& $adb -s emulator-5554 shell pidof com.example.patient_app 2>$null).Trim()
+        $appProcess = & $adb -s emulator-5554 shell pidof com.example.patient_app 2>$null
+        $appProcess = if ($null -eq $appProcess) { "" } else { "$appProcess".Trim() }
         if ($appProcess) {
             Write-Host "[RUNNING] Patient app on emulator-5554" -ForegroundColor Yellow
         } else {
