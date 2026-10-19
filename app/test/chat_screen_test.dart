@@ -57,6 +57,15 @@ class _CompletingChatbotService extends ChatbotService {
       symptomSummary: 'Headache for 2 days, moderate severity.',
       suggestedAction: 'See a doctor within 24 hours.',
       specialist: 'General Practitioner',
+      rationale: 'Persistent moderate headache without red flags.',
+      symptoms: [
+        TriageSymptom(
+            name: 'headache',
+            status: TriageSymptom.present,
+            primary: true,
+            duration: '2 days'),
+        TriageSymptom(name: 'vision changes', status: TriageSymptom.denied),
+      ],
     ));
     yield const TriageStreamDoneEvent();
   }
@@ -165,6 +174,11 @@ void main() {
   testWidgets(
       'shows structured result with booking CTA when assessment completes',
       (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     await tester.pumpWidget(
       MaterialApp(
         home: ChatScreen(service: _CompletingChatbotService()),
@@ -181,6 +195,15 @@ void main() {
     expect(find.text('See a doctor within 24 hours.'), findsOneWidget);
     expect(find.text('Book an appointment'), findsOneWidget);
     expect(find.text('Assessment complete'), findsOneWidget);
+
+    await tester.tap(find.text('Why this result'));
+    await tester.pumpAndSettle();
+    expect(find.text('Persistent moderate headache without red flags.'),
+        findsOneWidget);
+    expect(find.text('headache (2 days)'), findsOneWidget);
+    expect(find.text('RULED OUT'), findsOneWidget);
+    expect(find.text('vision changes'), findsOneWidget);
+
     expect(find.byTooltip('Send symptoms'), findsOneWidget);
     final sendButton = find.widgetWithIcon(
       IconButton,

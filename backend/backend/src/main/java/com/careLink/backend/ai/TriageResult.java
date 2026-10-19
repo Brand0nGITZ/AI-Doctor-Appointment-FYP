@@ -28,4 +28,17 @@ public record TriageResult(
     static TriageResult routine(String summary) {
         return new TriageResult(ROUTINE, summary, ROUTINE_ACTION, "General Practitioner");
     }
+
+    static TriageResult aiAssessed(String urgency, String summary, String suggestedAction,
+            String specialist) {
+        String normalizedUrgency = URGENT.equals(urgency) ? URGENT : ROUTINE;
+        String safeDefaultAction = URGENT.equals(normalizedUrgency) ? URGENT_ACTION : ROUTINE_ACTION;
+        String action = suggestedAction == null || suggestedAction.isBlank()
+                ? safeDefaultAction
+                : suggestedAction.trim();
+        String recommendedSpecialist = specialist == null || specialist.isBlank()
+                ? "General Practice"
+                : specialist.trim();
+        return new TriageResult(normalizedUrgency, summary.trim(), action, recommendedSpecialist);
+    }
 }

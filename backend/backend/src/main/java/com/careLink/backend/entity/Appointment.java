@@ -13,6 +13,7 @@ public class Appointment {
     @ManyToOne(fetch = FetchType.LAZY, optional = false) @JoinColumn(name = "clinic_id") private Clinic clinic;
     @ManyToOne(fetch = FetchType.LAZY, optional = false) @JoinColumn(name = "clinic_patient_id") private ClinicPatient patient;
     @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "slot_id") private AppointmentSlot slot;
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "ai_consultation_id") private AiConsultation triageConsultation;
     @Column(name = "doctor_name", nullable = false, length = 150) private String doctorName;
     @Column(name = "appointment_date", nullable = false) private LocalDate date;
     @Column(name = "start_time", nullable = false) private LocalTime startTime;
@@ -38,12 +39,14 @@ public class Appointment {
         this.status = "WAITING"; this.arrivalTime = arrivalTime; this.createdAt = Instant.now(); this.updatedAt = this.createdAt;
     }
 
+    public void linkTriage(AiConsultation consultation) { this.triageConsultation = consultation; }
     public void complete() { this.status = "COMPLETED"; this.consultationCompletedAt = Instant.now(); this.updatedAt = Instant.now(); }
     public void cancel() { this.status = "CANCELLED"; this.updatedAt = Instant.now(); }
     public UUID getId() { return id; }
     public Clinic getClinic() { return clinic; }
     public ClinicPatient getPatient() { return patient; }
     public AppointmentSlot getSlot() { return slot; }
+    public AiConsultation getTriageConsultation() { return triageConsultation; }
     public String getDoctorName() { return doctorName; }
     public LocalDate getDate() { return date; }
     public LocalTime getStartTime() { return startTime; }

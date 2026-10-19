@@ -16,6 +16,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.json.JsonMapper;
 
 class TriageSessionServiceTest {
     private final PatientRecordRepository patients = mock(PatientRecordRepository.class);
@@ -25,7 +26,7 @@ class TriageSessionServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new TriageSessionService(patients, consultations, messages);
+        service = new TriageSessionService(patients, consultations, messages, JsonMapper.builder().build());
     }
 
     @Test
@@ -64,6 +65,7 @@ class TriageSessionServiceTest {
         assertEquals("Headache", request.message());
         assertEquals(1, request.history().size());
         assertEquals("assistant", request.history().getFirst().role());
+        assertEquals(19, request.patientContext().age());
         ArgumentCaptor<AiConsultationMessage> saved = ArgumentCaptor.forClass(AiConsultationMessage.class);
         verify(messages).save(saved.capture());
         assertEquals("PATIENT", saved.getValue().getSenderType());
@@ -77,11 +79,18 @@ class TriageSessionServiceTest {
                 .thenReturn(Optional.of(consultation));
 
         service.finalizeSession(73L, "patient-uid",
-                TriageResult.urgent("Headache for 2 days, moderate severity."));
+                TriageResult.urgent("Headache for 2 days, moderate severity."),
+                "{\"symptoms\":[{\"name\":\"headache\"}]}",
+                "Persistent moderate headache warrants timely clinical review.",
+                "gemini-test", "adaptive-triage-v1");
 
         assertEquals("COMPLETED", consultation.getStatus());
         assertEquals("URGENT", consultation.getUrgencyLevel());
         assertEquals("General Practitioner", consultation.getSpecialist());
+        assertTrue(consultation.getAssessmentSnapshot().contains("headache"));
+        assertTrue(consultation.getTriageRationale().contains("timely clinical review"));
+        assertEquals("gemini-test", consultation.getAiModel());
+        assertEquals("adaptive-triage-v1", consultation.getPromptVersion());
         assertNotNull(consultation.getCompletedAt());
         verify(consultations).save(consultation);
     }
@@ -122,6 +131,51 @@ class TriageSessionServiceTest {
     }
 
     @Test
+    void sessionDetailReturnsRationaleAndSymptomProfileFromSnapshot() {
+        var consultation = consultation();
+        consultation.recordResult("ROUTINE", "Itchy forearm rash for two weeks.", TriageResult.ROUTINE_ACTION,
+                "Dermatology", """
+                {"symptoms":[{"name":"rash","status":"PRESENT","primary":true,"duration":"2 weeks"},
+                             {"name":"fever","status":"DENIED","primary":false}]}
+                """, "Localised skin complaint without red flags.", "gemini-3.5-flash-lite", "v1");
+        when(consultations.findByIdAndPatientAppUserFirebaseUid(73L, "patient-uid"))
+                .thenReturn(Optional.of(consultation));
+        when(messages.findByConsultationIdOrderBySequenceNumberAsc(73L)).thenReturn(List.of());
+
+        var detail = service.sessionDetail(73L, "patient-uid");
+
+        assertEquals("Localised skin complaint without red flags.", detail.rationale());
+        assertEquals(2, detail.symptoms().size());
+        assertEquals("2 weeks", detail.symptoms().getFirst().duration());
+        assertEquals("DENIED", detail.symptoms().getLast().status());
+    }
+
+    @Test
+    void sessionDetailToleratesSessionsWithoutSnapshot() {
+        var consultation = consultation();
+        when(consultations.findByIdAndPatientAppUserFirebaseUid(73L, "patient-uid"))
+                .thenReturn(Optional.of(consultation));
+        when(messages.findByConsultationIdOrderBySequenceNumberAsc(73L)).thenReturn(List.of());
+
+        assertTrue(service.sessionDetail(73L, "patient-uid").symptoms().isEmpty());
+    }
+
+    @Test
+    void finalizeSessionTruncatesTextToColumnLimits() {
+        var consultation = consultation();
+        when(consultations.findByIdAndPatientAppUserFirebaseUid(73L, "patient-uid"))
+                .thenReturn(Optional.of(consultation));
+
+        service.finalizeSession(73L, "patient-uid",
+                new TriageResult("ROUTINE", "s".repeat(700), "a".repeat(600), "ENT"),
+                "{}", "r".repeat(1200), "model", "v1");
+
+        assertEquals(500, consultation.getSymptomSummary().length());
+        assertEquals(500, consultation.getSuggestedAction().length());
+        assertEquals(1000, consultation.getTriageRationale().length());
+    }
+
+    @Test
     void summaryRequiresCompletedSession() {
         var consultation = consultation();
         when(consultations.findByIdAndPatientAppUserFirebaseUid(73L, "patient-uid"))
@@ -148,7 +202,8 @@ class TriageSessionServiceTest {
     }
 
     private PatientRecord patient() {
-        return new PatientRecord("070521-10-1234", null, null, null, null);
+        return new PatientRecord("070521-10-1234", java.time.LocalDate.of(2007, 5, 21),
+                "MALE", null, null);
     }
 
     private AiConsultation consultation() {

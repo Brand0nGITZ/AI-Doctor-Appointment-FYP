@@ -7,14 +7,17 @@ import com.careLink.backend.repository.AiConsultationMessageRepository;
 import com.careLink.backend.repository.AiConsultationRepository;
 import com.careLink.backend.repository.PatientRecordRepository;
 import java.util.List;
+import java.time.LocalDate;
+import java.time.Period;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.json.JsonMapper;
 
 @Service
 public class TriageSessionService {
-    static final String INITIAL_PROMPT = "Tell me the main symptom bothering you today. "
-            + "I'll ask one question at a time to understand it safely.";
+    static final String INITIAL_PROMPT = "What symptoms are you experiencing today? "
+            + "You can describe everything in your own words, including more than one symptom.";
 
     static final String SAFETY_NOTICE =
             "This is an urgency suggestion from symptom assessment, not a medical diagnosis. "
@@ -23,12 +26,14 @@ public class TriageSessionService {
     private final PatientRecordRepository patients;
     private final AiConsultationRepository consultations;
     private final AiConsultationMessageRepository messages;
+    private final JsonMapper jsonMapper;
 
     public TriageSessionService(PatientRecordRepository patients, AiConsultationRepository consultations,
-                                AiConsultationMessageRepository messages) {
+                                AiConsultationMessageRepository messages, JsonMapper jsonMapper) {
         this.patients = patients;
         this.consultations = consultations;
         this.messages = messages;
+        this.jsonMapper = jsonMapper;
     }
 
     @Transactional
@@ -49,22 +54,32 @@ public class TriageSessionService {
                 .findByConsultationIdOrderBySequenceNumberAsc(sessionId);
         int sequenceNumber = nextSequence(history);
         messages.save(new AiConsultationMessage(consultation, "PATIENT", messageText, sequenceNumber));
-        return toAiRequest(messageText, history);
+        return toAiRequest(messageText, history, consultation.getPatient());
     }
 
     @Transactional
-    public AiChatRequest addAssistantMessage(Long sessionId, String firebaseUid, String replyText) {
+    public void addAssistantMessage(Long sessionId, String firebaseUid, String replyText) {
         var consultation = ownedActiveConsultation(sessionId, firebaseUid);
-        messages.save(new AiConsultationMessage(consultation, "ASSISTANT", replyText,
-                nextSequence(messages.findByConsultationIdOrderBySequenceNumberAsc(sessionId))));
-        return toAiRequest(replyText, messages.findByConsultationIdOrderBySequenceNumberAsc(sessionId));
+        int sequenceNumber = messages.findFirstByConsultationIdOrderBySequenceNumberDesc(sessionId)
+                .map(last -> last.getSequenceNumber() + 1)
+                .orElse(1);
+        messages.save(new AiConsultationMessage(consultation, "ASSISTANT", replyText, sequenceNumber));
     }
 
     @Transactional
     public void finalizeSession(Long sessionId, String firebaseUid, TriageResult result) {
+        finalizeSession(sessionId, firebaseUid, result, null, null, null, null);
+    }
+
+    @Transactional
+    public void finalizeSession(Long sessionId, String firebaseUid, TriageResult result,
+            String assessmentSnapshot, String triageRationale, String aiModel,
+            String promptVersion) {
         var consultation = ownedActiveConsultation(sessionId, firebaseUid);
-        consultation.recordResult(result.urgency(), result.symptomSummary(),
-                result.suggestedAction(), result.specialist());
+        // Column limits: symptom_summary/suggested_action VARCHAR(500), triage_rationale VARCHAR(1000).
+        consultation.recordResult(result.urgency(), truncate(result.symptomSummary(), 500),
+                truncate(result.suggestedAction(), 500), result.specialist(), assessmentSnapshot,
+                triageRationale == null ? null : truncate(triageRationale, 1000), aiModel, promptVersion);
         consultations.save(consultation);
     }
 
@@ -98,7 +113,10 @@ public class TriageSessionService {
         return new TriageDtos.SessionDetailResponse(consultation.getId(), consultation.getStatus(),
                 consultation.getStartedAt(), consultation.getCompletedAt(),
                 consultation.getUrgencyLevel(), consultation.getSymptomSummary(),
-                consultation.getSuggestedAction(), consultation.getSpecialist(), messageResponses);
+                consultation.getSuggestedAction(), consultation.getSpecialist(),
+                consultation.getTriageRationale(),
+                AdaptiveTriageTurn.symptomsFromSnapshot(jsonMapper, consultation.getAssessmentSnapshot()),
+                messageResponses);
     }
 
     @Transactional(readOnly = true)
@@ -113,7 +131,8 @@ public class TriageSessionService {
                 consultation.getSymptomSummary(), false, SAFETY_NOTICE);
     }
 
-    private AiChatRequest toAiRequest(String latestText, List<AiConsultationMessage> history) {
+    private AiChatRequest toAiRequest(String latestText, List<AiConsultationMessage> history,
+            com.careLink.backend.entity.PatientRecord patient) {
         List<AiChatMessage> aiHistory = history.stream()
                 .filter(message -> !"SYSTEM".equals(message.getSenderType()))
                 .map(message -> new AiChatMessage(
@@ -121,7 +140,11 @@ public class TriageSessionService {
                         message.getText()))
                 .skip(Math.max(0, history.size() - 20L))
                 .toList();
-        return new AiChatRequest(latestText, aiHistory);
+        Integer age = patient.getDateOfBirth() == null ? null
+                : Period.between(patient.getDateOfBirth(), LocalDate.now()).getYears();
+        var context = new AiChatRequest.PatientContext(
+                age, patient.getGender(), patient.getKnownAllergies());
+        return new AiChatRequest(latestText, aiHistory, context);
     }
 
     private AiConsultation ownedConsultation(Long sessionId, String firebaseUid) {

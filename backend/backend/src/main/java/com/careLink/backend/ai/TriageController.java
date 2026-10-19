@@ -8,6 +8,7 @@ import java.util.concurrent.Executor;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -15,20 +16,18 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @RequestMapping("/api/v1/triage/chats")
 public class TriageController {
     private final TriageSessionService sessions;
-    private final TriageDecisionTree decisionTree;
-    private final GuidedTriageInterview guidedInterview;
+    private final GeminiService geminiService;
     private final RedFlagRules redFlagRules;
     private final FirebaseTokenVerifier tokenVerifier;
     private final Executor aiExecutor;
 
     public TriageController(TriageSessionService sessions,
-                            TriageDecisionTree decisionTree, GuidedTriageInterview guidedInterview,
+                            GeminiService geminiService,
                             RedFlagRules redFlagRules,
                             FirebaseTokenVerifier tokenVerifier,
                             @Qualifier("aiExecutor") Executor aiExecutor) {
         this.sessions = sessions;
-        this.decisionTree = decisionTree;
-        this.guidedInterview = guidedInterview;
+        this.geminiService = geminiService;
         this.redFlagRules = redFlagRules;
         this.tokenVerifier = tokenVerifier;
         this.aiExecutor = aiExecutor;
@@ -76,7 +75,7 @@ public class TriageController {
         if (redFlagRules.matches(request.messageText())) {
             streamEmergencyOverride(emitter, sessionId, identity.uid(), request.messageText());
         } else {
-            streamGuidedInterview(emitter, sessionId, identity.uid(), request.messageText());
+            streamAdaptiveInterview(emitter, sessionId, identity.uid(), request.messageText());
         }
         return emitter;
     }
@@ -93,7 +92,8 @@ public class TriageController {
                         "Emergency warning signs reported by the patient.");
                 sessions.finalizeSession(sessionId, firebaseUid, result);
                 send(emitter, "meta", new TriageDtos.AssessmentProgressResponse(
-                        java.util.List.of("red flags"), java.util.List.of(), true));
+                        java.util.List.of("emergency warning signs"), java.util.List.of(), true,
+                        AdaptiveTriageTurn.EMERGENCY, java.util.List.of()));
                 send(emitter, "result", TriageDtos.TriageResultEvent.from(sessionId, result));
                 send(emitter, "done", new AiStreamChunk(""));
                 emitter.complete();
@@ -103,22 +103,24 @@ public class TriageController {
         });
     }
 
-    private void streamGuidedInterview(SseEmitter emitter, Long sessionId, String firebaseUid,
+    private void streamAdaptiveInterview(SseEmitter emitter, Long sessionId, String firebaseUid,
             String messageText) {
         aiExecutor.execute(() -> {
             try {
                 AiChatRequest aiRequest = sessions.addPatientMessage(sessionId, firebaseUid, messageText);
-                GuidedTriageInterview.Turn turn = guidedInterview.respond(aiRequest);
+                AdaptiveTriageTurn turn = geminiService.conductTriageTurn(aiRequest);
                 send(emitter, "token", new AiStreamChunk(turn.reply()));
-                sessions.addAssistantMessage(sessionId, firebaseUid, turn.reply());
-                TriageExtraction extraction = turn.extraction();
                 send(emitter, "meta", new TriageDtos.AssessmentProgressResponse(
-                        extraction.collectedFields(), extraction.missingFields(),
-                        extraction.isComplete()));
-                if (extraction.isComplete()) {
-                    TriageResult result = decisionTree.classify(extraction);
-                    sessions.finalizeSession(sessionId, firebaseUid, result);
-                    send(emitter, "result", TriageDtos.TriageResultEvent.from(sessionId, result));
+                        turn.collectedFields(), turn.missingFields(), turn.interviewComplete(),
+                        turn.phase(), turn.quickReplies()));
+                sessions.addAssistantMessage(sessionId, firebaseUid, turn.reply());
+                if (turn.isComplete()) {
+                    TriageResult result = turn.toResult();
+                    sessions.finalizeSession(sessionId, firebaseUid, result,
+                            geminiService.assessmentSnapshot(turn), turn.rationale(),
+                            geminiService.modelName(), GeminiService.ADAPTIVE_PROMPT_VERSION);
+                    send(emitter, "result", TriageDtos.TriageResultEvent.from(sessionId, result,
+                            turn.rationale(), turn.symptoms()));
                 }
                 send(emitter, "done", new AiStreamChunk(""));
                 emitter.complete();
@@ -130,7 +132,13 @@ public class TriageController {
 
     private void completeWithError(SseEmitter emitter, Throwable error) {
         try {
-            send(emitter, "error", new AiStreamChunk("The AI response could not be completed."));
+            String message = "The AI response could not be completed. Please try again.";
+            if (error instanceof RestClientResponseException response
+                    && (response.getStatusCode().value() == 429
+                    || response.getStatusCode().value() == 503)) {
+                message = "The triage service is temporarily busy. Your conversation is saved; please try again shortly.";
+            }
+            send(emitter, "error", new AiStreamChunk(message));
             emitter.complete();
         } catch (RuntimeException ignored) {
             emitter.completeWithError(error);

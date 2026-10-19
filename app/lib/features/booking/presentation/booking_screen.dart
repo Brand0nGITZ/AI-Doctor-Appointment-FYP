@@ -8,9 +8,12 @@ import 'package:patient_app/features/booking/data/booking_service.dart';
 import 'package:patient_app/features/booking/domain/booking_models.dart';
 
 class BookingScreen extends StatefulWidget {
-  const BookingScreen({super.key, this.service});
+  const BookingScreen({super.key, this.service, this.triageSessionId});
 
   final BookingService? service;
+
+  /// Completed symptom assessment the patient is booking from, if any.
+  final int? triageSessionId;
 
   @override
   State<BookingScreen> createState() => _BookingScreenState();
@@ -29,7 +32,7 @@ class _BookingScreenState extends State<BookingScreen> {
   }
 
   void _load() {
-    _clinics = _service.clinics();
+    _clinics = _service.clinics(triageSessionId: widget.triageSessionId);
   }
 
   void _retry() {
@@ -111,9 +114,14 @@ class _BookingScreenState extends State<BookingScreen> {
                       final selectedIndex =
                           _selectedClinic.clamp(0, clinics.length - 1);
                       final selected = clinics[selectedIndex];
+                      final matchedFor = clinics.first.recommendedFor;
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          if (widget.triageSessionId != null) ...[
+                            _RecommendationNote(specialty: matchedFor),
+                            const SizedBox(height: 12),
+                          ],
                           Text(
                             '${clinics.length} clinic${clinics.length == 1 ? '' : 's'} available',
                             style: GoogleFonts.inter(
@@ -135,8 +143,12 @@ class _BookingScreenState extends State<BookingScreen> {
                                     : null,
                               ),
                               child: CareLinkInfoCard(
-                                icon: Icons.local_hospital_outlined,
-                                title: clinics[index].name,
+                                icon: clinics[index].recommendedFor != null
+                                    ? Icons.recommend_rounded
+                                    : Icons.local_hospital_outlined,
+                                title: clinics[index].recommendedFor != null
+                                    ? '${clinics[index].name} • Recommended'
+                                    : clinics[index].name,
                                 subtitle:
                                     '${clinics[index].city}, ${clinics[index].state} • ${clinics[index].specialtyLabel}',
                                 meta:
@@ -152,7 +164,8 @@ class _BookingScreenState extends State<BookingScreen> {
                             child: CareLinkPrimaryButton(
                               label: 'View ${selected.name}',
                               onPressed: () => context.push(
-                                '/book/clinic',
+                                _withTriage(
+                                    '/book/clinic', widget.triageSessionId),
                                 extra: selected,
                               ),
                             ),
@@ -165,6 +178,38 @@ class _BookingScreenState extends State<BookingScreen> {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Keeps the triage session attached as the patient moves through booking.
+String _withTriage(String path, int? triageSessionId) =>
+    triageSessionId == null ? path : '$path?triageSessionId=$triageSessionId';
+
+class _RecommendationNote extends StatelessWidget {
+  const _RecommendationNote({required this.specialty});
+
+  final String? specialty;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Text(
+        specialty == null
+            ? 'No clinic currently matches your symptom assessment. All available clinics are shown.'
+            : 'Clinics offering $specialty, matched to your symptom assessment, are listed first.',
+        style: GoogleFonts.inter(
+          color: AppTheme.textDark,
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+          height: 18 / 13,
         ),
       ),
     );

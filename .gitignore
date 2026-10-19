@@ -36,6 +36,7 @@ target/
 # Generated output and logs
 .carelink-logs/
 .venv/
+.venv-*/
 __pycache__/
 *.pyc
 dist/

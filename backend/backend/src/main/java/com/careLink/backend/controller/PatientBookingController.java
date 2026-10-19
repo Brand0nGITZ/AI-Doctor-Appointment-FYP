@@ -21,8 +21,9 @@ public class PatientBookingController {
     @GetMapping("/clinics")
     List<PatientClinicResponse> clinics(@AuthenticationPrincipal ClinicPrincipal principal,
                                         @RequestParam(required = false) LocalDate from,
-                                        @RequestParam(required = false) LocalDate to) {
-        return service.clinics(principal, from, to);
+                                        @RequestParam(required = false) LocalDate to,
+                                        @RequestParam(required = false) Long triageSessionId) {
+        return service.clinics(principal, from, to, triageSessionId);
     }
 
     @GetMapping("/clinics/{clinicId}/slots")

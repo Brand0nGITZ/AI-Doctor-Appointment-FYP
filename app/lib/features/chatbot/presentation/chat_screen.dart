@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:patient_app/core/theme/theme.dart';
 import 'package:patient_app/core/widgets/carelink_ui.dart';
 import 'package:patient_app/features/chatbot/data/chatbot_service.dart';
+import 'package:patient_app/features/chatbot/presentation/triage_assessment_details.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key, this.service, this.resume});
@@ -31,8 +32,8 @@ class _ChatScreenState extends State<ChatScreen> {
   TriageResultData? _result;
   String? _queuedMessage;
 
-  static const _initialPrompt = 'Tell me the main symptom bothering you today. '
-      'I’ll ask one question at a time to understand it safely.';
+  static const _initialPrompt = 'What symptoms are you experiencing today? '
+      'You can describe everything in your own words, including more than one symptom.';
 
   @override
   void initState() {
@@ -175,14 +176,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (_messages.isEmpty || _isSending || _result != null) return [];
     final last = _messages.last;
     if (last.isMe) return [];
-    final prompt = last.text.toLowerCase();
-    if (prompt.contains('severity') || prompt.contains('0–10')) {
-      return ['Mild 1–3', 'Moderate 4–6', 'Severe 7–10'];
-    }
-    if (prompt.contains('when') || prompt.contains('started')) {
-      return ['Today', 'A few days', 'Over a week'];
-    }
-    return ['No', 'Yes', 'Not sure'];
+    return _completeness?.quickReplies ?? const [];
   }
 
   @override
@@ -268,7 +262,8 @@ class _ChatScreenState extends State<ChatScreen> {
                     const SizedBox(height: 8),
                     _ResultCard(
                       result: _result!,
-                      onBookAppointment: () => context.go('/book'),
+                      onBookAppointment: () => context.go(
+                          '/book?triageSessionId=${_result!.sessionId}'),
                       onCallEmergency: _showCall999Dialog,
                     ),
                   ] else if (_completeness != null && !keyboardVisible) ...[
@@ -608,15 +603,25 @@ class _ResultCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'SYMPTOM ASSESSMENT RESULT',
-            style: GoogleFonts.inter(
-              color: AppTheme.textMuted,
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.6,
-              height: 14 / 10,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'SYMPTOM ASSESSMENT RESULT',
+                  style: GoogleFonts.inter(
+                    color: AppTheme.textMuted,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.6,
+                    height: 14 / 10,
+                  ),
+                ),
+              ),
+              TriageAssessmentDetails(
+                rationale: result.rationale,
+                symptoms: result.symptoms,
+              ),
+            ],
           ),
           const SizedBox(height: 8),
           Text(

@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:patient_app/core/theme/theme.dart';
 import 'package:patient_app/core/widgets/carelink_ui.dart';
 import 'package:patient_app/features/chatbot/data/chatbot_service.dart';
+import 'package:patient_app/features/chatbot/presentation/triage_assessment_details.dart';
 
 class ChatHistoryScreen extends StatefulWidget {
   const ChatHistoryScreen({super.key});
@@ -512,6 +513,14 @@ class _ChatSessionDetailScreenState extends State<ChatSessionDetailScreen> {
                     style: _body14.copyWith(fontWeight: FontWeight.w600),
                   ),
                 ],
+                if ((detail.specialist ?? '').isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text('Suggested care: ${detail.specialist}', style: _label11),
+                ],
+                TriageAssessmentDetails(
+                  rationale: detail.rationale,
+                  symptoms: detail.symptoms,
+                ),
               ],
             ),
           ),

@@ -42,6 +42,7 @@ class ClinicOption {
     required this.nextAvailableDate,
     required this.nextAvailableTime,
     required this.availableSlotCount,
+    this.recommendedFor,
   });
 
   final String id;
@@ -57,6 +58,9 @@ class ClinicOption {
   final DateTime nextAvailableDate;
   final String nextAvailableTime;
   final int availableSlotCount;
+
+  /// The triage specialty this clinic matched, when it is a recommendation.
+  final String? recommendedFor;
 
   String get fullAddress => '$address, $postcode $city, $state';
   String get specialtyLabel =>
@@ -79,6 +83,7 @@ class ClinicOption {
         nextAvailableDate: DateTime.parse(json['nextAvailableDate'] as String),
         nextAvailableTime: json['nextAvailableTime'] as String,
         availableSlotCount: json['availableSlotCount'] as int,
+        recommendedFor: json['recommendedFor'] as String?,
       );
 
   static final sample = ClinicOption(

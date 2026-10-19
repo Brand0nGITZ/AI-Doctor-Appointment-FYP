@@ -16,6 +16,8 @@ class CareLinkTextField extends StatelessWidget {
     this.autofillHints,
     this.textInputAction,
     this.onFieldSubmitted,
+    this.suffixIcon,
+    this.isRequired = false,
   });
 
   final TextEditingController controller;
@@ -29,14 +31,28 @@ class CareLinkTextField extends StatelessWidget {
   final Iterable<String>? autofillHints;
   final TextInputAction? textInputAction;
   final ValueChanged<String>? onFieldSubmitted;
+  final Widget? suffixIcon;
+
+  /// Adds a red asterisk after the label for compulsory fields.
+  final bool isRequired;
 
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
+        Text.rich(
+          TextSpan(
+            text: label,
+            children: [
+              if (isRequired)
+                const TextSpan(
+                  text: ' *',
+                  style: TextStyle(color: AppTheme.errorColor),
+                  semanticsLabel: ' (required)',
+                ),
+            ],
+          ),
           style: GoogleFonts.inter(
             color: AppTheme.textDark,
             fontSize: 12,
@@ -64,6 +80,7 @@ class CareLinkTextField extends StatelessWidget {
           decoration: InputDecoration(
             hintText: hintText,
             helperText: supportingText,
+            suffixIcon: suffixIcon,
             counterText: '',
             constraints: const BoxConstraints(minHeight: 52),
             contentPadding:

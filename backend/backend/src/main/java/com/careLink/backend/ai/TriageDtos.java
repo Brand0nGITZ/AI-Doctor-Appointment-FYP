@@ -38,6 +38,8 @@ final class TriageDtos {
             String symptomSummary,
             String suggestedAction,
             String specialist,
+            String rationale,
+            List<AdaptiveTriageTurn.SymptomEvidence> symptoms,
             List<SessionMessageResponse> messages
     ) {}
 
@@ -54,7 +56,9 @@ final class TriageDtos {
     record AssessmentProgressResponse(
             List<String> collectedFields,
             List<String> missingFields,
-            boolean interviewComplete
+            boolean interviewComplete,
+            String phase,
+            List<String> quickReplies
     ) {}
 
     record TriageResultEvent(
@@ -63,11 +67,18 @@ final class TriageDtos {
             String symptomSummary,
             String suggestedAction,
             String specialist,
+            String rationale,
+            List<AdaptiveTriageTurn.SymptomEvidence> symptoms,
             boolean isDiagnosis
     ) {
         static TriageResultEvent from(Long sessionId, TriageResult result) {
+            return from(sessionId, result, null, List.of());
+        }
+
+        static TriageResultEvent from(Long sessionId, TriageResult result, String rationale,
+                List<AdaptiveTriageTurn.SymptomEvidence> symptoms) {
             return new TriageResultEvent(sessionId, result.urgency(), result.symptomSummary(),
-                    result.suggestedAction(), result.specialist(), false);
+                    result.suggestedAction(), result.specialist(), rationale, symptoms, false);
         }
     }
 }

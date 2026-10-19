@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.server.ResponseStatusException;
 
-@RestControllerAdvice(assignableTypes = {AiController.class, TriageController.class})
+@RestControllerAdvice(assignableTypes = TriageController.class)
 public class AiErrors {
 
     @ExceptionHandler(ResponseStatusException.class)

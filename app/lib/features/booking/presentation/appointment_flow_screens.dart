@@ -6,12 +6,14 @@ import 'package:patient_app/core/theme/theme.dart';
 import 'package:patient_app/core/widgets/carelink_ui.dart';
 import 'package:patient_app/features/booking/data/booking_service.dart';
 import 'package:patient_app/features/booking/domain/booking_models.dart';
+import 'package:patient_app/features/chatbot/data/chatbot_service.dart';
 
 class ClinicProfileScreen extends StatelessWidget {
-  ClinicProfileScreen({super.key, ClinicOption? clinic})
+  ClinicProfileScreen({super.key, ClinicOption? clinic, this.triageSessionId})
       : clinic = clinic ?? ClinicOption.sample;
 
   final ClinicOption clinic;
+  final int? triageSessionId;
 
   @override
   Widget build(BuildContext context) {
@@ -74,7 +76,12 @@ class ClinicProfileScreen extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 8),
           child: CareLinkPrimaryButton(
             label: 'Choose appointment time',
-            onPressed: () => context.push('/book/time', extra: clinic),
+            onPressed: () => context.push(
+              triageSessionId == null
+                  ? '/book/time'
+                  : '/book/time?triageSessionId=$triageSessionId',
+              extra: clinic,
+            ),
           ),
         ),
       ],
@@ -87,10 +94,17 @@ class AppointmentTimeScreen extends StatefulWidget {
     super.key,
     ClinicOption? clinic,
     this.service,
+    this.triageSessionId,
+    this.chatbotService,
   }) : clinic = clinic ?? ClinicOption.sample;
 
   final ClinicOption clinic;
   final BookingService? service;
+
+  /// When set, the visit reason comes from this completed symptom assessment
+  /// and cannot be edited.
+  final int? triageSessionId;
+  final ChatbotService? chatbotService;
 
   @override
   State<AppointmentTimeScreen> createState() => _AppointmentTimeScreenState();
@@ -100,6 +114,7 @@ class _AppointmentTimeScreenState extends State<AppointmentTimeScreen> {
   final _reasonController = TextEditingController();
   late final BookingService _service;
   late Future<List<AppointmentSlotOption>> _slots;
+  Future<TriageSessionDetail>? _triage;
   DateTime? _selectedDate;
   AppointmentSlotOption? _selectedSlot;
   bool _booking = false;
@@ -108,6 +123,11 @@ class _AppointmentTimeScreenState extends State<AppointmentTimeScreen> {
   void initState() {
     super.initState();
     _service = widget.service ?? BookingService();
+    final triageSessionId = widget.triageSessionId;
+    if (triageSessionId != null) {
+      _triage = (widget.chatbotService ?? ChatbotService())
+          .fetchSessionDetail(triageSessionId);
+    }
     _loadSlots();
   }
 
@@ -127,7 +147,7 @@ class _AppointmentTimeScreenState extends State<AppointmentTimeScreen> {
       _message('Choose an available appointment time.');
       return;
     }
-    if (reason.isEmpty) {
+    if (widget.triageSessionId == null && reason.isEmpty) {
       _message('Enter a reason for your visit.');
       return;
     }
@@ -137,6 +157,7 @@ class _AppointmentTimeScreenState extends State<AppointmentTimeScreen> {
         clinic: widget.clinic,
         slot: _selectedSlot!,
         reason: reason,
+        triageSessionId: widget.triageSessionId,
       );
       if (!mounted) return;
       context.go('/book/confirmed', extra: appointment);
@@ -280,14 +301,17 @@ class _AppointmentTimeScreenState extends State<AppointmentTimeScreen> {
                   ),
                 ],
                 const SizedBox(height: 16),
-                CareLinkTextField(
-                  controller: _reasonController,
-                  label: 'Reason for visit',
-                  hintText: 'Describe your main symptom',
-                  supportingText: 'Visible to the clinic before your visit.',
-                  maxLength: 500,
-                  textInputAction: TextInputAction.done,
-                ),
+                if (_triage != null)
+                  _TriageReason(triage: _triage!)
+                else
+                  CareLinkTextField(
+                    controller: _reasonController,
+                    label: 'Reason for visit',
+                    hintText: 'Describe your main symptom',
+                    supportingText: 'Visible to the clinic before your visit.',
+                    maxLength: 500,
+                    textInputAction: TextInputAction.done,
+                  ),
                 CareLinkPrimaryButton(
                   label: _booking ? 'Booking...' : 'Book this appointment',
                   onPressed: _booking ? null : _book,
@@ -461,6 +485,48 @@ class AppointmentDetailsScreen extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Read-only visit reason taken from the patient's symptom assessment.
+class _TriageReason extends StatelessWidget {
+  const _TriageReason({required this.triage});
+
+  final Future<TriageSessionDetail> triage;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(14),
+      decoration: _cardDecoration(),
+      child: FutureBuilder<TriageSessionDetail>(
+        future: triage,
+        builder: (context, snapshot) {
+          final detail = snapshot.data;
+          final text = snapshot.hasError
+              ? 'Your symptom assessment will be attached to this appointment.'
+              : detail == null
+                  ? 'Loading your symptom assessment...'
+                  : '${detail.urgencyLevel ?? ''} • ${detail.specialist ?? ''}\n${detail.symptomSummary ?? ''}';
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Reason for visit', style: _body14Medium),
+              const SizedBox(height: 4),
+              Text(text, style: _body14),
+              const SizedBox(height: 6),
+              Text(
+                'From your symptom assessment. The clinic receives this result before your visit.',
+                style: GoogleFonts.inter(
+                    color: AppTheme.textMuted, fontSize: 11, height: 15 / 11),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 }
