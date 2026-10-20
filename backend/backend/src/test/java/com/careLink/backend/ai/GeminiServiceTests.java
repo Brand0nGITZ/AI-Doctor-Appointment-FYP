@@ -48,7 +48,7 @@ class GeminiServiceTests {
     @Test
     void createsAnAdaptiveStructuredTurnInsteadOfUsingTheFixedQuestionOrder() {
         String modelJson = """
-                {"reply":"It sounds like fever is bothering you more, and you also have a cough. Have you measured your temperature?","phase":"COLLECTING","inputQuality":"VALID","symptoms":[{"name":"fever","status":"PRESENT","primary":true,"duration":null,"severity":"worse than cough","progression":null,"details":null},{"name":"cough","status":"PRESENT","primary":false,"duration":null,"severity":null,"progression":null,"details":null}],"collectedFields":["fever","cough","chief concern"],"missingFields":["measured temperature"],"quickReplies":["Yes","No","Not sure"],"redFlagReported":false,"summary":null,"urgency":null,"suggestedAction":null,"specialist":null,"rationale":null}
+                {"reply":"It sounds like fever is bothering you more, and you also have a cough. Have you measured your temperature?","phase":"COLLECTING","inputQuality":"VALID","symptoms":[{"name":"fever","status":"PRESENT","primary":true,"duration":null,"severity":"worse than cough","progression":null,"details":null},{"name":"cough","status":"PRESENT","primary":false,"duration":null,"severity":null,"progression":null,"details":null}],"collectedFields":["fever","cough","chief concern"],"missingFields":["measured temperature"],"quickReplies":["Yes","No","Not sure"],"triageFacts":{"severity":null,"progression":null,"functionalImpact":null,"redFlags":[],"riskFactors":[]},"summary":null,"urgency":null,"suggestedAction":null,"specialist":null,"rationale":null}
                 """.trim();
         String response = """
                 {"steps":[{"type":"model_output","content":[{"type":"text","text":%s}]}]}
@@ -63,6 +63,10 @@ class GeminiServiceTests {
                         org.hamcrest.Matchers.containsString("Never force a fixed questionnaire order"),
                         org.hamcrest.Matchers.containsString("Greetings such as"),
                         org.hamcrest.Matchers.containsString("Do not label URGENT cases as EMERGENCY"),
+                        org.hamcrest.Matchers.containsString(
+                                "Never name or suggest a disease, condition or likely cause"),
+                        org.hamcrest.Matchers.containsString(
+                                "CareLink's clinical rules decide the final urgency from triageFacts"),
                         org.hamcrest.Matchers.containsString("fever is worse than cough"),
                         org.hamcrest.Matchers.containsString("user: I think fever is worst than cough")
                 )))
@@ -95,7 +99,7 @@ class GeminiServiceTests {
                         .withStatus(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE));
 
         String modelJson = """
-                {"reply":"Please describe the symptoms you are experiencing.","phase":"COLLECTING","inputQuality":"INVALID","symptoms":[],"collectedFields":[],"missingFields":["symptoms"],"quickReplies":[],"redFlagReported":false,"summary":null,"urgency":null,"suggestedAction":null,"specialist":null,"rationale":null}
+                {"reply":"Please describe the symptoms you are experiencing.","phase":"COLLECTING","inputQuality":"INVALID","symptoms":[],"collectedFields":[],"missingFields":["symptoms"],"quickReplies":[],"triageFacts":{"severity":null,"progression":null,"functionalImpact":null,"redFlags":[],"riskFactors":[]},"summary":null,"urgency":null,"suggestedAction":null,"specialist":null,"rationale":null}
                 """.trim();
         String response = """
                 {"steps":[{"type":"model_output","content":[{"type":"text","text":%s}]}]}

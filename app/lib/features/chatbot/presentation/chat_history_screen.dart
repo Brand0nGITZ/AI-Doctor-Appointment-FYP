@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:patient_app/core/theme/theme.dart';
 import 'package:patient_app/core/widgets/carelink_ui.dart';
 import 'package:patient_app/features/chatbot/data/chatbot_service.dart';
+import 'package:patient_app/features/chatbot/presentation/chat_screen.dart';
 import 'package:patient_app/features/chatbot/presentation/triage_assessment_details.dart';
 
 class ChatHistoryScreen extends StatefulWidget {
@@ -442,39 +443,20 @@ class _ChatSessionDetailScreenState extends State<ChatSessionDetailScreen> {
         : isUrgent
             ? const Color(0xFFB45309)
             : const Color(0xFF16A34A);
+    final resultBackground = isEmergency
+        ? const Color(0xFFFEF2F2)
+        : isUrgent
+            ? const Color(0xFFFFFBEB)
+            : const Color(0xFFECFDF5);
     return Column(
       children: [
         Expanded(
           child: ListView(
             padding: const EdgeInsets.only(bottom: 12),
             children: detail.messages
-                .map((message) => Container(
-                      margin: const EdgeInsets.only(bottom: 10),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: message.isPatient
-                            ? AppTheme.primaryTeal
-                            : AppTheme.surfaceColor,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      alignment: message.isPatient
-                          ? Alignment.centerRight
-                          : Alignment.centerLeft,
-                      child: Align(
-                        alignment: message.isPatient
-                            ? Alignment.centerRight
-                            : Alignment.centerLeft,
-                        child: Text(
-                          message.text,
-                          style: GoogleFonts.inter(
-                            color: message.isPatient
-                                ? Colors.white
-                                : AppTheme.textDark,
-                            fontSize: 13,
-                            height: 18 / 13,
-                          ),
-                        ),
-                      ),
+                .map((message) => ChatMessageBubble(
+                      text: message.text,
+                      isMe: message.isPatient,
                     ))
                 .toList(),
           ),
@@ -484,7 +466,7 @@ class _ChatSessionDetailScreenState extends State<ChatSessionDetailScreen> {
             width: double.infinity,
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: const Color(0xFFECFDF5),
+              color: resultBackground,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: resultColor.withValues(alpha: 0.35)),
             ),
@@ -517,6 +499,7 @@ class _ChatSessionDetailScreenState extends State<ChatSessionDetailScreen> {
                   const SizedBox(height: 4),
                   Text('Suggested care: ${detail.specialist}', style: _label11),
                 ],
+                const SizedBox(height: 12),
                 TriageAssessmentDetails(
                   rationale: detail.rationale,
                   symptoms: detail.symptoms,

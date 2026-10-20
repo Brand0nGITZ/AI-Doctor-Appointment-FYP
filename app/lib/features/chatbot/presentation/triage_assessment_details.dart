@@ -3,7 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:patient_app/core/theme/theme.dart';
 import 'package:patient_app/features/chatbot/data/chatbot_service.dart';
 
-/// Link that opens the reasoning behind a triage result and the symptom
+/// Button that opens the reasoning behind a triage result and the symptom
 /// profile compiled during the interview. A bottom sheet keeps the result
 /// card compact and scrolls on short screens.
 class TriageAssessmentDetails extends StatelessWidget {
@@ -21,12 +21,11 @@ class TriageAssessmentDetails extends StatelessWidget {
     final reason = rationale?.trim() ?? '';
     if (reason.isEmpty && symptoms.isEmpty) return const SizedBox.shrink();
 
-    // Plain text link so the fixed-height result card does not grow.
-    return Semantics(
-      button: true,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(6),
-        onTap: () => showModalBottomSheet<void>(
+    return SizedBox(
+      width: double.infinity,
+      height: 44,
+      child: OutlinedButton.icon(
+        onPressed: () => showModalBottomSheet<void>(
           context: context,
           isScrollControlled: true,
           showDragHandle: true,
@@ -34,14 +33,18 @@ class TriageAssessmentDetails extends StatelessWidget {
           builder: (context) =>
               _DetailsSheet(reason: reason, symptoms: symptoms),
         ),
-        child: Text(
-          'Why this result',
-          style: GoogleFonts.inter(
-            color: AppTheme.brandText,
-            fontSize: 10,
+        icon: const Icon(Icons.lightbulb_outline_rounded, size: 20),
+        label: const Text('Why this result'),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: AppTheme.brandText,
+          backgroundColor: AppTheme.surfaceColor,
+          side: const BorderSide(color: AppTheme.primaryTeal),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          textStyle: GoogleFonts.inter(
+            fontSize: 14,
             fontWeight: FontWeight.w600,
-            height: 14 / 10,
-            decoration: TextDecoration.underline,
           ),
         ),
       ),
@@ -69,10 +72,10 @@ class _DetailsSheet extends StatelessWidget {
 
     return ConstrainedBox(
       constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.7,
+        maxHeight: MediaQuery.sizeOf(context).height * 0.8,
       ),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -80,24 +83,54 @@ class _DetailsSheet extends StatelessWidget {
               'Why this result',
               style: GoogleFonts.outfit(
                 color: AppTheme.textDark,
-                fontSize: 18,
+                fontSize: 22,
                 fontWeight: FontWeight.w600,
               ),
             ),
             if (reason.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text(reason, style: _bodyStyle),
-            ],
-            _SymptomGroup(title: 'Reported', symptoms: reported),
-            _SymptomGroup(title: 'Ruled out', symptoms: ruledOut),
-            _SymptomGroup(title: 'Unsure', symptoms: unsure),
-            const SizedBox(height: 12),
-            Text(
-              'Suggestion only, not a medical diagnosis.',
-              style: GoogleFonts.inter(
-                color: AppTheme.textMuted,
-                fontSize: 11,
+              const SizedBox(height: 16),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE8F8F6),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Text(reason, style: _bodyStyle),
               ),
+            ],
+            _SymptomGroup(
+              title: 'Symptoms you reported',
+              icon: Icons.check_circle_rounded,
+              color: AppTheme.brandText,
+              symptoms: reported,
+            ),
+            _SymptomGroup(
+              title: 'Ruled out',
+              icon: Icons.cancel_rounded,
+              color: AppTheme.textMuted,
+              symptoms: ruledOut,
+            ),
+            _SymptomGroup(
+              title: 'Not sure',
+              icon: Icons.help_rounded,
+              color: const Color(0xFFB45309),
+              symptoms: unsure,
+            ),
+            const SizedBox(height: 24),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.info_outline_rounded,
+                    size: 20, color: AppTheme.textMuted),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'This is a suggestion, not a medical diagnosis.',
+                    style: _bodyStyle.copyWith(color: AppTheme.textMuted),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -107,39 +140,74 @@ class _DetailsSheet extends StatelessWidget {
 }
 
 class _SymptomGroup extends StatelessWidget {
-  const _SymptomGroup({required this.title, required this.symptoms});
+  const _SymptomGroup({
+    required this.title,
+    required this.icon,
+    required this.color,
+    required this.symptoms,
+  });
 
   final String title;
+  final IconData icon;
+  final Color color;
   final List<TriageSymptom> symptoms;
 
   @override
   Widget build(BuildContext context) {
     if (symptoms.isEmpty) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.only(top: 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            title.toUpperCase(),
-            style: GoogleFonts.inter(
-              color: AppTheme.textMuted,
-              fontSize: 10,
+            title,
+            style: GoogleFonts.outfit(
+              color: AppTheme.textDark,
+              fontSize: 18,
               fontWeight: FontWeight.w600,
-              letterSpacing: 0.6,
             ),
           ),
           for (final symptom in symptoms)
             Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                symptom.detail.isEmpty
-                    ? symptom.name
-                    : '${symptom.name} (${symptom.detail})',
-                style: _bodyStyle.copyWith(
-                  fontWeight:
-                      symptom.primary ? FontWeight.w600 : FontWeight.w400,
-                ),
+              padding: const EdgeInsets.only(top: 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: Icon(icon, size: 22, color: color),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _capitalized(symptom.name),
+                          style: _bodyStyle.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (symptom.primary)
+                          Text(
+                            'Main concern',
+                            style: _bodyStyle.copyWith(
+                              color: AppTheme.brandText,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        if (symptom.detail.isNotEmpty)
+                          Text(
+                            symptom.detail,
+                            style: _bodyStyle.copyWith(
+                              color: AppTheme.textLight,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
         ],
@@ -148,8 +216,12 @@ class _SymptomGroup extends StatelessWidget {
   }
 }
 
+String _capitalized(String text) => text.isEmpty
+    ? text
+    : '${text[0].toUpperCase()}${text.substring(1)}';
+
 TextStyle get _bodyStyle => GoogleFonts.inter(
       color: AppTheme.textDark,
-      fontSize: 14,
-      height: 20 / 14,
+      fontSize: 15,
+      height: 22 / 15,
     );

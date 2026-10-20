@@ -20,7 +20,7 @@ public record AdaptiveTriageTurn(
         List<String> collectedFields,
         List<String> missingFields,
         List<String> quickReplies,
-        boolean redFlagReported,
+        TriageFacts facts,
         String summary,
         String urgency,
         String suggestedAction,
@@ -44,6 +44,7 @@ public record AdaptiveTriageTurn(
 
     public AdaptiveTriageTurn {
         symptoms = symptoms == null ? List.of() : List.copyOf(symptoms);
+        facts = facts == null ? TriageFacts.empty() : facts;
         collectedFields = cleanList(collectedFields, 12);
         missingFields = cleanList(missingFields, 12);
         quickReplies = cleanList(quickReplies, 4);
@@ -57,6 +58,12 @@ public record AdaptiveTriageTurn(
 
         String reply = requiredText(root, "reply");
         String phase = enumValue(root, "phase", PHASES, COLLECTING);
+        TriageFacts facts = TriageFacts.parse(root.path("triageFacts"));
+        if (!facts.redFlags().isEmpty() && !EMERGENCY.equals(phase)) {
+            // A coded warning sign ends the interview even if the model kept asking questions.
+            phase = EMERGENCY;
+            reply = TriageResult.EMERGENCY_MESSAGE;
+        }
         String inputQuality = enumValue(root, "inputQuality", INPUT_QUALITIES, "AMBIGUOUS");
         String urgency = enumValue(root, "urgency", URGENCIES, null);
         List<SymptomEvidence> symptoms = parseSymptoms(root.path("symptoms"));
@@ -69,32 +76,38 @@ public record AdaptiveTriageTurn(
                 stringList(root.path("collectedFields"), 12),
                 stringList(root.path("missingFields"), 12),
                 stringList(root.path("quickReplies"), 4),
-                root.path("redFlagReported").asBoolean(false),
+                facts,
                 optionalText(root, "summary"),
                 urgency,
                 optionalText(root, "suggestedAction"),
-                normalizedSpecialist(optionalText(root, "specialist"), phase, urgency),
+                normalizedSpecialist(optionalText(root, "specialist")),
                 optionalText(root, "rationale"));
     }
 
+    /** Emergency ends the interview immediately; otherwise the patient must confirm a summary. */
     boolean isComplete() {
+        if (EMERGENCY.equals(phase)) return true;
         boolean usableInput = !"INVALID".equals(inputQuality) && !"AMBIGUOUS".equals(inputQuality);
-        return usableInput && (COMPLETE.equals(phase) || EMERGENCY.equals(phase))
-                && urgency != null && summary != null && !summary.isBlank();
+        return usableInput && COMPLETE.equals(phase) && summary != null && !summary.isBlank();
     }
 
-    boolean isEmergency() {
-        return redFlagReported || EMERGENCY.equals(phase) || TriageResult.EMERGENCY.equals(urgency);
+    /** Gemini's own urgency estimate, used only as a cross-check by the decision tree. */
+    String aiUrgency() {
+        return EMERGENCY.equals(phase) ? TriageResult.EMERGENCY : urgency;
     }
 
-    TriageResult toResult() {
+    TriageResult toResult(TriageDecisionTree.Decision decision) {
         if (!isComplete()) {
             throw new IllegalStateException("Gemini attempted to finish without a complete triage result");
         }
-        if (isEmergency()) {
-            return TriageResult.emergency(summary);
+        if (TriageResult.EMERGENCY.equals(decision.urgency())) {
+            return TriageResult.emergency(summary == null || summary.isBlank()
+                    ? "Emergency warning signs reported by the patient."
+                    : summary);
         }
-        return TriageResult.aiAssessed(urgency, summary, suggestedAction, specialist);
+        // Gemini's wording only fits when it reached the same level as the rules.
+        String action = decision.urgency().equals(urgency) ? suggestedAction : null;
+        return TriageResult.aiAssessed(decision.urgency(), summary, action, specialist);
     }
 
     boolean interviewComplete() {
@@ -194,10 +207,7 @@ public record AdaptiveTriageTurn(
         return allowed.contains(normalized) ? normalized : fallback;
     }
 
-    private static String normalizedSpecialist(String specialist, String phase, String urgency) {
-        if (TriageResult.EMERGENCY.equals(urgency) || EMERGENCY.equals(phase)) {
-            return "Emergency Department";
-        }
+    private static String normalizedSpecialist(String specialist) {
         if (specialist == null || !SPECIALTIES.contains(specialist)) {
             return "General Practice";
         }

@@ -200,9 +200,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Persistent moderate headache without red flags.'),
         findsOneWidget);
-    expect(find.text('headache (2 days)'), findsOneWidget);
-    expect(find.text('RULED OUT'), findsOneWidget);
-    expect(find.text('vision changes'), findsOneWidget);
+    expect(find.text('Headache'), findsOneWidget);
+    expect(find.text('2 days'), findsOneWidget);
+    expect(find.text('Ruled out'), findsOneWidget);
+    expect(find.text('Vision changes'), findsOneWidget);
 
     expect(find.byTooltip('Send symptoms'), findsOneWidget);
     final sendButton = find.widgetWithIcon(

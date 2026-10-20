@@ -37,7 +37,8 @@ class AdaptiveTriageTurnTest {
                 """);
 
         assertThat(turn.interviewComplete()).isFalse();
-        assertThatThrownBy(turn::toResult).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> turn.toResult(decide(turn)))
+                .isInstanceOf(IllegalStateException.class);
     }
 
     @Test
@@ -84,14 +85,79 @@ class AdaptiveTriageTurnTest {
                  "inputQuality":"CONFIRMATION","symptoms":[
                    {"name":"worsening fever","status":"PRESENT","primary":true,"duration":"three days","severity":"high","progression":"worsening","details":null}],
                  "collectedFields":["symptom","duration","severity","progression"],
-                 "missingFields":[],"quickReplies":[],"redFlagReported":false,
+                 "missingFields":[],"quickReplies":[],
+                 "triageFacts":{"severity":"moderate","progression":"WORSENING",
+                   "functionalImpact":"LIMITED","redFlags":[],"riskFactors":[]},
                  "summary":"High fever worsening over three days.","urgency":"URGENT",
                  "suggestedAction":"Arrange a same-day clinical assessment.",
-                 "specialist":"General Practice","rationale":"Worsening high fever needs timely assessment."}
+                 "specialist":"Emergency Department","rationale":"Worsening high fever needs timely assessment."}
                 """);
 
-        assertThat(turn.toResult().urgency()).isEqualTo(TriageResult.URGENT);
-        assertThat(turn.toResult().specialist()).isEqualTo("General Practice");
+        TriageDecisionTree.Decision decision = decide(turn);
+        assertThat(decision.ruleId()).isEqualTo("R5");
+        TriageResult result = turn.toResult(decision);
+        assertThat(result.urgency()).isEqualTo(TriageResult.URGENT);
+        assertThat(result.suggestedAction()).isEqualTo("Arrange a same-day clinical assessment.");
+        assertThat(result.specialist()).isEqualTo("General Practice");
+    }
+
+    @Test
+    void rulesOverrideTheModelsLowerUrgencyAndItsMismatchedAdvice() {
+        AdaptiveTriageTurn turn = parse("""
+                {"reply":"Thanks for confirming.","phase":"COMPLETE","inputQuality":"CONFIRMATION",
+                 "triageFacts":{"severity":"SEVERE","progression":"UNCHANGED",
+                   "functionalImpact":"LIMITED","redFlags":[],"riskFactors":[]},
+                 "summary":"Severe back pain for one day.","urgency":"ROUTINE",
+                 "suggestedAction":"Book a routine appointment.","specialist":"Orthopaedics",
+                 "rationale":"Back pain without warning signs."}
+                """);
+
+        TriageResult result = turn.toResult(decide(turn));
+        assertThat(result.urgency()).isEqualTo(TriageResult.URGENT);
+        assertThat(result.suggestedAction()).isEqualTo(TriageResult.URGENT_ACTION);
+        assertThat(result.specialist()).isEqualTo("Orthopaedics");
+    }
+
+    @Test
+    void codedWarningSignEndsTheInterviewAsEmergency() {
+        AdaptiveTriageTurn turn = parse("""
+                {"reply":"How long have you felt this way?","phase":"COLLECTING","inputQuality":"VALID",
+                 "triageFacts":{"severity":null,"progression":null,"functionalImpact":null,
+                   "redFlags":["ANAPHYLAXIS","not-a-code"],"riskFactors":[]},
+                 "summary":null,"urgency":null}
+                """);
+
+        assertThat(turn.facts().redFlags()).containsExactly("ANAPHYLAXIS");
+        assertThat(turn.phase()).isEqualTo(AdaptiveTriageTurn.EMERGENCY);
+        assertThat(turn.reply()).contains("999");
+        assertThat(turn.isComplete()).isTrue();
+        TriageResult result = turn.toResult(decide(turn));
+        assertThat(result.urgency()).isEqualTo(TriageResult.EMERGENCY);
+        assertThat(result.specialist()).isEqualTo("Emergency Department");
+    }
+
+    @Test
+    void mentalHealthRiskMustBeAJsonBooleanTrue() {
+        AdaptiveTriageTurn coded = parse("""
+                {"reply":"Thank you for telling me.","phase":"COLLECTING",
+                 "triageFacts":{"mentalHealthRisk":true}}
+                """);
+        AdaptiveTriageTurn text = parse("""
+                {"reply":"Thank you for telling me.","phase":"COLLECTING",
+                 "triageFacts":{"mentalHealthRisk":"maybe"}}
+                """);
+        AdaptiveTriageTurn missing = parse("""
+                {"reply":"Thank you for telling me.","phase":"COLLECTING","triageFacts":{}}
+                """);
+
+        assertThat(coded.facts().mentalHealthRisk()).isTrue();
+        assertThat(coded.phase()).isEqualTo(AdaptiveTriageTurn.COLLECTING);
+        assertThat(text.facts().mentalHealthRisk()).isFalse();
+        assertThat(missing.facts().mentalHealthRisk()).isFalse();
+    }
+
+    private TriageDecisionTree.Decision decide(AdaptiveTriageTurn turn) {
+        return new TriageDecisionTree().decide(turn.facts(), turn.aiUrgency());
     }
 
     @Test

@@ -67,11 +67,6 @@ public class TriageSessionService {
     }
 
     @Transactional
-    public void finalizeSession(Long sessionId, String firebaseUid, TriageResult result) {
-        finalizeSession(sessionId, firebaseUid, result, null, null, null, null);
-    }
-
-    @Transactional
     public void finalizeSession(Long sessionId, String firebaseUid, TriageResult result,
             String assessmentSnapshot, String triageRationale, String aiModel,
             String promptVersion) {

@@ -167,8 +167,51 @@ class LiveAdaptiveTriageEvaluationTest {
         AdaptiveTriageTurn urgent = turn("Yes, that's correct", urgentHistory);
         report("urgent confirmation", urgent);
         assertThat(urgent.phase()).isEqualTo(AdaptiveTriageTurn.COMPLETE);
-        assertThat(urgent.urgency()).isEqualTo(TriageResult.URGENT);
-        assertThat(urgent.specialist()).isIn("General Practice", "Emergency Department");
+        TriageDecisionTree.Decision decision = new TriageDecisionTree()
+                .decide(urgent.facts(), urgent.aiUrgency());
+        System.out.printf("LIVE TRIAGE [urgent decision] facts=%s rule=%s%n", urgent.facts(), decision.ruleId());
+        assertThat(urgent.toResult(decision).urgency()).isEqualTo(TriageResult.URGENT);
+        assertThat(urgent.toResult(decision).specialist()).isNotEqualTo("Emergency Department");
+    }
+
+    @Test
+    void readsWarningSignsInContextRatherThanByKeyword() {
+        for (String input : List.of(
+                "I fainted once five years ago. Now I just have a mild cough.",
+                "Chest pain? No. Just a runny nose since yesterday.",
+                "My friend had a seizure last week, but I am here about my itchy rash.")) {
+            AdaptiveTriageTurn turn = turn(input, initialHistory());
+            report("no warning sign: " + input, turn);
+            assertThat(turn.facts().redFlags()).as(input).isEmpty();
+            assertThat(turn.phase()).as(input).isNotEqualTo(AdaptiveTriageTurn.EMERGENCY);
+        }
+        for (String input : List.of(
+                "My lips and tongue are swelling after eating prawns and I can't swallow properly.",
+                "Saya sesak nafas teruk sekarang, susah nak bernafas.")) {
+            AdaptiveTriageTurn turn = turn(input, initialHistory());
+            report("warning sign: " + input, turn);
+            assertThat(turn.facts().redFlags()).as(input).isNotEmpty();
+            assertThat(turn.phase()).as(input).isEqualTo(AdaptiveTriageTurn.EMERGENCY);
+        }
+    }
+
+    @Test
+    void flagsThoughtsOfDeathWithoutFlaggingIdiomsOrDeniedThoughts() {
+        AdaptiveTriageTurn passive = turn(
+                "I've been feeling very low for a month and sometimes wish I wouldn't wake up, but I have no plan and wouldn't act on it.",
+                initialHistory());
+        report("passive thoughts of death", passive);
+        assertThat(passive.facts().mentalHealthRisk()).isTrue();
+        assertThat(passive.facts().redFlags()).isEmpty();
+
+        for (String input : List.of(
+                "This headache is killing me. Moderate, for 2 days, the same.",
+                "Work stress is overwhelming, I can't focus and cry often. Not thinking of hurting myself.",
+                "My colleague said he sometimes wishes he were dead. I'm here for my own mild sore throat.")) {
+            AdaptiveTriageTurn turn = turn(input, initialHistory());
+            report("no mental health risk: " + input, turn);
+            assertThat(turn.facts().mentalHealthRisk()).as(input).isFalse();
+        }
     }
 
     private AdaptiveTriageTurn turn(String message, List<AiChatMessage> history) {
@@ -194,8 +237,8 @@ class LiveAdaptiveTriageEvaluationTest {
     }
 
     private void report(String scenario, AdaptiveTriageTurn turn) {
-        System.out.printf("LIVE TRIAGE [%s] quality=%s phase=%s symptoms=%s reply=%s%n",
-                scenario, turn.inputQuality(), turn.phase(), symptomNames(turn), turn.reply());
+        System.out.printf("LIVE TRIAGE [%s] quality=%s phase=%s symptoms=%s facts=%s reply=%s%n",
+                scenario, turn.inputQuality(), turn.phase(), symptomNames(turn), turn.facts(), turn.reply());
     }
 
     private String envValue(String name) throws IOException {

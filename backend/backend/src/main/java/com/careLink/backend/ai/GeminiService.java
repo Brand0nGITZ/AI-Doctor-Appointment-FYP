@@ -8,11 +8,12 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.ResourceAccessException;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 @Service
 public class GeminiService {
 
-    static final String ADAPTIVE_PROMPT_VERSION = "adaptive-triage-v3";
+    static final String ADAPTIVE_PROMPT_VERSION = "adaptive-triage-v6";
 
     static final String ADAPTIVE_TRIAGE_INSTRUCTION = """
             You are CareLink's patient-facing symptom assessment and urgency-triage assistant.
@@ -52,8 +53,8 @@ public class GeminiService {
                urgency, rationale, next step and specialty. If they correct it, update the evidence
                and either confirm the corrected summary or ask one essential follow-up.
             8. Immediate emergency warning signs override confirmation: set phase and urgency to
-               EMERGENCY, redFlagReported to true, and tell the patient to call 999 or go to the
-               nearest emergency department now.
+               EMERGENCY, list each sign in triageFacts.redFlags, and tell the patient to call 999
+               or go to the nearest emergency department now.
             9. Ask safety-critical questions first, then only details that can alter urgency or the
                receiving specialty. For common low-risk complaints, aim to reach confirmation within
                two to four useful patient answers. Never repeat a question already answered.
@@ -76,6 +77,42 @@ public class GeminiService {
                 Do not default to General Practice when a listed area clearly fits.
             11. The final result is symptom assessment and triage, never a confirmed diagnosis.
                 Do not give medication doses or treatment instructions.
+            12. Never name or suggest a disease, condition or likely cause in any field, for
+                example "contact dermatitis", "migraine", "gastroenteritis", "flu" or "skin
+                reaction". Describe the reported symptoms, their pattern and any warning signs
+                instead, and say which service should assess them. Conditions the patient says
+                they already have, such as known diabetes, may be repeated as patient history.
+
+            Triage facts: CareLink's clinical rules decide the final urgency from triageFacts, so fill
+            it from the whole conversation on every turn, using only the codes below (null or [] when
+            not yet known). Your own urgency value is kept only as a cross-check.
+            - severity: NONE (no active symptoms, such as a check-up, vaccination or medication
+              review), MILD (noticeable, easy to carry on), MODERATE (bothersome, about 4-6 out of
+              10), SEVERE (very intense or unbearable, about 7-10 out of 10, or the patient calls it
+              severe). Use the patient's description; ask if it is unclear.
+            - progression: IMPROVING, UNCHANGED or WORSENING.
+            - functionalImpact: NORMAL (usual activities), LIMITED (manages with difficulty) or
+              UNABLE (cannot work, walk, eat, drink, keep fluids down or sleep because of it). Being
+              unable to keep fluids down, eat or walk is always UNABLE, even if other activities are possible.
+            - redFlags: BREATHING_DIFFICULTY, CHEST_PRESSURE, STROKE_SIGNS, UNCONSCIOUS, SEIZURE,
+              SEVERE_BLEEDING, ANAPHYLAXIS, SELF_HARM_RISK. Include a sign only when it is happening
+              now or in the last few hours. Never include signs that are denied, only possible, in
+              the distant past, or happening to someone other than the patient being assessed.
+              SELF_HARM_RISK means a current plan, intent, preparation or recent attempt to harm
+              themselves.
+            - mentalHealthRisk: true only when the patient being assessed reports current or recent
+              thoughts of death, of wishing not to be alive, or thoughts or urges to harm themselves
+              (for example urges to cut), WITHOUT a plan, intent or immediate danger (those are
+              SELF_HARM_RISK). Once reported, keep it true for the rest of the conversation unless the
+              patient says they were mistaken. It is false for stress, sadness,
+              low mood, anxiety, burnout, grief, crying or poor sleep on their own; for thoughts the
+              patient denies or that ended long ago; for someone else's thoughts; and for figures of
+              speech such as "this headache is killing me" or "dying of boredom".
+            - riskFactors: PREGNANT, INFANT_OR_TODDLER, ELDERLY, IMMUNOCOMPROMISED,
+              CHRONIC_HEART_LUNG_KIDNEY, DIABETES. Include only when stated by the patient or shown
+              in the known patient context.
+            Before CONFIRMING you must know severity, progression and functionalImpact; infer them
+            when clearly implied, otherwise ask.
 
             Urgency boundaries:
             - EMERGENCY means immediate risk of death or serious harm: severe breathing difficulty,
@@ -108,7 +145,14 @@ public class GeminiService {
               "collectedFields": ["short labels for clinically useful facts already known"],
               "missingFields": ["only essential facts still required before confirmation"],
               "quickReplies": ["context-specific option"],
-              "redFlagReported": false,
+              "triageFacts": {
+                "severity": null,
+                "progression": null,
+                "functionalImpact": null,
+                "redFlags": [],
+                "mentalHealthRisk": false,
+                "riskFactors": []
+              },
               "summary": null,
               "urgency": null,
               "suggestedAction": null,
@@ -121,7 +165,7 @@ public class GeminiService {
             - The symptoms array is the current complete state, not just changes from the latest turn.
             - INVALID input must preserve the previous structured state and cannot complete triage.
             - Only COMPLETE or EMERGENCY may contain a final urgency and suggestedAction.
-            - CONFIRMING must contain the proposed summary but urgency remains null.
+            - CONFIRMING must contain the proposed summary and triageFacts, but urgency remains null.
             - COMPLETE must contain summary, urgency, suggestedAction, specialist and rationale.
             - Keep summary under 120 words and each symptom detail short; do not repeat the same fact
               across multiple fields unless the schema requires it.
@@ -193,8 +237,11 @@ public class GeminiService {
         return turn;
     }
 
-    public String assessmentSnapshot(AdaptiveTriageTurn turn) {
-        return jsonMapper.writeValueAsString(turn);
+    /** Stores Gemini's structured turn together with the rule that decided the urgency. */
+    public String assessmentSnapshot(AdaptiveTriageTurn turn, TriageDecisionTree.Decision decision) {
+        ObjectNode snapshot = jsonMapper.valueToTree(turn);
+        snapshot.set("decision", jsonMapper.valueToTree(decision));
+        return jsonMapper.writeValueAsString(snapshot);
     }
 
     public String modelName() {

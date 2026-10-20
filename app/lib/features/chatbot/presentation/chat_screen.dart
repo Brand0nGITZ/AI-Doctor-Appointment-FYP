@@ -254,7 +254,12 @@ class _ChatScreenState extends State<ChatScreen> {
                             index == _messages.length) {
                           return const _TypingBubble();
                         }
-                        return _MessageBubble(message: _messages[index]);
+                        final message = _messages[index];
+                        return ChatMessageBubble(
+                          text: message.text,
+                          isMe: message.isMe,
+                          isError: message.isError,
+                        );
                       },
                     ),
                   ),
@@ -404,34 +409,42 @@ class _ChatMessage {
   }
 }
 
-class _MessageBubble extends StatelessWidget {
-  const _MessageBubble({required this.message});
+/// One chat message; also used to replay past assessments in chat history.
+class ChatMessageBubble extends StatelessWidget {
+  const ChatMessageBubble({
+    super.key,
+    required this.text,
+    required this.isMe,
+    this.isError = false,
+  });
 
-  final _ChatMessage message;
+  final String text;
+  final bool isMe;
+  final bool isError;
 
   @override
   Widget build(BuildContext context) {
-    final isAssistant = !message.isMe;
-    final backgroundColor = message.isError
+    final isAssistant = !isMe;
+    final backgroundColor = isError
         ? const Color(0xFFFEF2F2)
-        : message.isMe
+        : isMe
             ? AppTheme.primaryTeal
             : AppTheme.surfaceColor;
     return Align(
-      alignment: message.isMe ? Alignment.centerRight : Alignment.centerLeft,
+      alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
         margin: const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.all(14),
         constraints: BoxConstraints(
           maxWidth:
-              MediaQuery.sizeOf(context).width - (message.isMe ? 104 : 70),
+              MediaQuery.sizeOf(context).width - (isMe ? 104 : 70),
         ),
         decoration: BoxDecoration(
           color: backgroundColor,
           borderRadius: BorderRadius.circular(16),
           border: isAssistant
               ? Border.all(
-                  color: message.isError
+                  color: isError
                       ? const Color(0xFFFECACA)
                       : AppTheme.borderColor,
                 )
@@ -442,9 +455,9 @@ class _MessageBubble extends StatelessWidget {
           children: [
             if (isAssistant) ...[
               Text(
-                message.isError ? 'TRY AGAIN' : 'CARELINK AI',
+                isError ? 'TRY AGAIN' : 'CARELINK AI',
                 style: GoogleFonts.inter(
-                  color: message.isError
+                  color: isError
                       ? AppTheme.errorColor
                       : AppTheme.brandText,
                   fontSize: 12,
@@ -456,9 +469,9 @@ class _MessageBubble extends StatelessWidget {
               const SizedBox(height: 6),
             ],
             Text(
-              message.text,
+              text,
               style: GoogleFonts.inter(
-                color: message.isMe ? Colors.white : AppTheme.textDark,
+                color: isMe ? Colors.white : AppTheme.textDark,
                 fontSize: 14,
                 height: 20 / 14,
               ),
@@ -603,25 +616,15 @@ class _ResultCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'SYMPTOM ASSESSMENT RESULT',
-                  style: GoogleFonts.inter(
-                    color: AppTheme.textMuted,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.6,
-                    height: 14 / 10,
-                  ),
-                ),
-              ),
-              TriageAssessmentDetails(
-                rationale: result.rationale,
-                symptoms: result.symptoms,
-              ),
-            ],
+          Text(
+            'SYMPTOM ASSESSMENT RESULT',
+            style: GoogleFonts.inter(
+              color: AppTheme.textMuted,
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.6,
+              height: 14 / 10,
+            ),
           ),
           const SizedBox(height: 8),
           Text(
@@ -673,6 +676,11 @@ class _ResultCard extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 12),
+          TriageAssessmentDetails(
+            rationale: result.rationale,
+            symptoms: result.symptoms,
+          ),
+          const SizedBox(height: 8),
           SizedBox(
             width: double.infinity,
             child: result.isEmergency

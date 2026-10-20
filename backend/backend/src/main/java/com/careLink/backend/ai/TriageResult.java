@@ -10,6 +10,11 @@ public record TriageResult(
     static final String URGENT = "URGENT";
     static final String ROUTINE = "ROUTINE";
 
+    static final String EMERGENCY_MESSAGE =
+            "Your answers include emergency warning signs. "
+            + "Please call 999 or go to the nearest emergency department right now. "
+            + "Do not wait for this assessment to finish.";
+
     static final String EMERGENCY_ACTION =
             "Call 999 or go to the nearest emergency department immediately.";
     static final String URGENT_ACTION =
@@ -36,7 +41,9 @@ public record TriageResult(
         String action = suggestedAction == null || suggestedAction.isBlank()
                 ? safeDefaultAction
                 : suggestedAction.trim();
+        // The emergency department is reserved for EMERGENCY results.
         String recommendedSpecialist = specialist == null || specialist.isBlank()
+                || "Emergency Department".equals(specialist)
                 ? "General Practice"
                 : specialist.trim();
         return new TriageResult(normalizedUrgency, summary.trim(), action, recommendedSpecialist);
