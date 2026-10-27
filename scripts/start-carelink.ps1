@@ -156,10 +156,18 @@ if (-not $flutter) {
 } elseif (-not (Test-Path -LiteralPath $adb) -or -not (Test-Path -LiteralPath $emulator)) {
     Write-Host "[MISSING] Android SDK emulator/platform tools were not found." -ForegroundColor Red
 } else {
+    $availableAvds = @(& $emulator -list-avds) | Where-Object { $_ -and $_.Trim() }
+    $avdName = $availableAvds | Where-Object { $_ -eq "Pixel_7" } | Select-Object -First 1
+    if (-not $avdName) {
+        $avdName = $availableAvds | Where-Object { $_ -match "^Pixel" } | Select-Object -First 1
+    }
+
     $deviceConnected = (& $adb devices) -match "emulator-5554\s+device"
-    if (-not $deviceConnected) {
-        Write-Host "[STARTING] Pixel 7 API 34 emulator..." -ForegroundColor Cyan
-        Start-Process -FilePath $emulator -ArgumentList @("-avd", "Pixel_7_API_34", "-netdelay", "none", "-netspeed", "full") -WorkingDirectory (Split-Path -Parent $emulator) | Out-Null
+    if (-not $deviceConnected -and -not $avdName) {
+        Write-Host "[MISSING] No Android Virtual Device is installed." -ForegroundColor Red
+    } elseif (-not $deviceConnected) {
+        Write-Host "[STARTING] Android emulator $avdName..." -ForegroundColor Cyan
+        Start-Process -FilePath $emulator -ArgumentList @("-avd", $avdName, "-netdelay", "none", "-netspeed", "full") -WorkingDirectory (Split-Path -Parent $emulator) | Out-Null
 
         for ($attempt = 0; $attempt -lt 60; $attempt++) {
             Start-Sleep -Seconds 2
