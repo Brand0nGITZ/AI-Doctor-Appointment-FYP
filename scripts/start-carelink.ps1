@@ -139,7 +139,7 @@ if (Test-Port 8080) {
 # Clinic/admin web portal
 $webDirectory = Join-Path $root "clinic-web"
 if (Test-Port 5173) {
-    Write-Host "[RUNNING] Clinic/admin portal on http://127.0.0.1:5173" -ForegroundColor Yellow
+    Write-Host "[RUNNING] Clinic/admin portal on http://localhost:5173" -ForegroundColor Yellow
 } elseif (-not $npm) {
     Write-Host "[MISSING] npm.cmd was not found." -ForegroundColor Red
 } elseif (-not (Test-Path -LiteralPath (Join-Path $webDirectory "node_modules"))) {
@@ -216,7 +216,7 @@ Write-Host ""
 Write-Host "CareLink startup commands have been issued." -ForegroundColor Cyan
 Write-Host "OCR health:     http://127.0.0.1:8001/health"
 Write-Host "Backend:       http://127.0.0.1:8080"
-Write-Host "Clinic portal: http://127.0.0.1:5173"
+Write-Host "Clinic portal: http://localhost:5173"
 Write-Host "Logs:          $logDirectory"
 Write-Host ""
 Read-Host "Press Enter to close this launcher (services will keep running)"
