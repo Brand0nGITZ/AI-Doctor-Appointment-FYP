@@ -17,27 +17,57 @@ import org.springframework.transaction.annotation.Transactional;
 public class PatientBookingService {
     private static final ZoneId CLINIC_ZONE = ZoneId.of("Asia/Kuala_Lumpur");
     private static final int MAX_RANGE_DAYS = 93;
+    private static final int MAX_RECOMMENDED_CLINICS = 5;
+    private static final String GENERAL_PRACTICE = "General Practice";
+    private static final String EMERGENCY_DEPARTMENT = "Emergency Department";
     private final AppointmentSlotRepository slots;
     private final AppointmentRepository appointments;
     private final PatientRecordRepository patientRecords;
     private final ClinicPatientRepository clinicPatients;
+    private final AiConsultationRepository consultations;
 
     public PatientBookingService(AppointmentSlotRepository slots, AppointmentRepository appointments,
-                                 PatientRecordRepository patientRecords, ClinicPatientRepository clinicPatients) {
+                                 PatientRecordRepository patientRecords, ClinicPatientRepository clinicPatients,
+                                 AiConsultationRepository consultations) {
         this.slots = slots;
         this.appointments = appointments;
         this.patientRecords = patientRecords;
         this.clinicPatients = clinicPatients;
+        this.consultations = consultations;
     }
 
+    /**
+     * Lists clinics with published slots, earliest availability first. With a completed triage session,
+     * up to five clinics offering the recommended specialty are placed first (report section 4.6.2, FR12);
+     * when none offers it, General Practice clinics are recommended instead (use case 9, A1).
+     */
     @Transactional(readOnly = true)
-    public List<PatientClinicResponse> clinics(ClinicPrincipal principal, LocalDate from, LocalDate to) {
+    public List<PatientClinicResponse> clinics(ClinicPrincipal principal, LocalDate from, LocalDate to,
+                                               Long triageSessionId) {
         requirePatient(principal);
         DateRange range = validRange(from, to);
         Map<Clinic, List<AppointmentSlot>> byClinic = slots.findAvailableForPatients(
                         range.from(), range.to(), range.today(), range.now())
                 .stream().collect(Collectors.groupingBy(AppointmentSlot::getClinic, LinkedHashMap::new, Collectors.toList()));
-        return byClinic.entrySet().stream().map(entry -> PatientClinicResponse.from(entry.getKey(), entry.getValue())).toList();
+        String specialty = triageSessionId == null ? null : completedTriage(principal, triageSessionId).getSpecialist();
+        if (specialty == null || EMERGENCY_DEPARTMENT.equals(specialty)) {
+            return byClinic.entrySet().stream()
+                    .map(entry -> PatientClinicResponse.from(entry.getKey(), entry.getValue(), null)).toList();
+        }
+
+        String target = byClinic.keySet().stream().anyMatch(clinic -> offers(clinic, specialty))
+                ? specialty : GENERAL_PRACTICE;
+        List<PatientClinicResponse> recommended = new ArrayList<>();
+        List<PatientClinicResponse> others = new ArrayList<>();
+        byClinic.forEach((clinic, clinicSlots) -> {
+            if (recommended.size() < MAX_RECOMMENDED_CLINICS && offers(clinic, target)) {
+                recommended.add(PatientClinicResponse.from(clinic, clinicSlots, target));
+            } else {
+                others.add(PatientClinicResponse.from(clinic, clinicSlots, null));
+            }
+        });
+        recommended.addAll(others);
+        return recommended;
     }
 
     @Transactional(readOnly = true)
@@ -51,6 +81,27 @@ public class PatientBookingService {
     @Transactional
     public PatientBookingResponse book(ClinicPrincipal principal, PatientBookingRequest request) {
         PatientRecord patientRecord = requirePatient(principal);
+        AiConsultation triage = null;
+        String visitReason;
+        if (request.triageSessionId() != null) {
+            triage = consultations.findOwnedForUpdate(request.triageSessionId(), principal.uid())
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "The symptom assessment was not found."));
+            requireBookableTriage(triage);
+            Optional<Appointment> existing = appointments.findFirstByTriageConsultationIdAndStatusNot(triage.getId(), "CANCELLED");
+            if (existing.isPresent()) {
+                Appointment linked = existing.get();
+                // Same request repeated (for example after a dropped connection): return the original booking.
+                if (linked.getSlot() != null && linked.getSlot().getId().equals(request.slotId()))
+                    return PatientBookingResponse.from(linked, linked.getClinic());
+                throw new ApiException(HttpStatus.CONFLICT,
+                        "This symptom assessment is already linked to another appointment. Cancel that appointment to book a different time.");
+            }
+            visitReason = triageVisitReason(triage);
+        } else {
+            if (request.visitReason() == null || request.visitReason().isBlank())
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Enter a reason for your visit.");
+            visitReason = request.visitReason();
+        }
         AppointmentSlot slot = slots.findByIdForBooking(request.slotId())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "The selected appointment slot was not found."));
         Clinic clinic = slot.getClinic();
@@ -76,7 +127,8 @@ public class PatientBookingService {
             throw new ApiException(HttpStatus.CONFLICT, "You already have an appointment during the selected time.");
         int queueNumber = appointments.maxQueueNumber(clinic.getId(), slot.getDate()) + 1;
         Appointment appointment = new Appointment(clinic, clinicPatient, slot, slot.getDoctorName(), slot.getDate(),
-                slot.getStartTime(), slot.getEndTime(), "ONLINE", request.visitReason(), queueNumber, null);
+                slot.getStartTime(), slot.getEndTime(), "ONLINE", visitReason, queueNumber, null);
+        appointment.linkTriage(triage);
         slot.book();
         return PatientBookingResponse.from(appointments.save(appointment), clinic);
     }
@@ -107,6 +159,33 @@ public class PatientBookingService {
         if (!"ACTIVE".equals(patient.getAccountStatus()) || !patient.getAppUser().isActive())
             throw new ApiException(HttpStatus.FORBIDDEN, "This patient account is disabled.");
         return patient;
+    }
+
+    private AiConsultation completedTriage(ClinicPrincipal principal, Long triageSessionId) {
+        AiConsultation triage = consultations.findByIdAndPatientAppUserFirebaseUid(triageSessionId, principal.uid())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "The symptom assessment was not found."));
+        if (!"COMPLETED".equals(triage.getStatus()))
+            throw new ApiException(HttpStatus.CONFLICT, "Finish the symptom assessment before using it for booking.");
+        return triage;
+    }
+
+    private static void requireBookableTriage(AiConsultation triage) {
+        if (!"COMPLETED".equals(triage.getStatus()) || triage.getUrgencyLevel() == null)
+            throw new ApiException(HttpStatus.CONFLICT, "Finish the symptom assessment before using it for booking.");
+        if ("EMERGENCY".equals(triage.getUrgencyLevel()))
+            throw new ApiException(HttpStatus.CONFLICT,
+                    "This assessment advises emergency care. Call 999 or go to the nearest emergency department.");
+    }
+
+    /** The clinic sees the stored triage result, not patient-edited text. Column limit is 500. */
+    static String triageVisitReason(AiConsultation triage) {
+        String reason = "AI symptom assessment (" + triage.getUrgencyLevel() + ", " + triage.getSpecialist() + "): "
+                + triage.getSymptomSummary();
+        return reason.length() <= 500 ? reason : reason.substring(0, 497) + "...";
+    }
+
+    private static boolean offers(Clinic clinic, String specialty) {
+        return clinic.getSpecialities().stream().anyMatch(value -> value.trim().equalsIgnoreCase(specialty));
     }
 
     private DateRange validRange(LocalDate from, LocalDate to) {

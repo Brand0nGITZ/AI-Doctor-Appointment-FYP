@@ -18,6 +18,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  bool _passwordHidden = true;
 
   Future<void> _handleLogin() async {
     if (!_formKey.currentState!.validate()) return;
@@ -122,7 +123,17 @@ class _LoginScreenState extends State<LoginScreen> {
                         label: 'Password',
                         hintText: '••••••••',
                         supportingText: 'Minimum 8 characters.',
-                        obscureText: true,
+                        obscureText: _passwordHidden,
+                        suffixIcon: IconButton(
+                          tooltip: _passwordHidden
+                              ? 'Show password'
+                              : 'Hide password',
+                          icon: Icon(_passwordHidden
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined),
+                          onPressed: () => setState(
+                              () => _passwordHidden = !_passwordHidden),
+                        ),
                         autofillHints: const [AutofillHints.password],
                         textInputAction: TextInputAction.done,
                         onFieldSubmitted: (_) => _handleLogin(),

@@ -16,9 +16,14 @@ class BookingService {
   final FirebaseAuth? _firebaseAuth;
   final Future<String> Function()? _tokenProvider;
 
-  Future<List<ClinicOption>> clinics() async {
+  /// With [triageSessionId], clinics matching that assessment's suggested
+  /// care are returned first and marked as recommended.
+  Future<List<ClinicOption>> clinics({int? triageSessionId}) async {
     final response = await _dio.get<List<dynamic>>(
       '/api/v1/patient-booking/clinics',
+      queryParameters: {
+        if (triageSessionId != null) 'triageSessionId': triageSessionId,
+      },
       options: await _options(),
     );
     return (response.data ?? const [])
@@ -40,11 +45,16 @@ class BookingService {
   Future<AppointmentDraft> book({
     required ClinicOption clinic,
     required AppointmentSlotOption slot,
-    required String reason,
+    String? reason,
+    int? triageSessionId,
   }) async {
+    // With a triage session the backend writes the visit reason from the
+    // stored assessment, so no free-text reason is sent.
     final response = await _dio.post<Map<String, dynamic>>(
       '/api/v1/patient-booking/appointments',
-      data: {'slotId': slot.id, 'visitReason': reason},
+      data: triageSessionId != null
+          ? {'slotId': slot.id, 'triageSessionId': triageSessionId}
+          : {'slotId': slot.id, 'visitReason': reason},
       options: await _options(),
     );
     final data = response.data!;

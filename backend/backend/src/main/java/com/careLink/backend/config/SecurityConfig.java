@@ -16,7 +16,7 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, FirebaseAuthenticationFilter filter) throws Exception {
         http.csrf(csrf -> csrf.disable()).cors(cors -> {}).authorizeHttpRequests(auth -> auth
-                .requestMatchers("/api/ai/**", "/api/v1/triage/**", "/error").permitAll()
+                .requestMatchers("/api/v1/triage/**", "/error").permitAll()
                 .anyRequest().authenticated())
                 .exceptionHandling(errors -> errors.authenticationEntryPoint((request, response, exception) ->
                         response.sendError(401, "A valid Firebase ID token is required.")))

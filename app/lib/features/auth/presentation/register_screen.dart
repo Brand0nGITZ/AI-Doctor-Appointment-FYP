@@ -100,6 +100,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
       label: label,
       hintText: hint,
       supportingText: supportingText,
+      // Every registration field is compulsory (see _validate).
+      isRequired: true,
       maxLength: maxLength,
       obscureText: secret,
       keyboardType: keyboardType,
@@ -152,6 +154,23 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           color: AppTheme.textLight,
                           fontSize: 14,
                           height: 20 / 14,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text.rich(
+                        const TextSpan(
+                          children: [
+                            TextSpan(
+                              text: '*',
+                              style: TextStyle(color: AppTheme.errorColor),
+                            ),
+                            TextSpan(text: ' Required field'),
+                          ],
+                        ),
+                        style: GoogleFonts.inter(
+                          color: AppTheme.textMuted,
+                          fontSize: 12,
+                          height: 16 / 12,
                         ),
                       ),
                       const SizedBox(height: 9),
@@ -209,8 +228,19 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               dense: true,
                               controlAffinity: ListTileControlAffinity.leading,
                               visualDensity: VisualDensity.compact,
-                              title: Text(
-                                'I agree to the Privacy Notice and consent to secure processing of my health information.',
+                              title: Text.rich(
+                                const TextSpan(
+                                  text:
+                                      'I agree to the Privacy Notice and consent to secure processing of my health information.',
+                                  children: [
+                                    TextSpan(
+                                      text: ' *',
+                                      style: TextStyle(
+                                          color: AppTheme.errorColor),
+                                      semanticsLabel: ' (required)',
+                                    ),
+                                  ],
+                                ),
                                 style: GoogleFonts.inter(
                                   color: AppTheme.textLight,
                                   fontSize: 12,

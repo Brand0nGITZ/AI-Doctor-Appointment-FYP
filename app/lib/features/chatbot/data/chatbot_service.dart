@@ -35,13 +35,61 @@ class TriageCompleteness {
     required this.collectedFields,
     required this.missingFields,
     required this.interviewComplete,
+    this.phase = 'COLLECTING',
+    this.quickReplies = const [],
   });
 
   final List<String> collectedFields;
   final List<String> missingFields;
   final bool interviewComplete;
+  final String phase;
+  final List<String> quickReplies;
 
   int get totalFields => collectedFields.length + missingFields.length;
+}
+
+/// One entry of the symptom profile compiled during the interview.
+class TriageSymptom {
+  const TriageSymptom({
+    required this.name,
+    required this.status,
+    this.primary = false,
+    this.duration,
+    this.severity,
+    this.progression,
+  });
+
+  static const present = 'PRESENT';
+  static const denied = 'DENIED';
+
+  final String name;
+  final String status;
+  final bool primary;
+  final String? duration;
+  final String? severity;
+  final String? progression;
+
+  /// Short facts such as "2 weeks • mild • worsening".
+  String get detail => [duration, severity, progression]
+      .whereType<String>()
+      .where((value) => value.trim().isNotEmpty)
+      .join(' • ');
+
+  static List<TriageSymptom> listFromJson(Object? value) {
+    if (value is! List) return const [];
+    return value
+        .whereType<Map<String, dynamic>>()
+        .where((item) => item['name'] is String)
+        .map((item) => TriageSymptom(
+              name: item['name'] as String,
+              status: item['status'] as String? ?? 'UNCERTAIN',
+              primary: item['primary'] as bool? ?? false,
+              duration: item['duration'] as String?,
+              severity: item['severity'] as String?,
+              progression: item['progression'] as String?,
+            ))
+        .toList(growable: false);
+  }
 }
 
 class TriageResultData {
@@ -51,6 +99,8 @@ class TriageResultData {
     required this.symptomSummary,
     required this.suggestedAction,
     required this.specialist,
+    this.rationale,
+    this.symptoms = const [],
   });
 
   static const emergency = 'EMERGENCY';
@@ -62,6 +112,8 @@ class TriageResultData {
   final String symptomSummary;
   final String suggestedAction;
   final String specialist;
+  final String? rationale;
+  final List<TriageSymptom> symptoms;
 
   bool get isEmergency => urgency == emergency;
 }
@@ -95,6 +147,8 @@ class TriageSessionDetail {
     required this.suggestedAction,
     required this.specialist,
     required this.messages,
+    this.rationale,
+    this.symptoms = const [],
   });
 
   final int sessionId;
@@ -103,6 +157,8 @@ class TriageSessionDetail {
   final String? symptomSummary;
   final String? suggestedAction;
   final String? specialist;
+  final String? rationale;
+  final List<TriageSymptom> symptoms;
   final List<TriageSessionMessage> messages;
 }
 
@@ -195,6 +251,8 @@ class ChatbotService {
       symptomSummary: data['symptomSummary'] as String?,
       suggestedAction: data['suggestedAction'] as String?,
       specialist: data['specialist'] as String?,
+      rationale: data['rationale'] as String?,
+      symptoms: TriageSymptom.listFromJson(data['symptoms']),
       messages: messages,
     );
   }
@@ -345,6 +403,12 @@ class ChatbotService {
       collectedFields: collected.cast<String>(),
       missingFields: missing.cast<String>(),
       interviewComplete: data['interviewComplete'] as bool? ?? false,
+      phase: data['phase'] as String? ?? 'COLLECTING',
+      quickReplies: (data['quickReplies'] as List?)
+              ?.whereType<String>()
+              .take(4)
+              .toList(growable: false) ??
+          const [],
     );
   }
 
@@ -358,6 +422,8 @@ class ChatbotService {
       symptomSummary: data['symptomSummary'] as String? ?? '',
       suggestedAction: data['suggestedAction'] as String? ?? '',
       specialist: data['specialist'] as String? ?? '',
+      rationale: data['rationale'] as String?,
+      symptoms: TriageSymptom.listFromJson(data['symptoms']),
     );
   }
 
@@ -391,6 +457,12 @@ class ChatbotService {
         'Cannot reach CareLink backend. Check the configured API port.',
       );
     }
+    if (error.type == DioExceptionType.receiveTimeout ||
+        error.type == DioExceptionType.sendTimeout) {
+      return Exception(
+        'The triage service is taking too long to respond. Please try again.',
+      );
+    }
     return Exception(
       'Triage request failed${status == null ? '' : ' (HTTP $status)'}.',
     );
@@ -399,6 +471,7 @@ class ChatbotService {
   bool _isCompleteReply(String reply) {
     final trimmed = reply.trimRight();
     return trimmed.isNotEmpty &&
-        RegExp(r'''[.!?]["')\]]?$''').hasMatch(trimmed);
+        // Includes full-width punctuation used by Chinese replies.
+        RegExp(r'''[.!?。！？]["')\]」”]?$''').hasMatch(trimmed);
   }
 }

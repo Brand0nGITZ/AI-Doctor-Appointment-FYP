@@ -103,22 +103,28 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
         GoRoute(
           path: '/book',
           builder: (BuildContext context, GoRouterState state) {
-            return const BookingScreen();
+            return BookingScreen(triageSessionId: _triageSessionId(state));
           },
         ),
         GoRoute(
           path: '/book/clinic',
           builder: (context, state) => state.extra is ClinicOption
-              ? ClinicProfileScreen(clinic: state.extra! as ClinicOption)
-              : const BookingScreen(),
+              ? ClinicProfileScreen(
+                  clinic: state.extra! as ClinicOption,
+                  triageSessionId: _triageSessionId(state),
+                )
+              : BookingScreen(triageSessionId: _triageSessionId(state)),
         ),
         GoRoute(
           path: '/book/time',
           builder: (context, state) {
             final extra = state.extra;
             return extra is ClinicOption
-                ? AppointmentTimeScreen(clinic: extra)
-                : const BookingScreen();
+                ? AppointmentTimeScreen(
+                    clinic: extra,
+                    triageSessionId: _triageSessionId(state),
+                  )
+                : BookingScreen(triageSessionId: _triageSessionId(state));
           },
         ),
         GoRoute(
@@ -203,3 +209,6 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
         ),
       ],
     );
+
+int? _triageSessionId(GoRouterState state) =>
+    int.tryParse(state.uri.queryParameters['triageSessionId'] ?? '');

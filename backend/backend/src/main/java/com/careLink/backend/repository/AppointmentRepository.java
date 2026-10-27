@@ -56,4 +56,6 @@ public interface AppointmentRepository extends JpaRepository<Appointment, UUID> 
             """)
     Optional<Appointment> findPatientAppointmentForUpdate(@Param("appointmentId") UUID appointmentId,
                                                            @Param("firebaseUid") String firebaseUid);
+
+    Optional<Appointment> findFirstByTriageConsultationIdAndStatusNot(Long consultationId, String status);
 }

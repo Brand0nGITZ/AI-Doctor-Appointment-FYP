@@ -2,7 +2,6 @@ package com.careLink.backend.ai;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,47 +27,6 @@ class GeminiServiceTests {
     }
 
     @Test
-    void streamsOnlyTextDeltasAndUsesGuidedInterviewContract() {
-        String response = """
-                event: interaction.created
-                data: {"event_type":"interaction.created"}
-
-                event: step.delta
-                data: {"event_type":"step.delta","delta":{"type":"text","text":"When did "}}
-
-                event: step.delta
-                data: {"event_type":"step.delta","delta":{"type":"text","text":"it start?"}}
-
-                event: done
-                data: [DONE]
-
-                """;
-
-        server.expect(requestTo("https://gemini.test/interactions?alt=sse"))
-                .andExpect(content().string(org.hamcrest.Matchers.allOf(
-                        org.hamcrest.Matchers.containsString("\"stream\":true"),
-                        org.hamcrest.Matchers.containsString("\"thinking_level\":\"minimal\""),
-                        org.hamcrest.Matchers.containsString("\"max_output_tokens\":96"),
-                        org.hamcrest.Matchers.containsString(
-                                "Do not provide a final urgency result until all required fields are present"
-                        ),
-                        org.hamcrest.Matchers.containsString(
-                                "If the latest reply does not clearly answer the previous question"
-                        )
-                )))
-                .andRespond(withSuccess(response, MediaType.TEXT_EVENT_STREAM));
-
-        List<String> chunks = new ArrayList<>();
-        service.streamReply(
-                new AiChatRequest("It hurts", List.of()),
-                chunks::add
-        );
-
-        assertThat(chunks).containsExactly("When did ", "it start?");
-        server.verify();
-    }
-
-    @Test
     void includesPreviousTurnsInConversationOrder() {
         AiChatRequest request = new AiChatRequest(
                 "Since yesterday",
@@ -85,5 +43,81 @@ class GeminiServiceTests {
                 user: Headache
                 assistant: When did it start?
                 user: Since yesterday""");
+    }
+
+    @Test
+    void createsAnAdaptiveStructuredTurnInsteadOfUsingTheFixedQuestionOrder() {
+        String modelJson = """
+                {"reply":"It sounds like fever is bothering you more, and you also have a cough. Have you measured your temperature?","phase":"COLLECTING","inputQuality":"VALID","symptoms":[{"name":"fever","status":"PRESENT","primary":true,"duration":null,"severity":"worse than cough","progression":null,"details":null},{"name":"cough","status":"PRESENT","primary":false,"duration":null,"severity":null,"progression":null,"details":null}],"collectedFields":["fever","cough","chief concern"],"missingFields":["measured temperature"],"quickReplies":["Yes","No","Not sure"],"triageFacts":{"severity":null,"progression":null,"functionalImpact":null,"redFlags":[],"riskFactors":[]},"summary":null,"urgency":null,"suggestedAction":null,"specialist":null,"rationale":null}
+                """.trim();
+        String response = """
+                {"steps":[{"type":"model_output","content":[{"type":"text","text":%s}]}]}
+                """.formatted(jsonString(modelJson));
+
+        server.expect(requestTo("https://gemini.test/interactions"))
+                .andExpect(content().string(org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.containsString("\"max_output_tokens\":1600"),
+                        org.hamcrest.Matchers.containsString("\"thinking_level\":\"minimal\""),
+                        org.hamcrest.Matchers.containsString(
+                                "\"response_format\":{\"type\":\"text\",\"mime_type\":\"application/json\"}"),
+                        org.hamcrest.Matchers.containsString("Never force a fixed questionnaire order"),
+                        org.hamcrest.Matchers.containsString("Greetings such as"),
+                        org.hamcrest.Matchers.containsString("Do not label URGENT cases as EMERGENCY"),
+                        org.hamcrest.Matchers.containsString(
+                                "Never name or suggest a disease, condition or likely cause"),
+                        org.hamcrest.Matchers.containsString(
+                                "CareLink's clinical rules decide the final urgency from triageFacts"),
+                        org.hamcrest.Matchers.containsString("fever is worse than cough"),
+                        org.hamcrest.Matchers.containsString("user: I think fever is worst than cough")
+                )))
+                .andRespond(withSuccess(response, MediaType.APPLICATION_JSON));
+
+        AdaptiveTriageTurn turn = service.conductTriageTurn(new AiChatRequest(
+                "I think fever is worst than cough",
+                List.of(new AiChatMessage("assistant", "What symptoms are you experiencing today?"))));
+
+        assertThat(turn.phase()).isEqualTo(AdaptiveTriageTurn.COLLECTING);
+        assertThat(turn.symptoms()).extracting(AdaptiveTriageTurn.SymptomEvidence::name)
+                .containsExactly("fever", "cough");
+        assertThat(turn.symptoms().getFirst().primary()).isTrue();
+        assertThat(turn.reply()).contains("fever is bothering you more");
+        assertThat(turn.quickReplies()).containsExactly("Yes", "No", "Not sure");
+        server.verify();
+    }
+
+    @Test
+    void fallsBackToFlashLiteWhenPrimaryModelIsTemporarilyUnavailable() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("https://fallback.test");
+        server = MockRestServiceServer.bindTo(builder).build();
+        service = new GeminiService(builder.build(), "gemini-primary",
+                "gemini-3.5-flash-lite", JsonMapper.builder().build());
+
+        server.expect(requestTo("https://fallback.test/interactions"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "\"model\":\"gemini-primary\"")))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators
+                        .withStatus(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE));
+
+        String modelJson = """
+                {"reply":"Please describe the symptoms you are experiencing.","phase":"COLLECTING","inputQuality":"INVALID","symptoms":[],"collectedFields":[],"missingFields":["symptoms"],"quickReplies":[],"triageFacts":{"severity":null,"progression":null,"functionalImpact":null,"redFlags":[],"riskFactors":[]},"summary":null,"urgency":null,"suggestedAction":null,"specialist":null,"rationale":null}
+                """.trim();
+        String response = """
+                {"steps":[{"type":"model_output","content":[{"type":"text","text":%s}]}]}
+                """.formatted(jsonString(modelJson));
+        server.expect(requestTo("https://fallback.test/interactions"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "\"model\":\"gemini-3.5-flash-lite\"")))
+                .andRespond(withSuccess(response, MediaType.APPLICATION_JSON));
+
+        AdaptiveTriageTurn turn = service.conductTriageTurn(
+                new AiChatRequest("hi", List.of(new AiChatMessage("assistant", "Describe your symptoms."))));
+
+        assertThat(turn.inputQuality()).isEqualTo("INVALID");
+        assertThat(service.modelName()).isEqualTo("gemini-3.5-flash-lite");
+        server.verify();
+    }
+
+    private String jsonString(String value) {
+        return JsonMapper.builder().build().writeValueAsString(value);
     }
 }

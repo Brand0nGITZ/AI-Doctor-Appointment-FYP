@@ -2,67 +2,105 @@ package com.careLink.backend.ai;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class TriageDecisionTreeTest {
     private final TriageDecisionTree tree = new TriageDecisionTree();
 
     @Test
-    void redFlagReportedOverridesToEmergency() {
-        var extraction = new TriageExtraction("chest pain", "30 minutes", "SEVERE",
-                "WORSENING", true, true, "healthy", true);
-        assertEquals(TriageResult.EMERGENCY, tree.classify(extraction).urgency());
+    void r1WarningSignIsEmergency() {
+        var decision = tree.decide(facts("MILD", "UNCHANGED", "NORMAL",
+                List.of("BREATHING_DIFFICULTY"), false, List.of()), null);
+        assertEquals("R1", decision.ruleId());
+        assertEquals(TriageResult.EMERGENCY, decision.urgency());
     }
 
     @Test
-    void severeSymptomIsUrgent() {
-        var extraction = new TriageExtraction("migraine", "2 days", "SEVERE",
-                "UNCHANGED", true, false, "none", true);
-        assertEquals(TriageResult.URGENT, tree.classify(extraction).urgency());
+    void r1ImmediateSelfHarmRiskStaysEmergencyEvenWithMentalHealthRisk() {
+        var decision = tree.decide(facts("MODERATE", "UNCHANGED", "LIMITED",
+                List.of("SELF_HARM_RISK"), true, List.of()), null);
+        assertEquals("R1", decision.ruleId());
+        assertEquals(TriageResult.EMERGENCY, decision.urgency());
     }
 
     @Test
-    void moderateWorseningIsUrgent() {
-        var extraction = new TriageExtraction("cough", "3 days", "MODERATE",
-                "WORSENING", true, false, "none", true);
-        assertEquals(TriageResult.URGENT, tree.classify(extraction).urgency());
+    void r2ThoughtsOfDeathWithoutPlanAreUrgentEvenWhenOtherwiseMild() {
+        var decision = tree.decide(facts("MILD", "UNCHANGED", "NORMAL", List.of(), true, List.of()), null);
+        assertEquals("R2", decision.ruleId());
+        assertEquals(TriageResult.URGENT, decision.urgency());
     }
 
     @Test
-    void moderateWithHighRiskContextIsUrgent() {
-        var extraction = new TriageExtraction("foot wound", "2 days", "MODERATE",
-                "UNCHANGED", true, false, "diabetic", true);
-        assertEquals(TriageResult.URGENT, tree.classify(extraction).urgency());
+    void r3SevereIsUrgent() {
+        var decision = tree.decide(facts("SEVERE", "UNCHANGED", "LIMITED", List.of(), false, List.of()), null);
+        assertEquals("R3", decision.ruleId());
+        assertEquals(TriageResult.URGENT, decision.urgency());
     }
 
     @Test
-    void moderateStableLowRiskIsRoutine() {
-        var extraction = new TriageExtraction("back ache", "3 days", "MODERATE",
-                "UNCHANGED", true, false, "none", true);
-        assertEquals(TriageResult.ROUTINE, tree.classify(extraction).urgency());
+    void r4UnableToFunctionIsUrgent() {
+        var decision = tree.decide(facts("MILD", "UNCHANGED", "UNABLE", List.of(), false, List.of()), null);
+        assertEquals("R4", decision.ruleId());
+        assertEquals(TriageResult.URGENT, decision.urgency());
     }
 
     @Test
-    void mildSymptomIsRoutine() {
-        var extraction = new TriageExtraction("sore throat", "1 day", "MILD",
-                "UNCHANGED", true, false, "none", true);
-        assertEquals(TriageResult.ROUTINE, tree.classify(extraction).urgency());
+    void r5ModerateAndWorseningIsUrgent() {
+        var decision = tree.decide(facts("MODERATE", "WORSENING", "LIMITED", List.of(), false, List.of()), null);
+        assertEquals("R5", decision.ruleId());
+        assertEquals(TriageResult.URGENT, decision.urgency());
     }
 
     @Test
-    void summaryCombinesExtractedFields() {
-        var extraction = new TriageExtraction("headache", "2 days", "MODERATE",
-                "WORSENING", true, false, "none", true);
-        String summary = tree.classify(extraction).symptomSummary();
-        assertTrue(summary.contains("Headache"));
-        assertTrue(summary.contains("2 days"));
-        assertTrue(summary.contains("worsening"));
+    void r6ModerateWithRiskFactorIsUrgent() {
+        var decision = tree.decide(facts("MODERATE", "UNCHANGED", "LIMITED",
+                List.of(), false, List.of("DIABETES")), null);
+        assertEquals("R6", decision.ruleId());
+        assertEquals(TriageResult.URGENT, decision.urgency());
     }
 
     @Test
-    void emergencyResultAdvises999() {
-        var extraction = new TriageExtraction("chest pain", "30 minutes", "SEVERE",
-                "WORSENING", true, true, "none", true);
-        assertTrue(tree.classify(extraction).suggestedAction().contains("999"));
+    void r7UnknownSeverityIsTreatedCautiously() {
+        var decision = tree.decide(facts(null, "UNCHANGED", "NORMAL", List.of(), false, List.of()), null);
+        assertEquals("R7", decision.ruleId());
+        assertEquals(TriageResult.URGENT, decision.urgency());
+    }
+
+    @Test
+    void r8MildOrStableModerateIsRoutine() {
+        assertEquals(TriageResult.ROUTINE, tree.decide(
+                facts("MILD", "WORSENING", "NORMAL", List.of(), false, List.of("DIABETES")), null).urgency());
+        assertEquals("R8", tree.decide(
+                facts("NONE", null, "NORMAL", List.of(), false, List.of("INFANT_OR_TODDLER")), null).ruleId());
+        var decision = tree.decide(facts("MODERATE", "UNCHANGED", "LIMITED", List.of(), false, List.of()), null);
+        assertEquals("R8", decision.ruleId());
+        assertEquals(TriageResult.ROUTINE, decision.urgency());
+    }
+
+    @Test
+    void aiCanRaiseButNeverLowerTheRuleResult() {
+        var raised = tree.decide(facts("MILD", "UNCHANGED", "NORMAL", List.of(), false, List.of()),
+                TriageResult.URGENT);
+        assertEquals("R8+AI", raised.ruleId());
+        assertEquals(TriageResult.URGENT, raised.urgency());
+
+        var kept = tree.decide(facts("SEVERE", "WORSENING", "UNABLE", List.of(), false, List.of()),
+                TriageResult.ROUTINE);
+        assertEquals("R3", kept.ruleId());
+        assertEquals(TriageResult.URGENT, kept.urgency());
+    }
+
+    @Test
+    void profileAgeAddsRiskFactor() {
+        var elderly = facts("MODERATE", "UNCHANGED", "LIMITED", List.of(), false, List.of()).withPatientAge(70);
+        assertEquals("R6", tree.decide(elderly, null).ruleId());
+        var adult = facts("MODERATE", "UNCHANGED", "LIMITED", List.of(), false, List.of()).withPatientAge(30);
+        assertEquals("R8", tree.decide(adult, null).ruleId());
+    }
+
+    private TriageFacts facts(String severity, String progression, String impact,
+            List<String> redFlags, boolean mentalHealthRisk, List<String> riskFactors) {
+        return new TriageFacts(severity, progression, impact, redFlags, mentalHealthRisk, riskFactors);
     }
 }

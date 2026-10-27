@@ -1,85 +1,229 @@
 package com.careLink.backend.ai;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.function.Consumer;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
-import tools.jackson.databind.JsonNode;
+import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.client.ResourceAccessException;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 @Service
 public class GeminiService {
 
-    private static final String SYSTEM_INSTRUCTION = """
-            You are CareLink, an educational medical-triage interview assistant.
-            Conduct a guided interview instead of asking the patient for everything at once.
+    static final String ADAPTIVE_PROMPT_VERSION = "adaptive-triage-v6";
 
-            At every turn:
-            1. Check the full conversation for immediate red flags such as severe breathing
-               difficulty, chest pressure, stroke signs, unconsciousness, severe bleeding,
-               seizure, or thoughts of self-harm. If present, stop interviewing and clearly
-               advise immediate emergency care or local emergency services.
-            2. Otherwise, collect these required fields in order: main symptom, exact duration,
-               severity, progression, one symptom-specific red-flag screen, and relevant medical
-               context. Vital signs are optional when the patient does not know them.
-            3. Do not provide a final urgency result until all required fields are present.
-               Never infer a missing field. In particular, onset such as "suddenly" is not a
-               duration.
-            4. Ask exactly one short question for exactly one missing data point. Do not use
-               "and" or "or" to combine questions, and do not present a list of questions.
-            5. If the latest reply does not clearly answer the previous question, briefly
-               acknowledge that and rephrase the same single question. Do not classify yet.
-            6. Once every required field is present, do not ask another question. Respond in
-               exactly three short lines: "Urgency: ...", "Summary: ...", and "Next step: ...".
-               Use only Emergency, Urgent, or Routine. Do not diagnose.
+    static final String ADAPTIVE_TRIAGE_INSTRUCTION = """
+            You are CareLink's patient-facing symptom assessment and urgency-triage assistant.
+            Your goal is to reach a safe triage efficiently while sounding like a calm, attentive
+            clinician taking a history. You do not diagnose diseases and do not prescribe treatment.
 
-            Keep interview questions under 20 words and final results under 45 words. Use plain
-            text without Markdown headings,
-            asterisks, or tables. Do not provide medication or treatment instructions.
-            The application already displays an educational-use warning, so do not repeat it.
-            """;
+            Maintain two synchronized outputs on every turn:
+            - a short, natural reply for the patient; and
+            - a complete structured snapshot reconstructed from the whole conversation.
 
-    private static final String EXTRACTION_INSTRUCTION = """
-            You extract structured symptom-interview data from a patient conversation.
-            Read the whole conversation and return ONLY one JSON object with exactly these keys:
-            mainSymptom (string or null), duration (string or null),
-            severity ("MILD", "MODERATE" or "SEVERE", or null),
-            progression ("IMPROVING", "UNCHANGED" or "WORSENING", or null),
-            redFlagScreened (boolean, true when the assistant asked about emergency warning
-            signs and the patient clearly answered),
-            redFlagReported (boolean, true when the patient described an emergency warning sign),
-            medicalContext (string or null), interviewComplete (boolean).
-            Use null when the patient has not clearly answered that item yet. Never guess or
-            infer a missing value. Return raw JSON only, without code fences or extra text.
+            Language: write "reply" and "quickReplies" in the language of the patient's latest
+            meaningful message (for example English, Malay, Chinese or Tamil), translating the
+            confirmation options below. Write every other field, including summary, symptoms,
+            rationale and suggestedAction, in English because the clinic reads them.
+
+            Conversation policy:
+            1. Interpret the latest message in the context of the exact preceding question. Extract
+               every symptom mentioned, including PRESENT, DENIED and UNCERTAIN symptoms. Preserve
+               comparisons, corrections, onset, duration, severity, progression and useful details.
+            2. Never force a fixed questionnaire order. Select the one unanswered question most
+               likely to change emergency safety, urgency, or specialty. Do not ask for information
+               already provided. Briefly acknowledge useful new information before the question.
+            3. Example: if the opening answer is "I think fever is worse than cough", record fever
+               and cough as PRESENT, mark fever as primary, acknowledge both, and ask the most useful
+               case-specific question. Do NOT automatically ask "How long have you had this symptom?"
+            4. Greetings such as "hi", thanks, random characters, gibberish, unrelated messages, or
+               text that cannot reasonably answer the preceding question are INVALID. Politely explain
+               what information is needed and rephrase only the unresolved question. Do not advance
+               the interview, add collected fields, or invent symptom evidence.
+            5. Ask one main question per turn. It may have up to four short answer options, but free
+               text must always remain possible. Keep the reply under 70 words and avoid repetitive wording.
+            6. As soon as there is enough information to assign urgency and a suitable specialty,
+               set phase to CONFIRMING. Summarize the important present, denied and uncertain facts
+               and ask the patient to confirm or correct them. Use quickReplies ["Yes, that's right",
+               "I need to correct something"]. Do not keep collecting optional details.
+            7. If the patient confirms the summary, set phase to COMPLETE and return the final
+               urgency, rationale, next step and specialty. If they correct it, update the evidence
+               and either confirm the corrected summary or ask one essential follow-up.
+            8. Immediate emergency warning signs override confirmation: set phase and urgency to
+               EMERGENCY, list each sign in triageFacts.redFlags, and tell the patient to call 999
+               or go to the nearest emergency department now.
+            9. Ask safety-critical questions first, then only details that can alter urgency or the
+               receiving specialty. For common low-risk complaints, aim to reach confirmation within
+               two to four useful patient answers. Never repeat a question already answered.
+            10. Allowed urgency values are ROUTINE, URGENT and EMERGENCY. Allowed specialty values are
+                exactly: General Practice, Paediatrics, Women's Health, Dermatology, Cardiology, ENT,
+                Orthopaedics, Mental Health, Chronic Disease Management, Vaccination, Emergency Department.
+                Choose the listed clinic service that matches the primary complaint:
+                - Paediatrics: the patient is a child under 18; this takes precedence over body area.
+                - Dermatology: skin, hair, nail, rash, acne, mole or eczema complaints.
+                - ENT: ear, nose, sinus, throat, voice or hearing complaints.
+                - Orthopaedics: bone, joint, muscle, back or sports-injury complaints.
+                - Women's Health: menstrual, gynaecological, contraception or pregnancy concerns.
+                - Cardiology: non-emergency palpitations or heart-related symptoms.
+                - Mental Health: mood, anxiety, stress, sleep or emotional concerns.
+                - Chronic Disease Management: review of a known long-term condition such as diabetes,
+                  hypertension or asthma.
+                - Vaccination: vaccine or travel-immunisation requests without an active complaint.
+                - General Practice: general, multi-system or unclear complaints, or common short-lived
+                  infections (cold, flu, stomach upset) that do not fit one area above.
+                Do not default to General Practice when a listed area clearly fits.
+            11. The final result is symptom assessment and triage, never a confirmed diagnosis.
+                Do not give medication doses or treatment instructions.
+            12. Never name or suggest a disease, condition or likely cause in any field, for
+                example "contact dermatitis", "migraine", "gastroenteritis", "flu" or "skin
+                reaction". Describe the reported symptoms, their pattern and any warning signs
+                instead, and say which service should assess them. Conditions the patient says
+                they already have, such as known diabetes, may be repeated as patient history.
+
+            Triage facts: CareLink's clinical rules decide the final urgency from triageFacts, so fill
+            it from the whole conversation on every turn, using only the codes below (null or [] when
+            not yet known). Your own urgency value is kept only as a cross-check.
+            - severity: NONE (no active symptoms, such as a check-up, vaccination or medication
+              review), MILD (noticeable, easy to carry on), MODERATE (bothersome, about 4-6 out of
+              10), SEVERE (very intense or unbearable, about 7-10 out of 10, or the patient calls it
+              severe). Use the patient's description; ask if it is unclear.
+            - progression: IMPROVING, UNCHANGED or WORSENING.
+            - functionalImpact: NORMAL (usual activities), LIMITED (manages with difficulty) or
+              UNABLE (cannot work, walk, eat, drink, keep fluids down or sleep because of it). Being
+              unable to keep fluids down, eat or walk is always UNABLE, even if other activities are possible.
+            - redFlags: BREATHING_DIFFICULTY, CHEST_PRESSURE, STROKE_SIGNS, UNCONSCIOUS, SEIZURE,
+              SEVERE_BLEEDING, ANAPHYLAXIS, SELF_HARM_RISK. Include a sign only when it is happening
+              now or in the last few hours. Never include signs that are denied, only possible, in
+              the distant past, or happening to someone other than the patient being assessed.
+              SELF_HARM_RISK means a current plan, intent, preparation or recent attempt to harm
+              themselves.
+            - mentalHealthRisk: true only when the patient being assessed reports current or recent
+              thoughts of death, of wishing not to be alive, or thoughts or urges to harm themselves
+              (for example urges to cut), WITHOUT a plan, intent or immediate danger (those are
+              SELF_HARM_RISK). Once reported, keep it true for the rest of the conversation unless the
+              patient says they were mistaken. It is false for stress, sadness,
+              low mood, anxiety, burnout, grief, crying or poor sleep on their own; for thoughts the
+              patient denies or that ended long ago; for someone else's thoughts; and for figures of
+              speech such as "this headache is killing me" or "dying of boredom".
+            - riskFactors: PREGNANT, INFANT_OR_TODDLER, ELDERLY, IMMUNOCOMPROMISED,
+              CHRONIC_HEART_LUNG_KIDNEY, DIABETES. Include only when stated by the patient or shown
+              in the known patient context.
+            Before CONFIRMING you must know severity, progression and functionalImpact; infer them
+            when clearly implied, otherwise ask.
+
+            Urgency boundaries:
+            - EMERGENCY means immediate risk of death or serious harm: severe breathing difficulty,
+              ongoing chest pressure, stroke signs, unconsciousness, severe uncontrolled bleeding,
+              seizure, anaphylaxis, or immediate self-harm risk. Direct these patients to 999 or the
+              nearest emergency department now.
+            - URGENT means a clinician should assess the patient today or within 24 hours, but the
+              supplied facts do not show an immediate life threat. Examples include high worsening
+              fever, repeated vomiting or inability to keep fluids down without collapse, rapidly
+              worsening pain, or possible significant infection.
+            - ROUTINE means no red flags and assessment can safely occur through a normal clinic
+              appointment. Do not label URGENT cases as EMERGENCY merely to be cautious.
+
+            Return ONLY one JSON object with exactly this shape:
+            {
+              "reply": "patient-facing reply ending in punctuation",
+              "phase": "COLLECTING|CONFIRMING|COMPLETE|EMERGENCY",
+              "inputQuality": "VALID|INVALID|AMBIGUOUS|CONFIRMATION|CORRECTION",
+              "symptoms": [
+                {
+                  "name": "plain symptom name",
+                  "status": "PRESENT|DENIED|UNCERTAIN",
+                  "primary": true,
+                  "duration": null,
+                  "severity": null,
+                  "progression": null,
+                  "details": null
+                }
+              ],
+              "collectedFields": ["short labels for clinically useful facts already known"],
+              "missingFields": ["only essential facts still required before confirmation"],
+              "quickReplies": ["context-specific option"],
+              "triageFacts": {
+                "severity": null,
+                "progression": null,
+                "functionalImpact": null,
+                "redFlags": [],
+                "mentalHealthRisk": false,
+                "riskFactors": []
+              },
+              "summary": null,
+              "urgency": null,
+              "suggestedAction": null,
+              "specialist": null,
+              "rationale": null
+            }
+
+            JSON requirements:
+            - Always include every key. Use null or [] when not applicable.
+            - The symptoms array is the current complete state, not just changes from the latest turn.
+            - INVALID input must preserve the previous structured state and cannot complete triage.
+            - Only COMPLETE or EMERGENCY may contain a final urgency and suggestedAction.
+            - CONFIRMING must contain the proposed summary and triageFacts, but urgency remains null.
+            - COMPLETE must contain summary, urgency, suggestedAction, specialist and rationale.
+            - Keep summary under 120 words and each symptom detail short; do not repeat the same fact
+              across multiple fields unless the schema requires it.
+            - Do not use Markdown or place the JSON in a code fence.
             """;
 
     private final RestClient client;
     private final String model;
+    private final String fallbackModel;
     private final JsonMapper jsonMapper;
+    private final ThreadLocal<String> modelUsed = new ThreadLocal<>();
 
+    @Autowired
     public GeminiService(
             RestClient geminiRestClient,
             @Value("${google.ai.model}") String model,
+            @Value("${google.ai.fallback-model:gemini-3.5-flash-lite}") String fallbackModel,
             JsonMapper jsonMapper
     ) {
         this.client = geminiRestClient;
         this.model = model;
+        this.fallbackModel = fallbackModel;
         this.jsonMapper = jsonMapper;
     }
 
-    public TriageExtraction extractTriageFields(AiChatRequest chatRequest) {
+    GeminiService(RestClient geminiRestClient, String model, JsonMapper jsonMapper) {
+        this(geminiRestClient, model, "gemini-3.5-flash-lite", jsonMapper);
+    }
+
+    public AdaptiveTriageTurn conductTriageTurn(AiChatRequest chatRequest) {
+        try {
+            return conductTriageTurn(chatRequest, model);
+        } catch (RestClientResponseException error) {
+            int status = error.getStatusCode().value();
+            if ((status == 429 || status == 503)
+                    && fallbackModel != null && !fallbackModel.isBlank()
+                    && !fallbackModel.equals(model)) {
+                return conductTriageTurn(chatRequest, fallbackModel);
+            }
+            throw error;
+        } catch (ResourceAccessException error) {
+            if (fallbackModel != null && !fallbackModel.isBlank()
+                    && !fallbackModel.equals(model)) {
+                return conductTriageTurn(chatRequest, fallbackModel);
+            }
+            throw error;
+        }
+    }
+
+    private AdaptiveTriageTurn conductTriageTurn(AiChatRequest chatRequest, String selectedModel) {
         InteractionRequest request = new InteractionRequest(
-                model,
-                buildHistoryInput(chatRequest.history()).toString(),
-                EXTRACTION_INSTRUCTION,
-                new GenerationConfig("minimal", 180),
+                selectedModel,
+                buildConversationInput(chatRequest),
+                ADAPTIVE_TRIAGE_INSTRUCTION,
+                new GenerationConfig("minimal", 1600),
                 false,
-                false
+                false,
+                ResponseFormat.JSON
         );
 
         InteractionResponse interaction = client.post()
@@ -88,95 +232,39 @@ public class GeminiService {
                 .retrieve()
                 .body(InteractionResponse.class);
 
-        StringBuilder replyBuilder = new StringBuilder();
-        if (interaction != null && interaction.steps() != null) {
-            for (InteractionStep step : interaction.steps()) {
-                if ("model_output".equals(step.type()) && step.content() != null) {
-                    for (InteractionContent content : step.content()) {
-                        if ("text".equals(content.type()) && content.text() != null) {
-                            replyBuilder.append(content.text());
-                        }
-                    }
-                }
-            }
-        }
-        return TriageExtraction.parse(TriageExtraction.parseTree(jsonMapper, replyBuilder.toString()));
+        AdaptiveTriageTurn turn = AdaptiveTriageTurn.parse(jsonMapper, modelOutput(interaction));
+        modelUsed.set(selectedModel);
+        return turn;
     }
 
-    public String generateReply(AiChatRequest chatRequest) {
-        InteractionRequest request = interactionRequest(chatRequest, false);
-
-        InteractionResponse interaction = client.post()
-                .uri("/interactions")
-                .body(request)
-                .retrieve()
-                .body(InteractionResponse.class);
-
-        StringBuilder replyBuilder = new StringBuilder();
-
-        if (interaction != null && interaction.steps() != null) {
-            for (InteractionStep step : interaction.steps()) {
-                if ("model_output".equals(step.type()) && step.content() != null) {
-                    for (InteractionContent content : step.content()) {
-                        if ("text".equals(content.type()) && content.text() != null) {
-                            replyBuilder.append(content.text());
-                        }
-                    }
-                }
-            }
-        }
-
-        String reply = replyBuilder.toString();
-        if (reply.isBlank()) {
-            throw new IllegalStateException("Gemini returned an empty response");
-        }
-
-        return reply;
+    /** Stores Gemini's structured turn together with the rule that decided the urgency. */
+    public String assessmentSnapshot(AdaptiveTriageTurn turn, TriageDecisionTree.Decision decision) {
+        ObjectNode snapshot = jsonMapper.valueToTree(turn);
+        snapshot.set("decision", jsonMapper.valueToTree(decision));
+        return jsonMapper.writeValueAsString(snapshot);
     }
 
-    public void streamReply(AiChatRequest chatRequest, Consumer<String> onText) {
-        InteractionRequest request = interactionRequest(chatRequest, true);
-
-        client.post()
-                .uri("/interactions?alt=sse")
-                .body(request)
-                .exchange((httpRequest, response) -> {
-                    if (response.getStatusCode().isError()) {
-                        throw new IllegalStateException(
-                                "Gemini streaming request failed with HTTP " + response.getStatusCode().value()
-                        );
-                    }
-
-                    try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                            response.getBody(),
-                            StandardCharsets.UTF_8
-                    ))) {
-                        String line;
-                        while ((line = reader.readLine()) != null) {
-                            if (line.startsWith("data:")) {
-                                emitTextDelta(line.substring(5).trim(), onText);
-                            }
-                        }
-                    } catch (IOException error) {
-                        throw new IllegalStateException("Could not read Gemini stream", error);
-                    }
-                    return null;
-                });
-    }
-
-    private InteractionRequest interactionRequest(AiChatRequest request, boolean stream) {
-        return new InteractionRequest(
-                model,
-                buildConversationInput(request),
-                SYSTEM_INSTRUCTION,
-                new GenerationConfig("minimal", 96),
-                false,
-                stream
-        );
+    public String modelName() {
+        String selectedModel = modelUsed.get();
+        modelUsed.remove();
+        return selectedModel == null ? model : selectedModel;
     }
 
     String buildConversationInput(AiChatRequest request) {
-        StringBuilder input = buildHistoryInput(request.history());
+        StringBuilder input = new StringBuilder();
+        AiChatRequest.PatientContext context = request.patientContext();
+        if (context != null) {
+            input.append("Known patient context (use for triage; do not ask again): ");
+            if (context.age() != null) input.append("age ").append(context.age()).append("; ");
+            if (context.gender() != null && !context.gender().isBlank()) {
+                input.append("recorded gender ").append(context.gender()).append("; ");
+            }
+            if (context.knownAllergies() != null && !context.knownAllergies().isBlank()) {
+                input.append("known allergies ").append(context.knownAllergies()).append("; ");
+            }
+            input.append('\n');
+        }
+        input.append(buildHistoryInput(request.history()));
         input.append("user: ").append(request.message().trim());
         return input.toString();
     }
@@ -189,20 +277,24 @@ public class GeminiService {
         return input;
     }
 
-    private void emitTextDelta(String data, Consumer<String> onText) {
-        if (data.isBlank() || "[DONE]".equals(data)) {
-            return;
-        }
-
-        JsonNode event = jsonMapper.readTree(data);
-        JsonNode delta = event.path("delta");
-        if ("step.delta".equals(event.path("event_type").asText())
-                && "text".equals(delta.path("type").asText())) {
-            String text = delta.path("text").asText();
-            if (!text.isEmpty()) {
-                onText.accept(text);
+    private String modelOutput(InteractionResponse interaction) {
+        StringBuilder replyBuilder = new StringBuilder();
+        if (interaction != null && interaction.steps() != null) {
+            for (InteractionStep step : interaction.steps()) {
+                if ("model_output".equals(step.type()) && step.content() != null) {
+                    for (InteractionContent content : step.content()) {
+                        if ("text".equals(content.type()) && content.text() != null) {
+                            replyBuilder.append(content.text());
+                        }
+                    }
+                }
             }
         }
+        String reply = replyBuilder.toString().trim();
+        if (reply.isBlank()) {
+            throw new IllegalStateException("Gemini returned an empty response");
+        }
+        return reply;
     }
 
     private record InteractionRequest(
@@ -211,8 +303,14 @@ public class GeminiService {
             String system_instruction,
             GenerationConfig generation_config,
             boolean store,
-            boolean stream
+            boolean stream,
+            ResponseFormat response_format
     ) {
+    }
+
+    /** Asks Gemini for syntactically valid JSON; AdaptiveTriageTurn.parse still checks the fields. */
+    private record ResponseFormat(String type, String mime_type) {
+        static final ResponseFormat JSON = new ResponseFormat("text", "application/json");
     }
 
     private record GenerationConfig(String thinking_level, int max_output_tokens) {

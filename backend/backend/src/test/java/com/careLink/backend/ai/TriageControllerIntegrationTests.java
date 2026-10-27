@@ -77,7 +77,7 @@ class TriageControllerIntegrationTests {
         when(sessions.sessionDetail(73L, "patient-uid")).thenReturn(
                 new TriageDtos.SessionDetailResponse(73L, "ACTIVE",
                         Instant.parse("2026-09-06T10:00:00Z"), null,
-                        null, null, null, null,
+                        null, null, null, null, null, java.util.List.of(),
                         java.util.List.of(new TriageDtos.SessionMessageResponse(
                                 "ASSISTANT", TriageSessionService.INITIAL_PROMPT, 1,
                                 Instant.parse("2026-09-06T10:00:00Z")))));

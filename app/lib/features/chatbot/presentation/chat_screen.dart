@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:patient_app/core/theme/theme.dart';
 import 'package:patient_app/core/widgets/carelink_ui.dart';
 import 'package:patient_app/features/chatbot/data/chatbot_service.dart';
+import 'package:patient_app/features/chatbot/presentation/triage_assessment_details.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key, this.service, this.resume});
@@ -31,8 +32,8 @@ class _ChatScreenState extends State<ChatScreen> {
   TriageResultData? _result;
   String? _queuedMessage;
 
-  static const _initialPrompt = 'Tell me the main symptom bothering you today. '
-      'I’ll ask one question at a time to understand it safely.';
+  static const _initialPrompt = 'What symptoms are you experiencing today? '
+      'You can describe everything in your own words, including more than one symptom.';
 
   @override
   void initState() {
@@ -175,14 +176,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (_messages.isEmpty || _isSending || _result != null) return [];
     final last = _messages.last;
     if (last.isMe) return [];
-    final prompt = last.text.toLowerCase();
-    if (prompt.contains('severity') || prompt.contains('0–10')) {
-      return ['Mild 1–3', 'Moderate 4–6', 'Severe 7–10'];
-    }
-    if (prompt.contains('when') || prompt.contains('started')) {
-      return ['Today', 'A few days', 'Over a week'];
-    }
-    return ['No', 'Yes', 'Not sure'];
+    return _completeness?.quickReplies ?? const [];
   }
 
   @override
@@ -260,7 +254,12 @@ class _ChatScreenState extends State<ChatScreen> {
                             index == _messages.length) {
                           return const _TypingBubble();
                         }
-                        return _MessageBubble(message: _messages[index]);
+                        final message = _messages[index];
+                        return ChatMessageBubble(
+                          text: message.text,
+                          isMe: message.isMe,
+                          isError: message.isError,
+                        );
                       },
                     ),
                   ),
@@ -268,7 +267,8 @@ class _ChatScreenState extends State<ChatScreen> {
                     const SizedBox(height: 8),
                     _ResultCard(
                       result: _result!,
-                      onBookAppointment: () => context.go('/book'),
+                      onBookAppointment: () => context.go(
+                          '/book?triageSessionId=${_result!.sessionId}'),
                       onCallEmergency: _showCall999Dialog,
                     ),
                   ] else if (_completeness != null && !keyboardVisible) ...[
@@ -409,34 +409,42 @@ class _ChatMessage {
   }
 }
 
-class _MessageBubble extends StatelessWidget {
-  const _MessageBubble({required this.message});
+/// One chat message; also used to replay past assessments in chat history.
+class ChatMessageBubble extends StatelessWidget {
+  const ChatMessageBubble({
+    super.key,
+    required this.text,
+    required this.isMe,
+    this.isError = false,
+  });
 
-  final _ChatMessage message;
+  final String text;
+  final bool isMe;
+  final bool isError;
 
   @override
   Widget build(BuildContext context) {
-    final isAssistant = !message.isMe;
-    final backgroundColor = message.isError
+    final isAssistant = !isMe;
+    final backgroundColor = isError
         ? const Color(0xFFFEF2F2)
-        : message.isMe
+        : isMe
             ? AppTheme.primaryTeal
             : AppTheme.surfaceColor;
     return Align(
-      alignment: message.isMe ? Alignment.centerRight : Alignment.centerLeft,
+      alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
         margin: const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.all(14),
         constraints: BoxConstraints(
           maxWidth:
-              MediaQuery.sizeOf(context).width - (message.isMe ? 104 : 70),
+              MediaQuery.sizeOf(context).width - (isMe ? 104 : 70),
         ),
         decoration: BoxDecoration(
           color: backgroundColor,
           borderRadius: BorderRadius.circular(16),
           border: isAssistant
               ? Border.all(
-                  color: message.isError
+                  color: isError
                       ? const Color(0xFFFECACA)
                       : AppTheme.borderColor,
                 )
@@ -447,9 +455,9 @@ class _MessageBubble extends StatelessWidget {
           children: [
             if (isAssistant) ...[
               Text(
-                message.isError ? 'TRY AGAIN' : 'CARELINK AI',
+                isError ? 'TRY AGAIN' : 'CARELINK AI',
                 style: GoogleFonts.inter(
-                  color: message.isError
+                  color: isError
                       ? AppTheme.errorColor
                       : AppTheme.brandText,
                   fontSize: 12,
@@ -461,9 +469,9 @@ class _MessageBubble extends StatelessWidget {
               const SizedBox(height: 6),
             ],
             Text(
-              message.text,
+              text,
               style: GoogleFonts.inter(
-                color: message.isMe ? Colors.white : AppTheme.textDark,
+                color: isMe ? Colors.white : AppTheme.textDark,
                 fontSize: 14,
                 height: 20 / 14,
               ),
@@ -668,6 +676,11 @@ class _ResultCard extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 12),
+          TriageAssessmentDetails(
+            rationale: result.rationale,
+            symptoms: result.symptoms,
+          ),
+          const SizedBox(height: 8),
           SizedBox(
             width: double.infinity,
             child: result.isEmergency
