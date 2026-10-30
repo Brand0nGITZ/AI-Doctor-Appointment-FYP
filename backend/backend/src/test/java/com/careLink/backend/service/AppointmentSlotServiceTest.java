@@ -18,16 +18,20 @@ import org.junit.jupiter.api.Test;
 class AppointmentSlotServiceTest {
     AppointmentSlotRepository slots = mock(AppointmentSlotRepository.class);
     ClinicStaffRepository staff = mock(ClinicStaffRepository.class);
-    AppointmentSlotService service = new AppointmentSlotService(slots, staff);
+    ClinicAccessService access = mock(ClinicAccessService.class);
+    AppointmentSlotService service = new AppointmentSlotService(slots, staff, access);
     ClinicPrincipal principal = new ClinicPrincipal("uid", "clinic@example.com");
     AppUser user = new AppUser("uid", "clinic@example.com", "Admin", "+6012");
     Clinic clinic = new Clinic("Clinic", "REG-1", "+6012", "clinic@example.com", "Address", "City", "State", "50000",
             List.of("General Practice"), "Description", "Mon-Fri", "clinics/uid/credentials/doc.pdf");
+    AppUser doctorUser = new AppUser("doctor-uid", "doctor@example.com", "Dr. Daniel Lee", "+6013");
+    ClinicStaff doctor = new ClinicStaff(doctorUser, clinic, "DOCTOR");
 
     @BeforeEach
     void verifiedMembership() {
         clinic.setVerificationStatus(VerificationStatus.VERIFIED, null);
-        when(staff.findByUserFirebaseUid("uid")).thenReturn(Optional.of(new ClinicStaff(user, clinic)));
+        when(access.verifiedAdminClinic(principal)).thenReturn(clinic);
+        when(staff.findByIdAndClinicIdAndStaffRole(doctor.getId(), clinic.getId(), "DOCTOR")).thenReturn(Optional.of(doctor));
     }
 
     @Test
@@ -39,11 +43,12 @@ class AppointmentSlotServiceTest {
     }
 
     @Test
-    void rejectsDoctorOutsidePrototypeList() {
-        AppointmentSlotRequest request = request("Dr. Unknown", LocalTime.of(9, 0), LocalTime.of(9, 30));
+    void rejectsDoctorOutsideClinic() {
+        AppointmentSlotRequest request = new AppointmentSlotRequest(futureDate(), LocalTime.of(9, 0),
+                LocalTime.of(9, 30), UUID.randomUUID(), "Dr. Unknown", 2, "General consultation", true);
         ApiException error = assertThrows(ApiException.class, () -> service.create(principal, request));
         assertEquals(400, error.getStatus().value());
-        assertTrue(error.getMessage().contains("doctor list"));
+        assertTrue(error.getMessage().contains("active doctor"));
     }
 
     @Test
@@ -55,8 +60,32 @@ class AppointmentSlotServiceTest {
         assertTrue(error.getMessage().contains("overlapping"));
     }
 
+    @Test
+    void rejectsCreatingSlotBeforeToday() {
+        AppointmentSlotRequest request = new AppointmentSlotRequest(LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur")).minusDays(1),
+                LocalTime.of(9, 0), LocalTime.of(9, 30), doctor.getId(), doctor.getUser().getFullName(),
+                2, "General consultation", true);
+
+        ApiException error = assertThrows(ApiException.class, () -> service.create(principal, request));
+
+        assertEquals(400, error.getStatus().value());
+        assertTrue(error.getMessage().contains("read-only"));
+        verify(slots, never()).save(any());
+    }
+
+    @Test
+    void newSlotsAlwaysAllowOnePatientEvenIfClientSendsAnotherCapacity() {
+        when(slots.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var created = service.create(principal, request("Dr. Daniel Lee", LocalTime.of(11, 0), LocalTime.of(11, 30)));
+
+        assertEquals(1, created.capacity());
+    }
+
     private AppointmentSlotRequest request(String doctor, LocalTime start, LocalTime end) {
-        return new AppointmentSlotRequest(LocalDate.of(2026, 9, 7), start, end, doctor, 2,
+        return new AppointmentSlotRequest(futureDate(), start, end, this.doctor.getId(), doctor, 2,
                 "General consultation", true);
     }
+
+    private LocalDate futureDate() { return LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur")).plusDays(1); }
 }

@@ -44,9 +44,9 @@ public class AnalyticsService {
                 .map(date -> new AnalyticsDashboardResponse.DailyCompleted(date, completedByDate.getOrDefault(date, 0L)))
                 .toList();
         long completed = completedByDate.values().stream().mapToLong(Long::longValue).sum();
-        long cancelled = visits.stream().filter(visit -> "CANCELLED".equals(visit.getStatus())).count();
+        long cancelled = visits.stream().filter(visit -> "CANCELLED".equals(visit.getStatus()) || "REJECTED".equals(visit.getStatus())).count();
         long noShow = visits.stream().filter(visit -> "NO_SHOW".equals(visit.getStatus())).count();
-        long upcoming = visits.stream().filter(visit -> "WAITING".equals(visit.getStatus()) || "IN_CONSULTATION".equals(visit.getStatus())).count();
+        long upcoming = visits.stream().filter(visit -> "PENDING_REVIEW".equals(visit.getStatus()) || "WAITING".equals(visit.getStatus()) || "IN_CONSULTATION".equals(visit.getStatus())).count();
         BigDecimal revenue = completedTreatments.stream().map(Treatment::getTotalAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         int completionRate = visits.isEmpty() ? 0 : (int) Math.round(completed * 100.0 / visits.size());

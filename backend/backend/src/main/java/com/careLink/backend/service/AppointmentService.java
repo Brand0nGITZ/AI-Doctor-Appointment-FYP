@@ -41,7 +41,11 @@ public class AppointmentService {
     public WalkInOptionsResponse options(ClinicPrincipal principal, LocalDate date, LocalTime arrivalTime) {
         Clinic clinic = verifiedClinic(principal);
         List<AppointmentSlot> daySlots = slots.findByClinicIdAndDateBetweenOrderByDateAscStartTimeAsc(clinic.getId(), date, date);
-        List<WalkInOptionsResponse.DoctorOption> doctorOptions = DOCTORS.stream().map(doctor -> {
+        List<ClinicStaff> registeredDoctors = staff.findByClinicIdAndStaffRoleOrderByUserFullNameAsc(clinic.getId(), "DOCTOR")
+                .stream().filter(member -> member.getUser().isActive()).toList();
+        List<String> doctorNames = registeredDoctors.isEmpty() ? DOCTORS
+                : registeredDoctors.stream().map(member -> member.getUser().getFullName()).toList();
+        List<WalkInOptionsResponse.DoctorOption> doctorOptions = doctorNames.stream().map(doctor -> {
             Map<LocalTime, WalkInOptionsResponse.AvailableTime> timesByStart = new TreeMap<>();
             daySlots.stream()
                     .filter(slot -> slot.getDoctorName().equals(doctor) && slot.isAvailable() && slot.getBookedCount() < slot.getCapacity())
@@ -72,7 +76,12 @@ public class AppointmentService {
     @Transactional
     public AppointmentResponse registerWalkIn(ClinicPrincipal principal, WalkInRequest request) {
         Clinic clinic = verifiedClinic(principal);
-        if (!DOCTORS.contains(request.doctorName().trim()))
+        List<ClinicStaff> registeredDoctors = staff.findByClinicIdAndStaffRoleOrderByUserFullNameAsc(clinic.getId(), "DOCTOR")
+                .stream().filter(member -> member.getUser().isActive()).toList();
+        ClinicStaff doctorStaff = registeredDoctors.stream()
+                .filter(member -> member.getUser().getFullName().equalsIgnoreCase(request.doctorName().trim()))
+                .findFirst().orElse(null);
+        if (doctorStaff == null && (!registeredDoctors.isEmpty() || !DOCTORS.contains(request.doctorName().trim())))
             throw new ApiException(HttpStatus.BAD_REQUEST, "Select a doctor from the available doctor list.");
         LocalTime endTime = request.startTime().plusMinutes(WALK_IN_MINUTES);
         if (!endTime.isAfter(request.startTime()) || request.startTime().isBefore(roundUpQuarterHour(request.arrivalTime())))
@@ -86,6 +95,7 @@ public class AppointmentService {
                     || !slot.getDoctorName().equals(request.doctorName().trim())
                     || request.startTime().isBefore(slot.getStartTime()) || endTime.isAfter(slot.getEndTime()))
                 throw new ApiException(HttpStatus.CONFLICT, "That published slot is no longer available. Choose another option.");
+            if (slot.getDoctorStaff() != null) doctorStaff = slot.getDoctorStaff();
         }
         if (appointments.hasDoctorOverlap(clinic.getId(), request.appointmentDate(), request.doctorName().trim(), request.startTime(), endTime))
             throw new ApiException(HttpStatus.CONFLICT, "That doctor already has a patient at the selected time.");
@@ -107,10 +117,57 @@ public class AppointmentService {
             throw new ApiException(HttpStatus.CONFLICT, "This patient already has an appointment during the selected time.");
         int queueNumber = appointments.maxQueueNumber(clinic.getId(), request.appointmentDate()) + 1;
         Instant arrival = ZonedDateTime.of(request.appointmentDate(), request.arrivalTime(), ZoneId.of("Asia/Kuala_Lumpur")).toInstant();
-        Appointment appointment = new Appointment(clinic, patient, slot, request.doctorName(), request.appointmentDate(),
+        Appointment appointment = new Appointment(clinic, patient, slot, doctorStaff, request.doctorName(), request.appointmentDate(),
                 request.startTime(), endTime, "WALK_IN", request.visitReason(), queueNumber, arrival);
         if (slot != null) slot.book();
         return AppointmentResponse.from(appointments.save(appointment));
+    }
+
+    @Transactional
+    public AppointmentResponse approve(ClinicPrincipal principal, UUID appointmentId) {
+        ClinicStaff admin = verifiedAdmin(principal);
+        Appointment appointment = findOwned(appointmentId, admin.getClinic().getId());
+        try { appointment.approve(admin.getUser()); }
+        catch (IllegalStateException exception) { throw new ApiException(HttpStatus.CONFLICT, exception.getMessage()); }
+        return AppointmentResponse.from(appointment);
+    }
+
+    @Transactional
+    public AppointmentResponse reject(ClinicPrincipal principal, UUID appointmentId, String reason) {
+        ClinicStaff admin = verifiedAdmin(principal);
+        Appointment appointment = findOwned(appointmentId, admin.getClinic().getId());
+        try { appointment.reject(admin.getUser(), reason); }
+        catch (IllegalStateException exception) { throw new ApiException(HttpStatus.CONFLICT, exception.getMessage()); }
+        releaseSlot(appointment);
+        return AppointmentResponse.from(appointment);
+    }
+
+    @Transactional
+    public AppointmentResponse cancelByClinic(ClinicPrincipal principal, UUID appointmentId, String reason) {
+        ClinicStaff admin = verifiedAdmin(principal);
+        Appointment appointment = findOwned(appointmentId, admin.getClinic().getId());
+        try { appointment.cancel(admin.getUser(), reason); }
+        catch (IllegalStateException exception) { throw new ApiException(HttpStatus.CONFLICT, exception.getMessage()); }
+        releaseSlot(appointment);
+        return AppointmentResponse.from(appointment);
+    }
+
+    private Appointment findOwned(UUID appointmentId, UUID clinicId) {
+        return appointments.findByIdAndClinicId(appointmentId, clinicId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Appointment was not found."));
+    }
+
+    private void releaseSlot(Appointment appointment) {
+        if (appointment.getSlot() != null) appointment.getSlot().release();
+    }
+
+    private ClinicStaff verifiedAdmin(ClinicPrincipal principal) {
+        ClinicStaff membership = staff.findByUserFirebaseUid(principal.uid())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "No clinic registration exists for this account."));
+        if (!"ADMIN".equals(membership.getStaffRole()))
+            throw new ApiException(HttpStatus.FORBIDDEN, "Clinic administrator access is required.");
+        verifiedClinic(principal);
+        return membership;
     }
 
     private List<WalkInOptionsResponse.AvailableTime> fifteenMinuteStarts(AppointmentSlot slot, LocalTime arrivalTime) {

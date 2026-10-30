@@ -33,6 +33,7 @@ export function WalkInRegistrationModal({ selectedDate, onClose, onSaved }: Prop
   const [loadingOptions, setLoadingOptions] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [noPreference, setNoPreference] = useState(true)
 
   useEffect(() => {
     let active = true
@@ -53,6 +54,15 @@ export function WalkInRegistrationModal({ selectedDate, onClose, onSaved }: Prop
   const selectedDoctor = options?.doctors.find(doctor => doctor.doctorName === form.doctorName)
 
   function chooseDoctor(doctorName: string) {
+    if (doctorName === '__ANY__') {
+      const available = options?.doctors.filter(item => item.available)
+        .flatMap(item => item.availableTimes.map(time => ({ doctor: item, time })))
+        .sort((left, right) => left.time.startTime.localeCompare(right.time.startTime))[0]
+      setNoPreference(true)
+      setForm({ ...form, doctorName: available?.doctor.doctorName || '', slotId: available?.time.slotId ?? null, startTime: available?.time.startTime || '' })
+      return
+    }
+    setNoPreference(false)
     const doctor = options?.doctors.find(item => item.doctorName === doctorName)
     const time = doctor?.availableTimes[0]
     setForm({ ...form, doctorName, slotId: time?.slotId ?? null, startTime: time?.startTime || '' })
@@ -93,9 +103,9 @@ export function WalkInRegistrationModal({ selectedDate, onClose, onSaved }: Prop
           <label><span>Arrival date</span><input type="date" required value={form.appointmentDate} onChange={e => setForm({ ...form, appointmentDate: e.target.value })} /></label>
           <label><span>Arrival time</span><input type="time" required value={form.arrivalTime} onChange={e => setForm({ ...form, arrivalTime: e.target.value })} /></label>
           <label className="field-full"><span>Reason for visit</span><textarea required maxLength={500} value={form.visitReason} onChange={e => setForm({ ...form, visitReason: e.target.value })} /></label>
-          <label><span>Consulting doctor</span><select required disabled={loadingOptions} value={form.doctorName} onChange={e => chooseDoctor(e.target.value)}><option value="">{loadingOptions ? 'Checking bookings…' : 'No doctor available'}</option>{options?.doctors.map(doctor => <option key={doctor.doctorName} value={doctor.doctorName} disabled={!doctor.available}>{doctor.doctorName} — {doctor.available ? `${doctor.availableTimes.length} available time${doctor.availableTimes.length === 1 ? '' : 's'}` : 'Booked at this time'}</option>)}</select></label>
+          <label><span>Doctor preference</span><select required disabled={loadingOptions} value={noPreference ? '__ANY__' : form.doctorName} onChange={e => chooseDoctor(e.target.value)}><option value="__ANY__">No preference — assign earliest available doctor</option>{options?.doctors.map(doctor => <option key={doctor.doctorName} value={doctor.doctorName} disabled={!doctor.available}>{doctor.doctorName} — {doctor.available ? `${doctor.availableTimes.length} available time${doctor.availableTimes.length === 1 ? '' : 's'}` : 'Booked at this time'}</option>)}</select></label>
           <label><span>15-minute appointment time</span><select required disabled={!selectedDoctor?.available} value={form.startTime ? `${form.slotId || 'walk-in'}|${form.startTime}` : ''} onChange={e => chooseTime(e.target.value)}><option value="">Select time</option>{selectedDoctor?.availableTimes.map((time: AvailableTime) => <option key={`${time.slotId || 'walk-in'}-${time.startTime}`} value={`${time.slotId || 'walk-in'}|${time.startTime}`}>{readableTime(time.startTime)}–{readableTime(time.endTime)} · {time.slotId ? 'Published online slot' : 'Walk-in availability'}</option>)}</select></label>
-          {selectedDoctor?.available ? <p className="availability-note field-full"><strong>{selectedDoctor.doctorName}</strong> is available from {selectedDoctor.availableTimes.map(time => readableTime(time.startTime)).join(', ')}. Available doctors are listed first.</p> : null}
+          {selectedDoctor?.available ? <p className="availability-note field-full">{noPreference ? <>The system will assign <strong>{selectedDoctor.doctorName}</strong>, the earliest available doctor.</> : <><strong>{selectedDoctor.doctorName}</strong> is available from {selectedDoctor.availableTimes.map(time => readableTime(time.startTime)).join(', ')}.</>}</p> : null}
         </fieldset>
         <footer><button className="secondary" type="button" onClick={onClose} disabled={busy}>Cancel</button><button className="primary" disabled={busy || loadingOptions || !form.startTime}>{busy ? 'Registering…' : 'Register walk-in'}</button></footer>
       </form>

@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useState, type FormEvent, type ReactNode } from 'react'
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { sendPasswordResetEmail } from 'firebase/auth'
 import axios from 'axios'
@@ -10,7 +10,14 @@ import { TreatmentManagementPage } from './TreatmentManagementPage'
 import { AnalyticsDashboardPage } from './AnalyticsDashboardPage'
 import { AdminAuditPage, AdminLoginPage, AdminQueuePage, AdminReviewPage, VerifiedClinicsPage } from './AdminPages'
 import { ClinicRegistrationPage } from './ClinicRegistrationPage'
+import { DoctorsPage } from './DoctorsPage'
+import { DoctorDashboardPage } from './DoctorDashboardPage'
+import { DoctorMedicalRecordsPage } from './DoctorMedicalRecordsPage'
+import { ChangeTemporaryPasswordPage } from './ChangeTemporaryPasswordPage'
 import './styles.css'
+
+const AttendanceCheckInPage = lazy(() => import('./AttendanceCheckInPage')
+  .then(module => ({ default: module.AttendanceCheckInPage })))
 
 function Shell({ children, compact = false }: { children: ReactNode; compact?: boolean }) {
   return <main className="app-shell"><aside className="brand-panel"><Link className="brand" to="/clinic/login"><span className="brand-mark">+</span><span>CareLink</span></Link><div className="brand-copy"><h1>Clinic care, connected.</h1><p>Manage verification, appointments, treatment and records from one clear workspace.</p><ul className="brand-benefits"><li>Verified clinic identity</li><li>Real-time appointment workflows</li><li>Traceable patient records</li></ul></div><div className="trust-note">Secure clinic access by CareLink</div></aside><section className={compact ? 'content-panel compact' : 'content-panel'}>{children}</section></main>
@@ -21,6 +28,7 @@ function LoadingScreen() {
 }
 
 function destination(profile: ReturnType<typeof useAuth>['profile']) {
+  if (profile?.staffRole === 'DOCTOR') return profile.mustChangePassword ? '/account/change-temporary-password' : '/doctor/dashboard'
   return profile?.verificationStatus === 'VERIFIED' ? '/clinic/dashboard' : profile ? '/clinic/application-status' : '/clinic/register'
 }
 
@@ -53,7 +61,17 @@ function DashboardRoute({ children }: { children: ReactNode }) {
   if (loading) return <LoadingScreen />
   if (!user) return <Navigate to="/clinic/login" replace />
   if (!profile) return <Navigate to="/clinic/register" replace />
+  if (profile.staffRole !== 'ADMIN') return <Navigate to={destination(profile)} replace />
   return profile.verificationStatus === 'VERIFIED' ? children : <Navigate to="/clinic/application-status" replace />
+}
+
+function DoctorRoute({ children, passwordSetup = false }: { children: ReactNode; passwordSetup?: boolean }) {
+  const { user, profile, loading } = useAuth()
+  if (loading) return <LoadingScreen />
+  if (!user) return <Navigate to="/clinic/login" replace />
+  if (!profile || profile.staffRole !== 'DOCTOR') return <Navigate to={profile ? destination(profile) : '/clinic/register'} replace />
+  if (passwordSetup) return profile.mustChangePassword ? children : <Navigate to="/doctor/dashboard" replace />
+  return profile.mustChangePassword ? <Navigate to="/account/change-temporary-password" replace /> : children
 }
 
 function AdminRoute({ children }: { children: ReactNode }) {
@@ -122,5 +140,5 @@ function NotFoundPage() {
 }
 
 export default function App() {
-  return <AuthProvider><BrowserRouter><Routes><Route path="/" element={<Navigate to="/clinic/login" replace />} /><Route path="/clinic/login" element={<GuestRoute><LoginPage /></GuestRoute>} /><Route path="/clinic/forgot-password" element={<GuestRoute><ForgotPasswordPage /></GuestRoute>} /><Route path="/clinic/register" element={<RegistrationRoute><ClinicRegistrationPage /></RegistrationRoute>} /><Route path="/clinic/application-status" element={<StatusRoute><StatusPage /></StatusRoute>} /><Route path="/clinic/dashboard" element={<DashboardRoute><AnalyticsDashboardPage /></DashboardRoute>} /><Route path="/clinic/slots" element={<DashboardRoute><SlotManagementPage /></DashboardRoute>} /><Route path="/clinic/treatments" element={<DashboardRoute><TreatmentManagementPage /></DashboardRoute>} /><Route path="/admin/login" element={<AdminGuestRoute><AdminLoginPage /></AdminGuestRoute>} /><Route path="/admin/clinic-applications" element={<AdminRoute><AdminQueuePage /></AdminRoute>} /><Route path="/admin/clinic-applications/:clinicId" element={<AdminRoute><AdminReviewPage /></AdminRoute>} /><Route path="/admin/verified-clinics" element={<AdminRoute><VerifiedClinicsPage /></AdminRoute>} /><Route path="/admin/audit-log" element={<AdminRoute><AdminAuditPage /></AdminRoute>} /><Route path="*" element={<NotFoundPage />} /></Routes></BrowserRouter></AuthProvider>
+  return <AuthProvider><BrowserRouter><Routes><Route path="/" element={<Navigate to="/clinic/login" replace />} /><Route path="/clinic/login" element={<GuestRoute><LoginPage /></GuestRoute>} /><Route path="/clinic/forgot-password" element={<GuestRoute><ForgotPasswordPage /></GuestRoute>} /><Route path="/clinic/register" element={<RegistrationRoute><ClinicRegistrationPage /></RegistrationRoute>} /><Route path="/clinic/application-status" element={<StatusRoute><StatusPage /></StatusRoute>} /><Route path="/clinic/dashboard" element={<DashboardRoute><AnalyticsDashboardPage /></DashboardRoute>} /><Route path="/clinic/slots" element={<DashboardRoute><SlotManagementPage /></DashboardRoute>} /><Route path="/clinic/treatments" element={<Navigate to="/clinic/dashboard" replace />} /><Route path="/clinic/doctors" element={<DashboardRoute><DoctorsPage /></DashboardRoute>} /><Route path="/clinic/attendance" element={<DashboardRoute><Suspense fallback={<LoadingScreen />}><AttendanceCheckInPage /></Suspense></DashboardRoute>} /><Route path="/account/change-temporary-password" element={<DoctorRoute passwordSetup><ChangeTemporaryPasswordPage /></DoctorRoute>} /><Route path="/doctor/dashboard" element={<DoctorRoute><DoctorDashboardPage /></DoctorRoute>} /><Route path="/doctor/consultation" element={<DoctorRoute><TreatmentManagementPage /></DoctorRoute>} /><Route path="/doctor/medical-records" element={<DoctorRoute><DoctorMedicalRecordsPage /></DoctorRoute>} /><Route path="/admin/login" element={<AdminGuestRoute><AdminLoginPage /></AdminGuestRoute>} /><Route path="/admin/clinic-applications" element={<AdminRoute><AdminQueuePage /></AdminRoute>} /><Route path="/admin/clinic-applications/:clinicId" element={<AdminRoute><AdminReviewPage /></AdminRoute>} /><Route path="/admin/verified-clinics" element={<AdminRoute><VerifiedClinicsPage /></AdminRoute>} /><Route path="/admin/audit-log" element={<AdminRoute><AdminAuditPage /></AdminRoute>} /><Route path="*" element={<NotFoundPage />} /></Routes></BrowserRouter></AuthProvider>
 }

@@ -5,8 +5,10 @@ import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.UUID;
 
 public record TreatmentRequest(
+        @NotNull UUID appointmentId,
         @NotBlank @Size(max = 40) String patientReference,
         @NotBlank @Size(max = 150) String patientName,
         @NotBlank @Size(max = 150) String doctorName,

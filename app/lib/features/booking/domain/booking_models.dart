@@ -147,6 +147,14 @@ class AppointmentDraft {
     this.clinic,
     this.slot,
     this.appointmentId,
+    this.status = 'PENDING_REVIEW',
+    this.attendanceQrPayload,
+    this.attendanceQrState = 'PENDING_APPROVAL',
+    this.attendanceQrMessage =
+        'The attendance QR will appear after clinic approval.',
+    this.attendanceValidFrom,
+    this.attendanceValidUntil,
+    this.checkedInAt,
   });
 
   final DoctorOption doctor;
@@ -157,6 +165,13 @@ class AppointmentDraft {
   final ClinicOption? clinic;
   final AppointmentSlotOption? slot;
   final String? appointmentId;
+  final String status;
+  final String? attendanceQrPayload;
+  final String attendanceQrState;
+  final String attendanceQrMessage;
+  final DateTime? attendanceValidFrom;
+  final DateTime? attendanceValidUntil;
+  final DateTime? checkedInAt;
 
   String get clinicName => clinic?.name ?? 'Kuala Lumpur Family Clinic';
   String get clinicAddress =>

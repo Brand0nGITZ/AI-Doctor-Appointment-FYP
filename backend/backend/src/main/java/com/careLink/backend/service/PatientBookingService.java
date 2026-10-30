@@ -25,15 +25,17 @@ public class PatientBookingService {
     private final PatientRecordRepository patientRecords;
     private final ClinicPatientRepository clinicPatients;
     private final AiConsultationRepository consultations;
+    private final AttendanceQrService attendanceQr;
 
     public PatientBookingService(AppointmentSlotRepository slots, AppointmentRepository appointments,
                                  PatientRecordRepository patientRecords, ClinicPatientRepository clinicPatients,
-                                 AiConsultationRepository consultations) {
+                                 AiConsultationRepository consultations, AttendanceQrService attendanceQr) {
         this.slots = slots;
         this.appointments = appointments;
         this.patientRecords = patientRecords;
         this.clinicPatients = clinicPatients;
         this.consultations = consultations;
+        this.attendanceQr = attendanceQr;
     }
 
     /**
@@ -87,7 +89,8 @@ public class PatientBookingService {
             triage = consultations.findOwnedForUpdate(request.triageSessionId(), principal.uid())
                     .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "The symptom assessment was not found."));
             requireBookableTriage(triage);
-            Optional<Appointment> existing = appointments.findFirstByTriageConsultationIdAndStatusNot(triage.getId(), "CANCELLED");
+            Optional<Appointment> existing = appointments.findFirstByTriageConsultationIdAndStatusNotIn(
+                    triage.getId(), List.of("CANCELLED", "REJECTED"));
             if (existing.isPresent()) {
                 Appointment linked = existing.get();
                 // Same request repeated (for example after a dropped connection): return the original booking.
@@ -142,7 +145,7 @@ public class PatientBookingService {
             return PatientBookingResponse.from(appointment, appointment.getClinic());
         if (!"ONLINE".equals(appointment.getBookingSource()) || appointment.getSlot() == null)
             throw new ApiException(HttpStatus.CONFLICT, "Only online appointments can be cancelled in the patient app.");
-        if (!"WAITING".equals(appointment.getStatus()))
+        if (!"WAITING".equals(appointment.getStatus()) && !"PENDING_REVIEW".equals(appointment.getStatus()))
             throw new ApiException(HttpStatus.CONFLICT, "This appointment can no longer be cancelled.");
 
         AppointmentSlot slot = slots.findByIdForBooking(appointment.getSlot().getId())
@@ -150,6 +153,14 @@ public class PatientBookingService {
         appointment.cancel();
         slot.release();
         return PatientBookingResponse.from(appointment, appointment.getClinic());
+    }
+
+    @Transactional(readOnly = true)
+    public PatientBookingResponse appointment(ClinicPrincipal principal, UUID appointmentId) {
+        requirePatient(principal);
+        Appointment appointment = appointments.findPatientAppointment(appointmentId, principal.uid())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "The appointment was not found."));
+        return PatientBookingResponse.from(appointment, appointment.getClinic(), attendanceQr.patientQr(appointment));
     }
 
     private PatientRecord requirePatient(ClinicPrincipal principal) {

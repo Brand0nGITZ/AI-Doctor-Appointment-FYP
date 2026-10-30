@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -7,6 +9,7 @@ import 'package:patient_app/core/widgets/carelink_ui.dart';
 import 'package:patient_app/features/booking/data/booking_service.dart';
 import 'package:patient_app/features/booking/domain/booking_models.dart';
 import 'package:patient_app/features/chatbot/data/chatbot_service.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 class ClinicProfileScreen extends StatelessWidget {
   ClinicProfileScreen({super.key, ClinicOption? clinic, this.triageSessionId})
@@ -352,15 +355,19 @@ class AppointmentBookedScreen extends StatelessWidget {
                 color: Color(0xFF16A34A), size: 40),
           ),
         ),
-        Text('You’re all set',
+        Text('Request sent',
             textAlign: TextAlign.center,
             style: GoogleFonts.outfit(
                 color: AppTheme.textDark,
                 fontSize: 24,
                 fontWeight: FontWeight.w600)),
-        Text('Your appointment is now visible to the clinic.',
+        Text('The clinic will review your appointment before it is confirmed.',
             textAlign: TextAlign.center, style: _body14),
-        const Align(child: CareLinkStatusBadge(label: 'Confirmed')),
+        const Align(
+            child: CareLinkStatusBadge(
+                label: 'Pending clinic review',
+                backgroundColor: Color(0xFFFFF7E6),
+                foregroundColor: Color(0xFF9A6700))),
         CareLinkInfoCard(
           icon: Icons.local_hospital_outlined,
           title: appointment.clinicName,
@@ -394,7 +401,7 @@ class AppointmentBookedScreen extends StatelessWidget {
   }
 }
 
-class AppointmentDetailsScreen extends StatelessWidget {
+class AppointmentDetailsScreen extends StatefulWidget {
   const AppointmentDetailsScreen({
     super.key,
     this.appointment = AppointmentDraft.sample,
@@ -402,7 +409,62 @@ class AppointmentDetailsScreen extends StatelessWidget {
 
   final AppointmentDraft appointment;
 
+  @override
+  State<AppointmentDetailsScreen> createState() =>
+      _AppointmentDetailsScreenState();
+}
+
+class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
+  final BookingService _bookingService = BookingService();
+  late AppointmentDraft _appointment;
+  Timer? _refreshTimer;
+  bool _refreshing = false;
+  String? _refreshError;
+
+  @override
+  void initState() {
+    super.initState();
+    _appointment = widget.appointment;
+    if (_appointment.appointmentId != null) {
+      _refresh();
+      _refreshTimer = Timer.periodic(
+        const Duration(seconds: 5),
+        (_) => _refresh(silent: true),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refresh({bool silent = false}) async {
+    if (_refreshing || _appointment.appointmentId == null) return;
+    _refreshing = true;
+    if (!silent && mounted) setState(() => _refreshError = null);
+    try {
+      final updated = await _bookingService.refreshAppointment(_appointment);
+      if (mounted) {
+        setState(() {
+          _appointment = updated;
+          _refreshError = null;
+        });
+      }
+    } catch (_) {
+      if (!silent && mounted) {
+        setState(() => _refreshError =
+            'Could not refresh the clinic decision. Pull again in a moment.');
+      }
+    } finally {
+      _refreshing = false;
+    }
+  }
+
   void _showQr(BuildContext context) {
+    final payload = _appointment.attendanceQrPayload;
+    if (payload == null) return;
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
@@ -410,10 +472,14 @@ class AppointmentDetailsScreen extends StatelessWidget {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.qr_code_2_rounded, size: 180),
+            QrImageView(
+                data: payload, size: 220, backgroundColor: Colors.white),
             const SizedBox(height: 12),
-            Text(appointment.reference,
+            Text(_appointment.reference,
                 style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 8),
+            Text('Valid only during ${_appointment.timeLabel}',
+                textAlign: TextAlign.center, style: _body14),
           ],
         ),
       ),
@@ -422,10 +488,60 @@ class AppointmentDetailsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final appointment = _appointment;
+    final qrAvailable = appointment.attendanceQrPayload != null &&
+        appointment.attendanceQrState == 'AVAILABLE';
+    final attendanceColor = appointment.attendanceQrState == 'CHECKED_IN'
+        ? const Color(0xFFE7F8EE)
+        : appointment.attendanceQrState == 'AVAILABLE'
+            ? const Color(0xFFE8F8F6)
+            : appointment.attendanceQrState == 'PENDING_APPROVAL'
+                ? const Color(0xFFFFF6DF)
+                : const Color(0xFFFDECEC);
     return _BookingPage(
       title: 'Appointment details',
       children: [
-        const Align(child: CareLinkStatusBadge(label: 'Confirmed')),
+        Align(
+            child: CareLinkStatusBadge(
+                label: appointment.status == 'PENDING_REVIEW'
+                    ? 'Pending clinic review'
+                    : appointment.status.replaceAll('_', ' '))),
+        if (_refreshError != null) ...[
+          const SizedBox(height: 10),
+          Text(_refreshError!,
+              style: _body14.copyWith(color: Colors.red.shade700)),
+        ],
+        const SizedBox(height: 13),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+              color: attendanceColor, borderRadius: BorderRadius.circular(14)),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(appointment.attendanceQrState == 'CHECKED_IN'
+                ? Icons.check_circle_outline
+                : Icons.qr_code_2_rounded),
+            const SizedBox(width: 12),
+            Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                  Text(
+                      appointment.attendanceQrState == 'CHECKED_IN'
+                          ? 'Attendance confirmed'
+                          : qrAvailable
+                              ? 'Attendance QR ready'
+                              : 'Attendance QR',
+                      style: _body14Medium),
+                  const SizedBox(height: 5),
+                  Text(appointment.attendanceQrMessage, style: _body14),
+                ])),
+            IconButton(
+                tooltip: 'Refresh appointment status',
+                onPressed: _refreshing ? null : () => _refresh(),
+                icon: const Icon(Icons.refresh_rounded)),
+          ]),
+        ),
         const SizedBox(height: 13),
         CareLinkInfoCard(
           icon: Icons.medical_services_outlined,
@@ -464,11 +580,11 @@ class AppointmentDetailsScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 13),
-        CareLinkPrimaryButton(
-          label: 'Show check-in QR',
-          onPressed: () => _showQr(context),
-        ),
-        const SizedBox(height: 13),
+        if (qrAvailable) ...[
+          CareLinkPrimaryButton(
+              label: 'Show attendance QR', onPressed: () => _showQr(context)),
+          const SizedBox(height: 13),
+        ],
         CareLinkSecondaryButton(
           label: 'Reschedule appointment',
           onPressed: () => context.push(

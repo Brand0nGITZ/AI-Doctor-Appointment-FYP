@@ -23,8 +23,9 @@ class PatientBookingServiceTest {
     PatientRecordRepository patientRecords = mock(PatientRecordRepository.class);
     ClinicPatientRepository clinicPatients = mock(ClinicPatientRepository.class);
     AiConsultationRepository consultations = mock(AiConsultationRepository.class);
+    AttendanceQrService attendanceQr = mock(AttendanceQrService.class);
     PatientBookingService service = new PatientBookingService(slots, appointments, patientRecords, clinicPatients,
-            consultations);
+            consultations, attendanceQr);
     ClinicPrincipal principal = new ClinicPrincipal("patient-uid", "patient@example.com");
     PatientRecord patientRecord = mock(PatientRecord.class);
     AppUser appUser = mock(AppUser.class);
@@ -152,7 +153,7 @@ class PatientBookingServiceTest {
         AppointmentSlot slot = slot(clinic, date, 9);
         AiConsultation triage = completedTriage(7L, "ROUTINE", "Dermatology");
         when(consultations.findOwnedForUpdate(7L, "patient-uid")).thenReturn(Optional.of(triage));
-        when(appointments.findFirstByTriageConsultationIdAndStatusNot(7L, "CANCELLED")).thenReturn(Optional.empty());
+        when(appointments.findFirstByTriageConsultationIdAndStatusNotIn(7L, List.of("CANCELLED", "REJECTED"))).thenReturn(Optional.empty());
         bookableSlot(clinic, slot);
 
         var result = service.book(principal, new PatientBookingRequest(slot.getId(), "typed by patient", 7L));
@@ -172,7 +173,7 @@ class PatientBookingServiceTest {
                 slot.getStartTime(), slot.getEndTime(), "ONLINE", "reason", 1, null);
         original.linkTriage(triage);
         when(consultations.findOwnedForUpdate(7L, "patient-uid")).thenReturn(Optional.of(triage));
-        when(appointments.findFirstByTriageConsultationIdAndStatusNot(7L, "CANCELLED")).thenReturn(Optional.of(original));
+        when(appointments.findFirstByTriageConsultationIdAndStatusNotIn(7L, List.of("CANCELLED", "REJECTED"))).thenReturn(Optional.of(original));
 
         var result = service.book(principal, new PatientBookingRequest(slot.getId(), null, 7L));
 
@@ -189,7 +190,7 @@ class PatientBookingServiceTest {
         Appointment original = new Appointment(clinic, mock(ClinicPatient.class), booked, "Dr. Clinic",
                 booked.getDate(), booked.getStartTime(), booked.getEndTime(), "ONLINE", "reason", 1, null);
         when(consultations.findOwnedForUpdate(7L, "patient-uid")).thenReturn(Optional.of(triage));
-        when(appointments.findFirstByTriageConsultationIdAndStatusNot(7L, "CANCELLED")).thenReturn(Optional.of(original));
+        when(appointments.findFirstByTriageConsultationIdAndStatusNotIn(7L, List.of("CANCELLED", "REJECTED"))).thenReturn(Optional.of(original));
 
         var error = assertThrows(com.careLink.backend.exception.ApiException.class,
                 () -> service.book(principal, new PatientBookingRequest(UUID.randomUUID(), null, 7L)));

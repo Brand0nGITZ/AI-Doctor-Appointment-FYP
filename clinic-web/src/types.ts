@@ -4,6 +4,8 @@ export interface ClinicProfile {
   clinicId: string; name: string; registrationNumber: string; email: string; phone: string;
   address: string; city: string; state: string; postcode: string; specialities: string[];
   description?: string; operatingHours: string; verificationStatus: VerificationStatus; rejectionReason?: string;
+  staffId?: string; staffRole: 'ADMIN' | 'DOCTOR'; mustChangePassword: boolean;
+  accountName: string; accountEmail: string;
 }
 
 export interface ApiErrorBody { message?: string; validationErrors?: Record<string, string> }
@@ -23,6 +25,7 @@ export interface AppointmentSlot {
   date: string
   startTime: string
   endTime: string
+  doctorId: string
   doctorName: string
   capacity: number
   bookedCount: number
@@ -32,11 +35,38 @@ export interface AppointmentSlot {
 
 export type AppointmentSlotInput = Omit<AppointmentSlot, 'id' | 'bookedCount'>
 
+export interface DoctorAccount {
+  staffId: string; fullName: string; email: string; phone?: string; registrationType: MmcRegistrationType;
+  registrationNumber: string; speciality: string; mmcVerificationStatus: 'VERIFIED' | 'LEGACY_UNVERIFIED';
+  mmcRegisteredName?: string; mmcLatestApcYear?: number; mmcSourceUrl?: string; mmcVerifiedAt?: string;
+  active: boolean; mustChangePassword: boolean; temporaryPassword?: string;
+}
+
+export type MmcRegistrationType = 'FULL' | 'PROVISIONAL' | 'TPC'
+
+export interface MmcVerification {
+  status: 'VERIFIED' | 'NAME_MISMATCH' | 'NOT_FOUND' | 'UNAVAILABLE'; verified: boolean;
+  registrationType: MmcRegistrationType; registrationNumber: string; registeredName?: string;
+  qualification?: string; graduatedFrom?: string; latestApcYear?: number;
+  principalPlaceOfPractice?: string; sourceUrl?: string; checkedAt: string; message: string;
+}
+
+export interface DoctorDashboard {
+  staffId: string; doctorName: string; clinicName: string; date: string; total: number;
+  waiting: number; completed: number; currentPatient?: QueueAppointment; appointments: QueueAppointment[];
+}
+
 export interface QueueAppointment {
   id: string; slotId?: string; patientReference: string; patientName: string; phone: string;
   doctorName: string; date: string; startTime: string; endTime: string;
   bookingSource: 'ONLINE' | 'WALK_IN'; visitReason: string; queueNumber: number;
-  status: 'WAITING' | 'IN_CONSULTATION' | 'COMPLETED' | 'CANCELLED';
+  status: 'PENDING_REVIEW' | 'WAITING' | 'IN_CONSULTATION' | 'COMPLETED' | 'REJECTED' | 'CANCELLED';
+  reviewReason?: string; attendanceCheckedInAt?: string;
+}
+
+export interface AttendanceCheckInResult {
+  appointmentId: string; patientReference: string; patientName: string; doctorName: string;
+  date: string; startTime: string; endTime: string; queueNumber: number; checkedInAt: string; message: string;
 }
 
 export interface AvailableTime { slotId: string | null; startTime: string; endTime: string }
@@ -51,20 +81,20 @@ export interface WalkInInput {
 }
 
 export interface PatientOption {
-  reference: string; name: string; details: string; allergies: string; doctorName: string;
-  appointmentTime: string; bookingSource: 'ONLINE' | 'WALK_IN';
+  appointmentId: string; reference: string; name: string; phone: string; details: string; allergies: string; doctorName: string;
+  appointmentDate: string; appointmentTime: string; bookingSource: 'ONLINE' | 'WALK_IN'; visitReason: string; queueNumber: number;
 }
 export interface MedicationOption { code: string; name: string; unit: string; unitPrice: number; dosages: string[] }
 export interface TreatmentCatalog { doctors: string[]; patients: PatientOption[]; medications: MedicationOption[] }
 export interface PrescriptionItem { id: string; medicationCode: string; medicationName: string; dosage: string; quantity: number; unitPrice: number; lineTotal: number }
 export interface Treatment {
-  id: string; patientReference: string; patientName: string; doctorName: string; visitDate: string;
+  id: string; appointmentId: string; patientReference: string; patientName: string; doctorName: string; visitDate: string;
   diagnosis: string; clinicalNotes?: string; consultationFee: number; medicationSubtotal: number;
   totalAmount: number; status: 'COMPLETED'; prescriptions: PrescriptionItem[];
 }
 export interface PrescriptionInput { medicationCode: string; dosage: string; quantity: number }
 export interface TreatmentInput {
-  patientReference: string; patientName: string; doctorName: string; visitDate: string;
+  appointmentId: string; patientReference: string; patientName: string; doctorName: string; visitDate: string;
   diagnosis: string; clinicalNotes: string; consultationFee: number; prescriptions: PrescriptionInput[];
 }
 

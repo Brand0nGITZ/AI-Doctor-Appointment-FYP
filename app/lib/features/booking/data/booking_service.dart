@@ -58,6 +58,7 @@ class BookingService {
       options: await _options(),
     );
     final data = response.data!;
+    final attendance = data['attendanceQr'] as Map<String, dynamic>?;
     return AppointmentDraft(
       doctor: DoctorOption(
         name: data['doctorName'] as String,
@@ -73,8 +74,59 @@ class BookingService {
       reason: data['visitReason'] as String,
       reference: data['reference'] as String,
       appointmentId: data['appointmentId'] as String,
+      status: data['status'] as String? ?? 'PENDING_REVIEW',
+      attendanceQrPayload: attendance?['payload'] as String?,
+      attendanceQrState: attendance?['state'] as String? ?? 'PENDING_APPROVAL',
+      attendanceQrMessage: attendance?['message'] as String? ??
+          'The attendance QR will appear after clinic approval.',
+      attendanceValidFrom:
+          DateTime.tryParse(attendance?['validFrom'] as String? ?? ''),
+      attendanceValidUntil:
+          DateTime.tryParse(attendance?['validUntil'] as String? ?? ''),
+      checkedInAt:
+          DateTime.tryParse(attendance?['checkedInAt'] as String? ?? ''),
       clinic: clinic,
       slot: slot,
+    );
+  }
+
+  Future<AppointmentDraft> refreshAppointment(AppointmentDraft current) async {
+    final appointmentId = current.appointmentId;
+    if (appointmentId == null) return current;
+    final response = await _dio.get<Map<String, dynamic>>(
+      '/api/v1/patient-booking/appointments/$appointmentId',
+      options: await _options(),
+    );
+    final data = response.data!;
+    final attendance = data['attendanceQr'] as Map<String, dynamic>?;
+    return AppointmentDraft(
+      doctor: DoctorOption(
+        name: data['doctorName'] as String,
+        specialty: data['appointmentType'] as String,
+        yearsExperience: current.doctor.yearsExperience,
+        matchPercent: current.doctor.matchPercent,
+        distanceKm: current.doctor.distanceKm,
+        fee: current.doctor.fee,
+        registrationNumber: current.doctor.registrationNumber,
+      ),
+      dateLabel: _dateLabel(DateTime.parse(data['date'] as String)),
+      timeLabel: _timeLabel(data['startTime'] as String),
+      reason: data['visitReason'] as String,
+      reference: data['reference'] as String,
+      appointmentId: appointmentId,
+      status: data['status'] as String,
+      attendanceQrPayload: attendance?['payload'] as String?,
+      attendanceQrState: attendance?['state'] as String? ?? 'UNAVAILABLE',
+      attendanceQrMessage:
+          attendance?['message'] as String? ?? 'Attendance QR is unavailable.',
+      attendanceValidFrom:
+          DateTime.tryParse(attendance?['validFrom'] as String? ?? ''),
+      attendanceValidUntil:
+          DateTime.tryParse(attendance?['validUntil'] as String? ?? ''),
+      checkedInAt:
+          DateTime.tryParse(attendance?['checkedInAt'] as String? ?? ''),
+      clinic: current.clinic,
+      slot: current.slot,
     );
   }
 

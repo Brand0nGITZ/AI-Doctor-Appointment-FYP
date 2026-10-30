@@ -28,6 +28,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   };
   bool _acceptedPrivacy = false;
   bool _showPrivacyError = false;
+  bool _passwordHidden = true;
 
   @override
   void dispose() {
@@ -80,8 +81,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
     if (key == 'phone' && value.trim().length < 5) {
       return 'Enter a valid phone number';
     }
-    if (key == 'password' && value.length < 8) {
-      return 'Use at least 8 characters';
+    if (key == 'password' &&
+        !RegExp(r'^(?=.*[A-Za-z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$')
+            .hasMatch(value)) {
+      return 'Use 8+ characters with a number and symbol';
     }
     return null;
   }
@@ -103,7 +106,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
       // Every registration field is compulsory (see _validate).
       isRequired: true,
       maxLength: maxLength,
-      obscureText: secret,
+      obscureText: secret && _passwordHidden,
+      suffixIcon: secret
+          ? IconButton(
+              tooltip: _passwordHidden ? 'Show password' : 'Hide password',
+              icon: Icon(_passwordHidden
+                  ? Icons.visibility_outlined
+                  : Icons.visibility_off_outlined),
+              onPressed: () => setState(() => _passwordHidden = !_passwordHidden),
+            )
+          : null,
       keyboardType: keyboardType,
       textInputAction: secret ? TextInputAction.done : TextInputAction.next,
       autofillHints: key == 'email'

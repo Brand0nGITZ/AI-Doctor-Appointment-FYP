@@ -27,21 +27,24 @@ class TreatmentServiceTest {
     AppointmentRepository appointments = mock(AppointmentRepository.class);
     TreatmentService service = new TreatmentService(treatments, staff, appointments);
     ClinicPrincipal principal = new ClinicPrincipal("uid", "clinic@example.com");
-    AppUser user = new AppUser("uid", "clinic@example.com", "Admin", "+6012");
+    AppUser user = new AppUser("uid", "doctor@example.com", "Dr. Daniel Lee", "+6012");
     Clinic clinic = new Clinic("Clinic", "REG-TX", "+6012", "clinic@example.com", "Address", "City", "State", "50000",
             List.of("General Practice"), "Description", "Mon-Fri", "clinics/uid/credentials/doc.pdf");
+    ClinicStaff doctor;
+    Appointment appointment;
 
     @BeforeEach
     void setup() {
         clinic.setVerificationStatus(VerificationStatus.VERIFIED, null);
-        when(staff.findByUserFirebaseUid("uid")).thenReturn(Optional.of(new ClinicStaff(user, clinic)));
+        doctor = new ClinicStaff(user, clinic, "DOCTOR");
+        when(staff.findByUserFirebaseUid("uid")).thenReturn(Optional.of(doctor));
         when(treatments.save(any(Treatment.class))).thenAnswer(invocation -> invocation.getArgument(0));
         ClinicPatient patient = new ClinicPatient(clinic, "PT-10582", "Aisha Lim", "+60123456789",
                 "900101-10-1234", LocalDate.of(1990, 1, 1), "FEMALE", null, null);
-        Appointment appointment = new Appointment(clinic, patient, null, "Dr. Daniel Lee", LocalDate.of(2026, 9, 6),
+        appointment = new Appointment(clinic, patient, null, doctor, "Dr. Daniel Lee", LocalDate.of(2026, 9, 6),
                 LocalTime.of(10, 0), LocalTime.of(10, 15), "ONLINE", "Fever", 1, null);
-        when(appointments.findFirstByClinicIdAndPatientReferenceAndDoctorNameAndDate(
-                clinic.getId(), "PT-10582", "Dr. Daniel Lee", LocalDate.of(2026, 9, 6)))
+        appointment.approve(user);
+        when(appointments.findByIdAndClinicIdAndDoctorStaffId(appointment.getId(), clinic.getId(), doctor.getId()))
                 .thenReturn(Optional.of(appointment));
     }
 
@@ -55,6 +58,7 @@ class TreatmentServiceTest {
 
         assertEquals(new BigDecimal("9.00"), response.medicationSubtotal());
         assertEquals(new BigDecimal("59.00"), response.totalAmount());
+        assertEquals("COMPLETED", appointment.getStatus());
     }
 
     @Test
@@ -76,30 +80,30 @@ class TreatmentServiceTest {
 
     @Test
     void rejectsPatientAssignedToAnotherDoctor() {
-        TreatmentRequest request = new TreatmentRequest("PT-10582", "Aisha Lim", "Dr. Aisha Rahman",
+        TreatmentRequest request = new TreatmentRequest(appointment.getId(), "PT-10582", "Aisha Lim", "Dr. Aisha Rahman",
                 LocalDate.of(2026, 9, 6), "Viral fever", "Rest", new BigDecimal("50.00"),
                 List.of(new PrescriptionRequest("PCM500", "1 tablet once daily", 2)));
 
         ApiException error = assertThrows(ApiException.class, () -> service.create(principal, request));
 
         assertEquals(400, error.getStatus().value());
-        assertTrue(error.getMessage().contains("booked or queued"));
+        assertTrue(error.getMessage().contains("doctor account"));
     }
 
     @Test
-    void treatmentCatalogUsesTheSelectedQueueDate() {
-        LocalDate selectedDate = LocalDate.of(2026, 9, 5);
-        when(appointments.findByClinicIdAndDateAndStatusInOrderByStartTimeAsc(
-                clinic.getId(), selectedDate, List.of("WAITING", "IN_CONSULTATION"))).thenReturn(List.of());
+    void treatmentCatalogUsesOnlyTheActiveQueuePatient() {
+        appointment.startConsultation();
 
-        service.catalog(principal, selectedDate);
+        var catalog = service.catalog(principal, appointment.getId());
 
-        verify(appointments).findByClinicIdAndDateAndStatusInOrderByStartTimeAsc(
-                clinic.getId(), selectedDate, List.of("WAITING", "IN_CONSULTATION"));
+        assertEquals(1, catalog.patients().size());
+        assertEquals(appointment.getId(), catalog.patients().getFirst().appointmentId());
+        assertEquals(appointment.getDate(), catalog.patients().getFirst().appointmentDate());
+        assertEquals(appointment.getVisitReason(), catalog.patients().getFirst().visitReason());
     }
 
     private TreatmentRequest request(List<PrescriptionRequest> prescriptions) {
-        return new TreatmentRequest("PT-10582", "Aisha Lim", "Dr. Daniel Lee", LocalDate.of(2026, 9, 6),
+        return new TreatmentRequest(appointment.getId(), "PT-10582", "Aisha Lim", "Dr. Daniel Lee", LocalDate.of(2026, 9, 6),
                 "Viral fever", "Rest and hydrate", new BigDecimal("50.00"), prescriptions);
     }
 }

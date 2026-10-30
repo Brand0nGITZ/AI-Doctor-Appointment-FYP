@@ -42,7 +42,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => onAuthStateChanged(auth, async (nextUser) => {
-    setLoading(true); setUser(nextUser)
+    setLoading(true); setUser(nextUser); setProfile(null); setAdmin(null)
     try {
       if (nextUser) { setError(null); await refreshProfile() } else { setProfile(null); setAdmin(null) }
     } catch {
@@ -54,7 +54,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AuthValue>(() => ({
     user, profile, admin, loading, error,
-    login: async (email, password) => { setError(null); const credential = await signInWithEmailAndPassword(auth, email, password); setUser(credential.user); return refreshProfile() },
+    login: async (email, password) => {
+      setError(null); setProfile(null); setAdmin(null); setLoading(true)
+      try {
+        const credential = await signInWithEmailAndPassword(auth, email, password)
+        setUser(credential.user)
+        return await refreshProfile()
+      } finally { setLoading(false) }
+    },
     logout: async () => { setError(null); await signOut(auth); setProfile(null); setAdmin(null) },
     refreshProfile,
   }), [user, profile, admin, loading, error, refreshProfile])

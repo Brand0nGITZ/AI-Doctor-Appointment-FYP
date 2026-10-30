@@ -16,4 +16,9 @@ public interface TreatmentRepository extends JpaRepository<Treatment, UUID> {
 
     @EntityGraph(attributePaths = "prescriptions")
     Optional<Treatment> findByIdAndClinicId(UUID id, UUID clinicId);
+    @EntityGraph(attributePaths = "prescriptions")
+    List<Treatment> findByClinicIdAndDoctorStaffIdOrderByVisitDateDescCreatedAtDesc(UUID clinicId, UUID doctorStaffId);
+    @EntityGraph(attributePaths = "prescriptions")
+    Optional<Treatment> findByIdAndClinicIdAndDoctorStaffId(UUID id, UUID clinicId, UUID doctorStaffId);
+    boolean existsByAppointmentId(UUID appointmentId);
 }

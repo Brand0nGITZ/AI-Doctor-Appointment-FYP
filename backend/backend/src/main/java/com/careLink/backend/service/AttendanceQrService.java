@@ -1,0 +1,155 @@
+package com.careLink.backend.service;
+
+import com.careLink.backend.dto.AttendanceCheckInResponse;
+import com.careLink.backend.dto.AttendanceQrResponse;
+import com.careLink.backend.entity.Appointment;
+import com.careLink.backend.entity.ClinicStaff;
+import com.careLink.backend.exception.ApiException;
+import com.careLink.backend.repository.AppointmentRepository;
+import com.careLink.backend.security.ClinicPrincipal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.*;
+import java.time.format.DateTimeFormatter;
+import java.util.Base64;
+import java.util.UUID;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class AttendanceQrService {
+    private static final String PREFIX = "carelink-attendance|1";
+    private static final ZoneId CLINIC_ZONE = ZoneId.of("Asia/Kuala_Lumpur");
+    private static final DateTimeFormatter DISPLAY_TIME = DateTimeFormatter.ofPattern("h:mm a");
+    private final AppointmentRepository appointments;
+    private final ClinicAccessService access;
+    private final SecretKeySpec key;
+    private final Duration checkInEarlyWindow;
+    private final Duration checkInLateWindow;
+
+    public AttendanceQrService(AppointmentRepository appointments, ClinicAccessService access,
+                               @Value("${carelink.attendance-qr-secret:}") String secret,
+                               @Value("${carelink.attendance-check-in-early-minutes:30}") long earlyMinutes,
+                               @Value("${carelink.attendance-check-in-late-minutes:30}") long lateMinutes) {
+        this.appointments = appointments;
+        this.access = access;
+        this.key = secret == null || secret.isBlank() ? null
+                : new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+        this.checkInEarlyWindow = Duration.ofMinutes(Math.max(0, earlyMinutes));
+        this.checkInLateWindow = Duration.ofMinutes(Math.max(0, lateMinutes));
+    }
+
+    public AttendanceQrResponse patientQr(Appointment appointment) {
+        Instant validFrom = validFrom(appointment);
+        Instant validUntil = validUntil(appointment);
+        if (appointment.getAttendanceCheckedInAt() != null)
+            return new AttendanceQrResponse("CHECKED_IN", null, validFrom, validUntil,
+                    appointment.getAttendanceCheckedInAt(), "You are checked in. Please wait for the doctor to call you.");
+        if ("PENDING_REVIEW".equals(appointment.getStatus()))
+            return new AttendanceQrResponse("PENDING_APPROVAL", null, validFrom, validUntil, null,
+                    "The attendance QR will appear after the clinic approves this appointment.");
+        if (appointment.getAttendanceQrIssuedAt() == null || "REJECTED".equals(appointment.getStatus())
+                || "CANCELLED".equals(appointment.getStatus()))
+            return new AttendanceQrResponse("UNAVAILABLE", null, validFrom, validUntil, null,
+                    "Attendance QR is unavailable for this appointment.");
+        if ("COMPLETED".equals(appointment.getStatus()) || Instant.now().isAfter(validUntil))
+            return new AttendanceQrResponse("EXPIRED", null, validFrom, validUntil, null,
+                    "The attendance QR is no longer available because the check-in window has ended.");
+        return new AttendanceQrResponse("AVAILABLE", payload(appointment), validFrom, validUntil, null,
+                "Show this QR at the clinic from 30 minutes before until 30 minutes after your appointment.");
+    }
+
+    @Transactional
+    public AttendanceCheckInResponse checkIn(ClinicPrincipal principal, String scannedPayload) {
+        ClinicStaff admin = access.verifiedAdminMembership(principal);
+        ParsedToken parsed = parse(scannedPayload);
+        Appointment appointment = appointments.findByIdAndClinicId(parsed.appointmentId(), admin.getClinic().getId())
+                .orElseThrow(() -> invalidCode());
+        if (appointment.getAttendanceQrIssuedAt() == null
+                || appointment.getAttendanceQrIssuedAt().toEpochMilli() != parsed.issuedAt()
+                || !validSignature(appointment, parsed.signature())) throw invalidCode();
+        if (appointment.getAttendanceCheckedInAt() != null)
+            throw new ApiException(HttpStatus.CONFLICT, "This patient has already checked in.");
+        if (!"WAITING".equals(appointment.getStatus()) && !"IN_CONSULTATION".equals(appointment.getStatus()))
+            throw new ApiException(HttpStatus.CONFLICT, "This attendance QR is unavailable for the appointment's current status.");
+
+        Instant now = Instant.now();
+        Instant validFrom = validFrom(appointment);
+        Instant validUntil = validUntil(appointment);
+        if (now.isBefore(validFrom))
+            throw new ApiException(HttpStatus.CONFLICT, "Attendance QR is not active yet. Check-in opens at "
+                    + displayTime(validFrom) + ".");
+        if (now.isAfter(validUntil))
+            throw new ApiException(HttpStatus.GONE, "Attendance QR has expired. Check-in closed at "
+                    + displayTime(validUntil) + ".");
+
+        appointment.checkIn(admin.getUser(), now);
+        return new AttendanceCheckInResponse(appointment.getId(), appointment.getPatient().getReference(),
+                appointment.getPatient().getFullName(), appointment.getDoctorName(), appointment.getDate(),
+                appointment.getStartTime(), appointment.getEndTime(), appointment.getQueueNumber(), now,
+                "Attendance confirmed. The patient is checked in and ready for the queue.");
+    }
+
+    private Instant validFrom(Appointment appointment) {
+        return appointment.getDate().atTime(appointment.getStartTime()).atZone(CLINIC_ZONE).toInstant()
+                .minus(checkInEarlyWindow);
+    }
+
+    private Instant validUntil(Appointment appointment) {
+        return appointment.getDate().atTime(appointment.getEndTime()).atZone(CLINIC_ZONE).toInstant()
+                .plus(checkInLateWindow);
+    }
+
+    private String displayTime(Instant instant) {
+        return instant.atZone(CLINIC_ZONE).toLocalTime().format(DISPLAY_TIME);
+    }
+
+    private String payload(Appointment appointment) {
+        requireKey();
+        long issuedAt = appointment.getAttendanceQrIssuedAt().toEpochMilli();
+        String unsigned = PREFIX + "|" + appointment.getId() + "|" + issuedAt;
+        return unsigned + "|" + signature(appointment, unsigned);
+    }
+
+    private boolean validSignature(Appointment appointment, String supplied) {
+        String unsigned = PREFIX + "|" + appointment.getId() + "|" + appointment.getAttendanceQrIssuedAt().toEpochMilli();
+        return MessageDigest.isEqual(signature(appointment, unsigned).getBytes(StandardCharsets.US_ASCII),
+                supplied.getBytes(StandardCharsets.US_ASCII));
+    }
+
+    private String signature(Appointment appointment, String unsigned) {
+        requireKey();
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(key);
+            String bound = unsigned + "|" + appointment.getClinic().getId();
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(mac.doFinal(bound.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception exception) {
+            throw new IllegalStateException("Attendance QR signing failed.", exception);
+        }
+    }
+
+    private ParsedToken parse(String payload) {
+        if (payload == null) throw invalidCode();
+        String[] parts = payload.trim().split("\\|", -1);
+        try {
+            if (parts.length != 5 || !"carelink-attendance".equals(parts[0]) || !"1".equals(parts[1])) throw invalidCode();
+            return new ParsedToken(UUID.fromString(parts[2]), Long.parseLong(parts[3]), parts[4]);
+        } catch (IllegalArgumentException exception) { throw invalidCode(); }
+    }
+
+    private void requireKey() {
+        if (key == null) throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
+                "Attendance QR signing is not configured on the backend.");
+    }
+
+    private static ApiException invalidCode() {
+        return new ApiException(HttpStatus.BAD_REQUEST, "Invalid attendance QR code. Ask the patient to refresh their appointment details.");
+    }
+
+    private record ParsedToken(UUID appointmentId, long issuedAt, String signature) {}
+}

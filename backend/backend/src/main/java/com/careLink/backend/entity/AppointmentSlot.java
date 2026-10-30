@@ -13,6 +13,7 @@ public class AppointmentSlot {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "clinic_id", nullable = false)
     private Clinic clinic;
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "doctor_staff_id") private ClinicStaff doctorStaff;
     @Column(name = "slot_date", nullable = false) private LocalDate date;
     @Column(name = "start_time", nullable = false) private LocalTime startTime;
     @Column(name = "end_time", nullable = false) private LocalTime endTime;
@@ -28,8 +29,14 @@ public class AppointmentSlot {
 
     public AppointmentSlot(Clinic clinic, LocalDate date, LocalTime startTime, LocalTime endTime,
                            String doctorName, int capacity, String appointmentType, boolean available) {
+        this(clinic, null, date, startTime, endTime, doctorName, capacity, appointmentType, available);
+    }
+
+    public AppointmentSlot(Clinic clinic, ClinicStaff doctorStaff, LocalDate date, LocalTime startTime, LocalTime endTime,
+                           String doctorName, int capacity, String appointmentType, boolean available) {
         this.id = UUID.randomUUID();
         this.clinic = clinic;
+        this.doctorStaff = doctorStaff;
         this.bookedCount = 0;
         this.createdAt = Instant.now();
         update(date, startTime, endTime, doctorName, capacity, appointmentType, available);
@@ -48,8 +55,15 @@ public class AppointmentSlot {
         this.updatedAt = Instant.now();
     }
 
+    public void update(ClinicStaff doctorStaff, LocalDate date, LocalTime startTime, LocalTime endTime,
+                       String doctorName, int capacity, String appointmentType, boolean available) {
+        this.doctorStaff = doctorStaff;
+        update(date, startTime, endTime, doctorName, capacity, appointmentType, available);
+    }
+
     public UUID getId() { return id; }
     public Clinic getClinic() { return clinic; }
+    public ClinicStaff getDoctorStaff() { return doctorStaff; }
     public LocalDate getDate() { return date; }
     public LocalTime getStartTime() { return startTime; }
     public LocalTime getEndTime() { return endTime; }

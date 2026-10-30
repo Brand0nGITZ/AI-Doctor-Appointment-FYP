@@ -5,7 +5,8 @@ import { useAuth } from './AuthContext'
 const navItems = [
   { label: 'Dashboard', short: 'D', to: '/clinic/dashboard', enabled: true },
   { label: 'Appointment slots', short: 'A', to: '/clinic/slots', enabled: true },
-  { label: 'Treatment', short: 'T', to: '/clinic/treatments', enabled: true },
+  { label: 'Doctors', short: 'D', to: '/clinic/doctors', enabled: true },
+  { label: 'Attendance check-in', short: 'QR', to: '/clinic/attendance', enabled: true },
   { label: 'Medical records', short: 'M', to: '#', enabled: false },
   { label: 'Clinic profile', short: 'C', to: '#', enabled: false },
 ]

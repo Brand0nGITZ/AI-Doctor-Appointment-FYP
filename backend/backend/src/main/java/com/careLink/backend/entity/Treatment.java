@@ -15,6 +15,8 @@ public class Treatment {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "clinic_id", nullable = false)
     private Clinic clinic;
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "doctor_staff_id") private ClinicStaff doctorStaff;
+    @OneToOne(fetch = FetchType.LAZY) @JoinColumn(name = "appointment_id") private Appointment appointment;
     @Column(name = "patient_reference", nullable = false, length = 40) private String patientReference;
     @Column(name = "patient_name", nullable = false, length = 150) private String patientName;
     @Column(name = "doctor_name", nullable = false, length = 150) private String doctorName;
@@ -41,6 +43,12 @@ public class Treatment {
         this.status = "COMPLETED";
     }
 
+    public Treatment(Clinic clinic, ClinicStaff doctorStaff, Appointment appointment) {
+        this(clinic);
+        this.doctorStaff = doctorStaff;
+        this.appointment = appointment;
+    }
+
     public void update(String patientReference, String patientName, String doctorName, LocalDate visitDate,
                        String diagnosis, String clinicalNotes, BigDecimal consultationFee,
                        BigDecimal medicationSubtotal, List<TreatmentPrescription> items) {
@@ -59,6 +67,8 @@ public class Treatment {
     }
 
     public UUID getId() { return id; }
+    public ClinicStaff getDoctorStaff() { return doctorStaff; }
+    public Appointment getAppointment() { return appointment; }
     public String getPatientReference() { return patientReference; }
     public String getPatientName() { return patientName; }
     public String getDoctorName() { return doctorName; }

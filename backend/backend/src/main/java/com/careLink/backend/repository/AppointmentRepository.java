@@ -16,6 +16,14 @@ import org.springframework.data.repository.query.Param;
 public interface AppointmentRepository extends JpaRepository<Appointment, UUID> {
     List<Appointment> findByClinicIdAndDateBetweenOrderByDateAscStartTimeAsc(UUID clinicId, LocalDate from, LocalDate to);
     List<Appointment> findByClinicIdAndDateAndStatusInOrderByStartTimeAsc(UUID clinicId, LocalDate date, Collection<String> statuses);
+    List<Appointment> findByClinicIdAndDoctorStaffIdAndDateOrderByStartTimeAsc(UUID clinicId, UUID doctorStaffId, LocalDate date);
+    Optional<Appointment> findByIdAndClinicId(UUID id, UUID clinicId);
+    Optional<Appointment> findByIdAndClinicIdAndDoctorStaffId(UUID id, UUID clinicId, UUID doctorStaffId);
+    @Query("select a from Appointment a where a.id = :appointmentId and a.patient.patientRecord.appUser.firebaseUid = :firebaseUid")
+    Optional<Appointment> findPatientAppointment(@Param("appointmentId") UUID appointmentId,
+                                                 @Param("firebaseUid") String firebaseUid);
+    List<Appointment> findByClinicIdAndDoctorStaffIdAndDateAndStatusInOrderByStartTimeAsc(UUID clinicId, UUID doctorStaffId,
+                                                                                         LocalDate date, Collection<String> statuses);
     Optional<Appointment> findFirstByClinicIdAndPatientReferenceAndDoctorNameAndDate(UUID clinicId, String reference, String doctorName, LocalDate date);
 
     @Query("select coalesce(max(a.queueNumber), 0) from Appointment a where a.clinic.id = :clinicId and a.date = :date")
@@ -24,7 +32,7 @@ public interface AppointmentRepository extends JpaRepository<Appointment, UUID> 
     @Query("""
             select count(a) > 0 from Appointment a
             where a.clinic.id = :clinicId and a.date = :date and lower(a.doctorName) = lower(:doctorName)
-              and a.status <> 'CANCELLED' and a.startTime < :endTime and a.endTime > :startTime
+              and a.status not in ('CANCELLED', 'REJECTED') and a.startTime < :endTime and a.endTime > :startTime
             """)
     boolean hasDoctorOverlap(@Param("clinicId") UUID clinicId, @Param("date") LocalDate date,
                              @Param("doctorName") String doctorName, @Param("startTime") LocalTime startTime,
@@ -33,7 +41,7 @@ public interface AppointmentRepository extends JpaRepository<Appointment, UUID> 
     @Query("""
             select count(a) > 0 from Appointment a
             where a.clinic.id = :clinicId and a.patient.id = :patientId and a.date = :date
-              and a.status <> 'CANCELLED' and a.startTime < :endTime and a.endTime > :startTime
+              and a.status not in ('CANCELLED', 'REJECTED') and a.startTime < :endTime and a.endTime > :startTime
             """)
     boolean hasPatientOverlap(@Param("clinicId") UUID clinicId, @Param("patientId") UUID patientId,
                               @Param("date") LocalDate date, @Param("startTime") LocalTime startTime,
@@ -42,7 +50,7 @@ public interface AppointmentRepository extends JpaRepository<Appointment, UUID> 
     @Query("""
             select count(a) > 0 from Appointment a
             where a.patient.patientRecord.id = :patientRecordId and a.date = :date
-              and a.status <> 'CANCELLED' and a.startTime < :endTime and a.endTime > :startTime
+              and a.status not in ('CANCELLED', 'REJECTED') and a.startTime < :endTime and a.endTime > :startTime
             """)
     boolean hasPatientRecordOverlap(@Param("patientRecordId") Long patientRecordId,
                                     @Param("date") LocalDate date, @Param("startTime") LocalTime startTime,
@@ -57,5 +65,5 @@ public interface AppointmentRepository extends JpaRepository<Appointment, UUID> 
     Optional<Appointment> findPatientAppointmentForUpdate(@Param("appointmentId") UUID appointmentId,
                                                            @Param("firebaseUid") String firebaseUid);
 
-    Optional<Appointment> findFirstByTriageConsultationIdAndStatusNot(Long consultationId, String status);
+    Optional<Appointment> findFirstByTriageConsultationIdAndStatusNotIn(Long consultationId, Collection<String> statuses);
 }

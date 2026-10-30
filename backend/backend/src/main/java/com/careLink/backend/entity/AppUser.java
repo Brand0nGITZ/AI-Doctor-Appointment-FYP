@@ -16,6 +16,8 @@ public class AppUser {
     @Column(name = "is_active", nullable = false) private boolean active;
     @Column(name = "created_at", nullable = false) private Instant createdAt;
     @Column(name = "updated_at", nullable = false) private Instant updatedAt;
+    @Column(name = "must_change_password", nullable = false) private boolean mustChangePassword;
+    @Column(name = "password_changed_at") private Instant passwordChangedAt;
 
     protected AppUser() {}
 
@@ -29,6 +31,7 @@ public class AppUser {
         this.active = true;
         this.createdAt = Instant.now();
         this.updatedAt = this.createdAt;
+        this.mustChangePassword = false;
     }
 
     public UUID getId() { return id; }
@@ -39,4 +42,7 @@ public class AppUser {
     public String getRole() { return role; }
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }
+    public boolean isMustChangePassword() { return mustChangePassword; }
+    public void requirePasswordChange() { this.mustChangePassword = true; this.updatedAt = Instant.now(); }
+    public void completePasswordChange() { this.mustChangePassword = false; this.passwordChangedAt = Instant.now(); this.updatedAt = this.passwordChangedAt; }
 }

@@ -45,4 +45,10 @@ public class PatientBookingController {
                                   @PathVariable UUID appointmentId) {
         return service.cancel(principal, appointmentId);
     }
+
+    @GetMapping("/appointments/{appointmentId}")
+    PatientBookingResponse appointment(@AuthenticationPrincipal ClinicPrincipal principal,
+                                       @PathVariable UUID appointmentId) {
+        return service.appointment(principal, appointmentId);
+    }
 }

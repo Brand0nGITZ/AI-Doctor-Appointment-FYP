@@ -16,13 +16,19 @@ public class ClinicStaff {
     protected ClinicStaff() {}
 
     public ClinicStaff(AppUser user, Clinic clinic) {
+        this(user, clinic, "ADMIN");
+    }
+
+    public ClinicStaff(AppUser user, Clinic clinic, String staffRole) {
         this.id = UUID.randomUUID();
         this.user = user;
         this.clinic = clinic;
-        this.staffRole = "ADMIN";
+        this.staffRole = staffRole;
         this.createdAt = Instant.now();
     }
 
+    public UUID getId() { return id; }
     public AppUser getUser() { return user; }
     public Clinic getClinic() { return clinic; }
+    public String getStaffRole() { return staffRole; }
 }

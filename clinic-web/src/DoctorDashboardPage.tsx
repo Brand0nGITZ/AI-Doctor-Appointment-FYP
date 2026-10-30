@@ -1,0 +1,38 @@
+import { useCallback, useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import axios from 'axios'
+import { api } from './api'
+import { DoctorLayout } from './DoctorLayout'
+import type { ApiErrorBody, DoctorDashboard } from './types'
+
+export function DoctorDashboardPage() {
+  const navigate = useNavigate()
+  const [data, setData] = useState<DoctorDashboard | null>(null)
+  const [error, setError] = useState('')
+  const [busyId, setBusyId] = useState('')
+  const load = useCallback(async () => {
+    try { setData((await api.get<DoctorDashboard>('/api/doctor-dashboard/summary')).data); setError('') }
+    catch { setError('Unable to load your assigned patient queue.') }
+  }, [])
+  useEffect(() => { void load() }, [load])
+
+  async function start(appointmentId: string) {
+    setBusyId(appointmentId); setError('')
+    try {
+      setData((await api.post<DoctorDashboard>(`/api/doctor-dashboard/appointments/${appointmentId}/start`)).data)
+      navigate(`/doctor/consultation?appointmentId=${appointmentId}`)
+    } catch (caught) {
+      setError(axios.isAxiosError<ApiErrorBody>(caught) ? caught.response?.data?.message || 'Consultation could not be started.' : 'Consultation could not be started.')
+    } finally { setBusyId('') }
+  }
+
+  const activeQueue = data?.appointments.filter(item => item.status !== 'COMPLETED') || []
+  return <DoctorLayout><section className="doctor-dashboard">
+    <span className="eyebrow">Doctor workspace</span><h1>{data ? `Welcome, ${data.doctorName}` : 'Patient queue'}</h1>
+    <p>{data?.clinicName} · Only approved appointments assigned to you are shown.</p>
+    {error && <div className="alert error">{error}</div>}
+    <div className="doctor-stats"><article><span>Total today</span><strong>{data?.total ?? '—'}</strong></article><article><span>Waiting</span><strong>{data?.waiting ?? '—'}</strong></article><article><span>Completed</span><strong>{data?.completed ?? '—'}</strong></article></div>
+    <section className="current-patient-card"><span className="eyebrow">Current patient</span>{data?.currentPatient ? <><h2>{data.currentPatient.patientName}</h2><p>{data.currentPatient.visitReason}</p><small>Queue {data.currentPatient.queueNumber} · {data.currentPatient.date} at {data.currentPatient.startTime.slice(0, 5)} · {data.currentPatient.phone}</small><button className="primary" onClick={() => navigate(`/doctor/consultation?appointmentId=${data.currentPatient?.id}`)}>Continue diagnosis & prescription</button></> : <><h2>No consultation in progress</h2><p>Start the next patient from your queue below.</p></>}</section>
+    <section className="doctor-appointments"><h2>Today’s patient queue</h2>{activeQueue.length === 0 ? <p>No patients are waiting.</p> : activeQueue.map(item => <article key={item.id}><time>{item.startTime.slice(0,5)}</time><div><strong>{item.patientName}</strong><span>{item.visitReason}</span><small>Queue {item.queueNumber} · {item.phone}</small></div><em>{item.status.replace('_',' ')}</em>{item.status === 'WAITING' && <button className="primary compact-button" disabled={Boolean(busyId) || Boolean(data?.currentPatient)} onClick={() => void start(item.id)}>{busyId === item.id ? 'Starting…' : 'Start consultation'}</button>}</article>)}</section>
+  </section></DoctorLayout>
+}

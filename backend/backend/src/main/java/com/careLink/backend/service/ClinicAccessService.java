@@ -15,7 +15,7 @@ public class ClinicAccessService {
     public ClinicAccessService(ClinicStaffRepository staff) { this.staff = staff; }
 
     @Transactional(readOnly = true)
-    public ClinicProfileResponse profile(ClinicPrincipal principal) { return ClinicProfileResponse.from(membership(principal).getClinic()); }
+    public ClinicProfileResponse profile(ClinicPrincipal principal) { return ClinicProfileResponse.from(membership(principal)); }
 
     @Transactional(readOnly = true)
     public ApplicationStatusResponse status(ClinicPrincipal principal) {
@@ -25,7 +25,7 @@ public class ClinicAccessService {
 
     @Transactional(readOnly = true)
     public DashboardSummaryResponse dashboard(ClinicPrincipal principal) {
-        Clinic clinic = verifiedClinic(principal);
+        Clinic clinic = verifiedAdminClinic(principal);
         return new DashboardSummaryResponse(clinic.getId(), clinic.getName(), "Your verified clinic dashboard is ready.");
     }
 
@@ -35,6 +35,36 @@ public class ClinicAccessService {
         if (clinic.getVerificationStatus() != VerificationStatus.VERIFIED)
             throw new ApiException(HttpStatus.FORBIDDEN, "Clinic verification is required before dashboard access.");
         return clinic;
+    }
+
+    @Transactional(readOnly = true)
+    public Clinic verifiedAdminClinic(ClinicPrincipal principal) {
+        return verifiedAdminMembership(principal).getClinic();
+    }
+
+    @Transactional(readOnly = true)
+    public ClinicStaff verifiedAdminMembership(ClinicPrincipal principal) {
+        ClinicStaff membership = verifiedMembership(principal);
+        if (!"ADMIN".equals(membership.getStaffRole()))
+            throw new ApiException(HttpStatus.FORBIDDEN, "Clinic administrator access is required.");
+        return membership;
+    }
+
+    @Transactional(readOnly = true)
+    public ClinicStaff verifiedDoctorMembership(ClinicPrincipal principal, boolean requirePasswordChanged) {
+        ClinicStaff membership = verifiedMembership(principal);
+        if (!"DOCTOR".equals(membership.getStaffRole()))
+            throw new ApiException(HttpStatus.FORBIDDEN, "Doctor access is required.");
+        if (requirePasswordChanged && membership.getUser().isMustChangePassword())
+            throw new ApiException(HttpStatus.FORBIDDEN, "Change your temporary password before continuing.");
+        return membership;
+    }
+
+    private ClinicStaff verifiedMembership(ClinicPrincipal principal) {
+        ClinicStaff membership = membership(principal);
+        if (membership.getClinic().getVerificationStatus() != VerificationStatus.VERIFIED)
+            throw new ApiException(HttpStatus.FORBIDDEN, "Clinic verification is required before dashboard access.");
+        return membership;
     }
 
     private ClinicStaff membership(ClinicPrincipal principal) {

@@ -19,7 +19,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class TreatmentService {
-    private static final List<String> DOCTORS = AppointmentService.DOCTORS;
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH);
     private static final Map<String, TreatmentCatalogResponse.MedicationOption> MEDICATIONS = medicationCatalog();
     private final TreatmentRepository treatments;
@@ -31,54 +30,66 @@ public class TreatmentService {
     }
 
     @Transactional(readOnly = true)
-    public TreatmentCatalogResponse catalog(ClinicPrincipal principal, LocalDate date) {
-        Clinic clinic = verifiedClinic(principal);
-        List<TreatmentCatalogResponse.PatientOption> patients = appointments
-                .findByClinicIdAndDateAndStatusInOrderByStartTimeAsc(clinic.getId(), date,
-                        List.of("WAITING", "IN_CONSULTATION"))
-                .stream().map(this::patientOption).toList();
-        return new TreatmentCatalogResponse(DOCTORS, patients, List.copyOf(MEDICATIONS.values()));
+    public TreatmentCatalogResponse catalog(ClinicPrincipal principal, UUID appointmentId) {
+        ClinicStaff doctor = verifiedDoctor(principal);
+        Appointment appointment = ownAppointment(appointmentId, doctor);
+        if (!"IN_CONSULTATION".equals(appointment.getStatus()))
+            throw new ApiException(HttpStatus.CONFLICT, "Start this patient from your queue before recording the consultation.");
+        return new TreatmentCatalogResponse(List.of(doctor.getUser().getFullName()), List.of(patientOption(appointment)),
+                List.copyOf(MEDICATIONS.values()));
     }
 
     @Transactional(readOnly = true)
     public List<TreatmentResponse> list(ClinicPrincipal principal) {
-        Clinic clinic = verifiedClinic(principal);
-        return treatments.findByClinicIdOrderByVisitDateDescCreatedAtDesc(clinic.getId()).stream()
+        ClinicStaff doctor = verifiedDoctor(principal);
+        return treatments.findByClinicIdAndDoctorStaffIdOrderByVisitDateDescCreatedAtDesc(
+                        doctor.getClinic().getId(), doctor.getId()).stream()
                 .map(TreatmentResponse::from).toList();
     }
 
     @Transactional
     public TreatmentResponse create(ClinicPrincipal principal, TreatmentRequest request) {
-        Clinic clinic = verifiedClinic(principal);
-        Treatment treatment = new Treatment(clinic);
-        apply(treatment, request, clinic.getId());
+        ClinicStaff doctor = verifiedDoctor(principal);
+        Appointment appointment = ownAppointment(request.appointmentId(), doctor);
+        if (treatments.existsByAppointmentId(appointment.getId()))
+            throw new ApiException(HttpStatus.CONFLICT, "A treatment record already exists for this appointment.");
+        Treatment treatment = new Treatment(doctor.getClinic(), doctor, appointment);
+        apply(treatment, request, doctor, appointment);
         return TreatmentResponse.from(treatments.save(treatment));
     }
 
     @Transactional
     public TreatmentResponse update(ClinicPrincipal principal, UUID id, TreatmentRequest request) {
-        Clinic clinic = verifiedClinic(principal);
-        Treatment treatment = findOwned(id, clinic.getId());
-        apply(treatment, request, clinic.getId());
+        ClinicStaff doctor = verifiedDoctor(principal);
+        Treatment treatment = findOwned(id, doctor);
+        Appointment appointment = ownAppointment(request.appointmentId(), doctor);
+        if (treatment.getAppointment() != null && !treatment.getAppointment().getId().equals(appointment.getId()))
+            throw new ApiException(HttpStatus.BAD_REQUEST, "The appointment cannot be changed on a saved treatment.");
+        applyDetails(treatment, request, doctor, appointment);
         return TreatmentResponse.from(treatment);
     }
 
     @Transactional
     public void delete(ClinicPrincipal principal, UUID id) {
-        Clinic clinic = verifiedClinic(principal);
-        treatments.delete(findOwned(id, clinic.getId()));
+        ClinicStaff doctor = verifiedDoctor(principal);
+        treatments.delete(findOwned(id, doctor));
     }
 
-    private void apply(Treatment treatment, TreatmentRequest request, UUID clinicId) {
-        if (!DOCTORS.contains(request.doctorName().trim()))
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Select a doctor from the available doctor list.");
-        Appointment appointment = appointments.findFirstByClinicIdAndPatientReferenceAndDoctorNameAndDate(
-                        clinicId, request.patientReference().trim(), request.doctorName().trim(), request.visitDate())
-                .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Select a patient booked or queued under this doctor."));
-        ClinicPatient patient = appointment.getPatient();
-        if (!patient.getFullName().equals(request.patientName().trim()))
-            throw new ApiException(HttpStatus.BAD_REQUEST, "The selected patient details do not match.");
+    private void apply(Treatment treatment, TreatmentRequest request, ClinicStaff doctor, Appointment appointment) {
+        if (!"WAITING".equals(appointment.getStatus()) && !"IN_CONSULTATION".equals(appointment.getStatus()))
+            throw new ApiException(HttpStatus.CONFLICT, "This appointment is not available for consultation.");
+        applyDetails(treatment, request, doctor, appointment);
+        if ("WAITING".equals(appointment.getStatus())) appointment.startConsultation();
+        appointment.complete();
+    }
 
+    private void applyDetails(Treatment treatment, TreatmentRequest request, ClinicStaff doctor, Appointment appointment) {
+        if (!doctor.getUser().getFullName().equals(request.doctorName().trim()))
+            throw new ApiException(HttpStatus.BAD_REQUEST, "The treatment must be recorded under your doctor account.");
+        ClinicPatient patient = appointment.getPatient();
+        if (!patient.getReference().equals(request.patientReference().trim())
+                || !patient.getFullName().equals(request.patientName().trim()))
+            throw new ApiException(HttpStatus.BAD_REQUEST, "The selected patient details do not match the appointment.");
         List<TreatmentPrescription> items = new ArrayList<>();
         BigDecimal medicationSubtotal = BigDecimal.ZERO;
         Set<String> medicationCodes = new HashSet<>();
@@ -97,10 +108,9 @@ public class TreatmentService {
             medicationSubtotal = medicationSubtotal.add(item.getLineTotal());
         }
         BigDecimal fee = request.consultationFee().setScale(2, RoundingMode.HALF_UP);
-        treatment.update(patient.getReference(), patient.getFullName(), request.doctorName().trim(), request.visitDate(),
+        treatment.update(patient.getReference(), patient.getFullName(), doctor.getUser().getFullName(), request.visitDate(),
                 request.diagnosis().trim(), trimToNull(request.clinicalNotes()), fee,
                 medicationSubtotal.setScale(2, RoundingMode.HALF_UP), items);
-        appointment.complete();
     }
 
     private TreatmentCatalogResponse.PatientOption patientOption(Appointment appointment) {
@@ -109,23 +119,34 @@ public class TreatmentService {
         gender = Character.toUpperCase(gender.charAt(0)) + gender.substring(1);
         String age = patient.getDateOfBirth() == null ? "Age not recorded"
                 : Period.between(patient.getDateOfBirth(), LocalDate.now()).getYears() + " years";
-        return new TreatmentCatalogResponse.PatientOption(patient.getReference(), patient.getFullName(), gender + " · " + age,
+        return new TreatmentCatalogResponse.PatientOption(appointment.getId(), patient.getReference(), patient.getFullName(),
+                patient.getPhone(), gender + " · " + age,
                 patient.getKnownAllergies() == null ? "None recorded" : patient.getKnownAllergies(),
-                appointment.getDoctorName(), appointment.getStartTime().format(TIME_FORMAT), appointment.getBookingSource());
+                appointment.getDoctorName(), appointment.getDate(), appointment.getStartTime().format(TIME_FORMAT),
+                appointment.getBookingSource(), appointment.getVisitReason(), appointment.getQueueNumber());
     }
 
-    private Treatment findOwned(UUID id, UUID clinicId) {
-        return treatments.findByIdAndClinicId(id, clinicId)
+    private Treatment findOwned(UUID id, ClinicStaff doctor) {
+        return treatments.findByIdAndClinicIdAndDoctorStaffId(id, doctor.getClinic().getId(), doctor.getId())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Treatment record was not found."));
     }
 
-    private Clinic verifiedClinic(ClinicPrincipal principal) {
+    private Appointment ownAppointment(UUID appointmentId, ClinicStaff doctor) {
+        return appointments.findByIdAndClinicIdAndDoctorStaffId(appointmentId, doctor.getClinic().getId(), doctor.getId())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "The assigned appointment was not found."));
+    }
+
+    private ClinicStaff verifiedDoctor(ClinicPrincipal principal) {
         ClinicStaff membership = staff.findByUserFirebaseUid(principal.uid())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "No clinic registration exists for this account."));
         Clinic clinic = membership.getClinic();
-        if (!membership.getUser().isActive() || !clinic.isActive()) throw new ApiException(HttpStatus.FORBIDDEN, "This clinic account is disabled.");
-        if (clinic.getVerificationStatus() != VerificationStatus.VERIFIED) throw new ApiException(HttpStatus.FORBIDDEN, "Clinic verification is required before managing treatments.");
-        return clinic;
+        if (!membership.getUser().isActive() || !clinic.isActive())
+            throw new ApiException(HttpStatus.FORBIDDEN, "This clinic account is disabled.");
+        if (clinic.getVerificationStatus() != VerificationStatus.VERIFIED)
+            throw new ApiException(HttpStatus.FORBIDDEN, "Clinic verification is required before managing treatments.");
+        if (!"DOCTOR".equals(membership.getStaffRole()) || membership.getUser().isMustChangePassword())
+            throw new ApiException(HttpStatus.FORBIDDEN, "Doctor access is required to manage consultations and prescriptions.");
+        return membership;
     }
 
     private static String trimToNull(String value) { return value == null || value.isBlank() ? null : value.trim(); }

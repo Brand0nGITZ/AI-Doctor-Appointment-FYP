@@ -10,6 +10,7 @@ public record AppointmentSlotResponse(
         LocalDate date,
         LocalTime startTime,
         LocalTime endTime,
+        UUID doctorId,
         String doctorName,
         int capacity,
         int bookedCount,
@@ -18,6 +19,7 @@ public record AppointmentSlotResponse(
 ) {
     public static AppointmentSlotResponse from(AppointmentSlot slot) {
         return new AppointmentSlotResponse(slot.getId(), slot.getDate(), slot.getStartTime(), slot.getEndTime(),
+                slot.getDoctorStaff() == null ? null : slot.getDoctorStaff().getId(),
                 slot.getDoctorName(), slot.getCapacity(), slot.getBookedCount(), slot.getAppointmentType(),
                 slot.isAvailable() && slot.getBookedCount() < slot.getCapacity());
     }

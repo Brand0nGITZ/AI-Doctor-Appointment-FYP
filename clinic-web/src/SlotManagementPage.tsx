@@ -3,12 +3,11 @@ import axios from 'axios'
 import { api } from './api'
 import { ClinicLayout } from './ClinicLayout'
 import { WalkInRegistrationModal } from './WalkInRegistrationModal'
-import type { ApiErrorBody, AppointmentSlot, AppointmentSlotInput, QueueAppointment } from './types'
+import type { ApiErrorBody, AppointmentSlot, AppointmentSlotInput, DoctorAccount, QueueAppointment } from './types'
 
 const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-const prototypeDoctors = ['Dr. Aisha Rahman', 'Dr. Daniel Lee', 'Dr. Nur Izzati'] as const
 const defaultForm: AppointmentSlotInput = {
-  date: '', startTime: '09:00', endTime: '09:30', doctorName: prototypeDoctors[0], capacity: 1,
+  date: '', startTime: '09:00', endTime: '09:30', doctorId: '', doctorName: '', capacity: 1,
   appointmentType: 'General consultation', available: true,
 }
 
@@ -51,10 +50,12 @@ function errorMessage(caught: unknown) {
 
 export function SlotManagementPage() {
   const today = useMemo(() => new Date(), [])
+  const todayKey = useMemo(() => isoDate(today), [today])
   const [month, setMonth] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1))
   const [selectedDate, setSelectedDate] = useState(() => isoDate(today))
   const [slots, setSlots] = useState<AppointmentSlot[]>([])
   const [appointments, setAppointments] = useState<QueueAppointment[]>([])
+  const [doctors, setDoctors] = useState<DoctorAccount[]>([])
   const [loading, setLoading] = useState(true)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -64,6 +65,13 @@ export function SlotManagementPage() {
   const [busy, setBusy] = useState(false)
   const [walkInOpen, setWalkInOpen] = useState(false)
   const range = useMemo(() => monthRange(month), [month])
+
+  const loadDoctors = useCallback(async () => {
+    try {
+      const response = await api.get<DoctorAccount[]>('/api/clinic/doctors')
+      setDoctors(response.data.filter(doctor => doctor.active))
+    } catch (caught) { setError(errorMessage(caught)) }
+  }, [])
 
   const loadSlots = useCallback(async (showLoading = true) => {
     if (showLoading) setLoading(true)
@@ -79,17 +87,28 @@ export function SlotManagementPage() {
   }, [range])
 
   useEffect(() => {
-    void loadSlots()
-    const refresh = () => { if (document.visibilityState === 'visible') void loadSlots(false) }
+    void loadSlots(); void loadDoctors()
+    const refresh = () => { if (document.visibilityState === 'visible') { void loadSlots(false); void loadDoctors() } }
+    const refreshDoctors = () => { void loadDoctors() }
     const timer = window.setInterval(refresh, 5000)
     window.addEventListener('focus', refresh)
+    window.addEventListener('storage', refreshDoctors)
+    window.addEventListener('carelink:doctors-updated', refreshDoctors)
     document.addEventListener('visibilitychange', refresh)
     return () => {
       window.clearInterval(timer)
       window.removeEventListener('focus', refresh)
+      window.removeEventListener('storage', refreshDoctors)
+      window.removeEventListener('carelink:doctors-updated', refreshDoctors)
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [loadSlots])
+  }, [loadSlots, loadDoctors])
+
+  useEffect(() => {
+    if (mode !== 'create' || doctors.length === 0) return
+    const selectedDoctor = doctors.find(doctor => doctor.staffId === form.doctorId)
+    if (!selectedDoctor) setForm(current => ({ ...current, doctorId: doctors[0].staffId, doctorName: doctors[0].fullName }))
+  }, [doctors, form.doctorId, mode])
 
   const cells = useMemo(() => calendarDays(month), [month])
   const countByDate = useMemo(() => {
@@ -101,16 +120,20 @@ export function SlotManagementPage() {
   const dailyAppointments = useMemo(() => appointments.filter(appointment => appointment.date === selectedDate), [appointments, selectedDate])
   const orderedDailyAppointments = useMemo(() => [...dailyAppointments].sort((left, right) =>
     left.startTime.localeCompare(right.startTime) || left.queueNumber - right.queueNumber), [dailyAppointments])
+  const selectedDateIsPast = selectedDate < todayKey
 
   function changeMonth(offset: number) {
     const next = new Date(month.getFullYear(), month.getMonth() + offset, 1)
     setMonth(next); setSelectedDate(isoDate(next)); setNotice('')
   }
 
-  function openCreate() { setSelectedSlot(null); setForm({ ...defaultForm, date: selectedDate }); setError(''); setMode('create') }
+  function openCreate() {
+    if (selectedDateIsPast) return
+    setSelectedSlot(null); setForm({ ...defaultForm, date: selectedDate, doctorId: doctors[0]?.staffId || '', doctorName: doctors[0]?.fullName || '' }); setError(''); setMode('create')
+  }
   function openEdit(slot: AppointmentSlot) {
     setSelectedSlot(slot)
-    setForm({ date: slot.date, startTime: slot.startTime.slice(0, 5), endTime: slot.endTime.slice(0, 5), doctorName: slot.doctorName, capacity: slot.capacity, appointmentType: slot.appointmentType, available: slot.available })
+    setForm({ date: slot.date, startTime: slot.startTime.slice(0, 5), endTime: slot.endTime.slice(0, 5), doctorId: slot.doctorId || '', doctorName: slot.doctorName, capacity: slot.capacity, appointmentType: slot.appointmentType, available: slot.available })
     setError(''); setMode('edit')
   }
   function openDelete(slot: AppointmentSlot) { setSelectedSlot(slot); setError(''); setMode('delete') }
@@ -118,6 +141,7 @@ export function SlotManagementPage() {
 
   async function save(event: FormEvent) {
     event.preventDefault()
+    if (form.date < todayKey) { setError('Past dates are view-only. Choose today or a future date.'); return }
     const duration = slotLengthMinutes(form.startTime, form.endTime)
     if (duration <= 0 || duration > 30) {
       setError(duration <= 0 ? 'End time must be later than start time.' : 'An appointment slot cannot be longer than 30 minutes.')
@@ -143,13 +167,28 @@ export function SlotManagementPage() {
     finally { setBusy(false) }
   }
 
+  async function reviewAppointment(appointment: QueueAppointment, action: 'approve' | 'reject' | 'cancel') {
+    let reason = ''
+    if (action !== 'approve') {
+      const entered = window.prompt(`Reason to ${action} this appointment:`, '')
+      if (entered === null) return
+      reason = entered.trim()
+    }
+    setError(''); setNotice('')
+    try {
+      await api.patch(`/api/appointments/${appointment.id}/${action}`, { reason })
+      setNotice(action === 'approve' ? 'Appointment approved and added to the doctor queue.' : `Appointment ${action === 'reject' ? 'rejected' : 'cancelled'}.`)
+      await loadSlots(false)
+    } catch (caught) { setError(errorMessage(caught)) }
+  }
+
   const selectedLabel = new Intl.DateTimeFormat('en-MY', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(`${selectedDate}T00:00:00`))
 
   return <ClinicLayout>
     <section className="slots-page">
       <header className="slots-header">
         <div><h1>Appointment slots</h1><p>Create, edit and remove availability as separate actions.</p></div>
-        <div className="slots-header-actions"><button className="secondary" type="button" onClick={() => setWalkInOpen(true)}>Register walk-in</button><button className="primary add-slot" type="button" onClick={openCreate}><span>+</span> Add slot</button></div>
+        {!selectedDateIsPast ? <div className="slots-header-actions"><button className="secondary" type="button" onClick={() => setWalkInOpen(true)}>Register walk-in</button><button className="primary add-slot" type="button" onClick={openCreate}><span>+</span> Add slot</button></div> : null}
       </header>
       {notice ? <div className="alert success slots-alert">{notice}</div> : null}
       {error && mode === null ? <div className="alert error slots-alert">{error}</div> : null}
@@ -165,7 +204,7 @@ export function SlotManagementPage() {
             {cells.map(date => {
               const dateKey = isoDate(date); const count = countByDate.get(dateKey) || 0
               const outside = date.getMonth() !== month.getMonth(); const selected = dateKey === selectedDate
-              return <button type="button" key={dateKey} onClick={() => setSelectedDate(dateKey)} className={`${outside ? 'outside ' : ''}${selected ? 'selected' : ''}`} aria-pressed={selected}>
+              return <button type="button" key={dateKey} onClick={() => { setSelectedDate(dateKey); setError(''); setNotice('') }} className={`${outside ? 'outside ' : ''}${selected ? 'selected' : ''}`} aria-pressed={selected}>
                 <span>{date.getDate()}</span>{count ? <small>{count} slot{count > 1 ? 's' : ''}</small> : null}
               </button>
             })}
@@ -174,11 +213,11 @@ export function SlotManagementPage() {
         <aside className="daily-panel">
           <header><div><span className="eyebrow">Selected date</span><h2>{selectedLabel}</h2></div><strong>{dailyAppointments.length} patient{dailyAppointments.length === 1 ? '' : 's'}</strong></header>
           {loading ? <div className="slot-empty"><span className="slot-loader" />Loading slots…</div>
-            : dailySlots.length === 0 ? <div className="slot-empty"><span className="empty-calendar">□</span><h3>No slots yet</h3><p>Create availability for this date.</p><button type="button" onClick={openCreate}>+ Add a slot</button></div>
+            : dailySlots.length === 0 ? <div className="slot-empty"><span className="empty-calendar">□</span><h3>{selectedDateIsPast ? 'No slots' : 'No slots yet'}</h3>{!selectedDateIsPast ? <><p>Create availability for this date.</p><button type="button" onClick={openCreate}>+ Add a slot</button></> : null}</div>
             : <div className="daily-list">{dailySlots.map(slot => <article className={slot.available ? '' : 'unavailable'} key={slot.id}>
                 <div className="slot-time"><strong>{displayTime(slot.startTime)}</strong><span>to {displayTime(slot.endTime)}</span></div>
                 <div className="slot-details"><strong>{slot.doctorName}</strong><span>{slot.appointmentType}</span><small>{slot.bookedCount}/{slot.capacity} booked · {slot.bookedCount >= slot.capacity ? 'Full' : slot.available ? 'Available' : 'Unavailable'}</small></div>
-                <div className="slot-actions"><button type="button" onClick={() => openEdit(slot)}>Edit</button><button className="danger-text" type="button" onClick={() => openDelete(slot)}>Delete</button></div>
+                {!selectedDateIsPast && <div className="slot-actions"><button type="button" onClick={() => openEdit(slot)}>Edit</button><button className="danger-text" type="button" onClick={() => openDelete(slot)}>Delete</button></div>}
               </article>)}</div>}
         </aside>
       </div>
@@ -190,8 +229,9 @@ export function SlotManagementPage() {
               <div className="queue-number">Q{appointment.queueNumber}</div>
               <div className="queue-time"><strong>{displayTime(appointment.startTime)}</strong><span>to {displayTime(appointment.endTime)}</span></div>
               <div className="queue-patient"><strong>{appointment.patientName}</strong><span>{appointment.visitReason}</span></div>
-              <div className="queue-doctor"><strong>{appointment.doctorName}</strong><span>{appointment.bookingSource === 'WALK_IN' ? 'Walk-in' : 'Online booking'}</span></div>
-              <span className={`queue-status ${appointment.status.toLowerCase().replace('_', '-')}`}>{appointment.status.replace('_', ' ')}</span>
+              <div className="queue-doctor"><strong>{appointment.doctorName}</strong><span>{appointment.attendanceCheckedInAt ? '✓ Attendance confirmed' : appointment.bookingSource === 'WALK_IN' ? 'Walk-in' : 'Awaiting QR check-in'}</span></div>
+              <span className={`queue-status ${appointment.status.toLowerCase().replaceAll('_', '-')}`}>{appointment.status.replaceAll('_', ' ')}</span>
+              <div className="appointment-review-actions">{appointment.status === 'PENDING_REVIEW' && <><button className="primary compact-button" type="button" onClick={() => void reviewAppointment(appointment, 'approve')}>Approve</button><button className="danger-text" type="button" onClick={() => void reviewAppointment(appointment, 'reject')}>Reject</button></>}{appointment.status === 'WAITING' && <button className="danger-text" type="button" onClick={() => void reviewAppointment(appointment, 'cancel')}>Cancel appointment</button>}</div>
             </article>)}</div>}
       </section>
     </section>
@@ -201,11 +241,10 @@ export function SlotManagementPage() {
         <header><div><span className="eyebrow">{mode === 'create' ? 'Create new slot' : 'Edit selected slot'}</span><h2 id="slot-editor-title">Manage appointment slot</h2></div><button type="button" onClick={closeEditor} aria-label="Close">×</button></header>
         {error ? <div className="alert error">{error}</div> : null}
         <form className="slot-form" onSubmit={save}>
-          <label><span>Date</span><input type="date" required value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} /></label>
-          <label><span>Doctor</span><select required value={form.doctorName} onChange={e => setForm({ ...form, doctorName: e.target.value })}>{prototypeDoctors.map(doctor => <option key={doctor} value={doctor}>{doctor}</option>)}</select></label>
+          <label><span>Date</span><input type="date" required min={todayKey} value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} /></label>
+          <label><span>Doctor</span><select required value={form.doctorId} onChange={e => { const doctor = doctors.find(item => item.staffId === e.target.value); setForm({ ...form, doctorId: e.target.value, doctorName: doctor?.fullName || '' }) }}><option value="">Select doctor</option>{doctors.map(doctor => <option key={doctor.staffId} value={doctor.staffId}>{doctor.fullName} — {doctor.speciality}</option>)}</select>{doctors.length === 0 && <small>Create a doctor account first.</small>}</label>
           <label><span>Start time</span><input type="time" required value={form.startTime} onChange={e => setForm({ ...form, startTime: e.target.value })} /></label>
           <label><span>End time (maximum 30 minutes)</span><input type="time" required value={form.endTime} onChange={e => setForm({ ...form, endTime: e.target.value })} /></label>
-          <label><span>Capacity</span><input type="number" min="1" max="100" required value={form.capacity} onChange={e => setForm({ ...form, capacity: Number(e.target.value) })} /></label>
           <label><span>Appointment type</span><select value={form.appointmentType} onChange={e => setForm({ ...form, appointmentType: e.target.value })}><option>General consultation</option><option>Follow-up</option><option>Health screening</option><option>Vaccination</option><option>Specialist consultation</option></select></label>
           <label className="availability-toggle"><span><strong>Available for booking</strong><small>Patients can see and book this slot.</small></span><input type="checkbox" checked={form.available} onChange={e => setForm({ ...form, available: e.target.checked })} /></label>
           <p className="live-note">Changes update the patient booking view in real time.</p>

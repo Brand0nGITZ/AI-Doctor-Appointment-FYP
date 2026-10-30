@@ -14,6 +14,7 @@ import org.springframework.data.repository.query.Param;
 
 public interface AppointmentSlotRepository extends JpaRepository<AppointmentSlot, UUID> {
     List<AppointmentSlot> findByClinicIdAndDateBetweenOrderByDateAscStartTimeAsc(UUID clinicId, LocalDate from, LocalDate to);
+    List<AppointmentSlot> findByClinicIdAndDoctorStaffIdAndDateBetweenOrderByDateAscStartTimeAsc(UUID clinicId, UUID doctorStaffId, LocalDate from, LocalDate to);
 
     Optional<AppointmentSlot> findByIdAndClinicId(UUID id, UUID clinicId);
 

@@ -9,9 +9,9 @@ import com.careLink.backend.repository.ClinicStaffRepository;
 import com.careLink.backend.security.ClinicPrincipal;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -19,20 +19,22 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class AppointmentSlotService {
+    private static final int SINGLE_PATIENT_CAPACITY = 1;
     private static final UUID CREATE_SENTINEL = new UUID(0L, 0L);
-    private static final Set<String> PROTOTYPE_DOCTORS = Set.of(
-            "Dr. Aisha Rahman", "Dr. Daniel Lee", "Dr. Nur Izzati");
+    private static final ZoneId CLINIC_ZONE = ZoneId.of("Asia/Kuala_Lumpur");
     private final AppointmentSlotRepository slots;
     private final ClinicStaffRepository staff;
+    private final ClinicAccessService access;
 
-    public AppointmentSlotService(AppointmentSlotRepository slots, ClinicStaffRepository staff) {
+    public AppointmentSlotService(AppointmentSlotRepository slots, ClinicStaffRepository staff, ClinicAccessService access) {
         this.slots = slots;
         this.staff = staff;
+        this.access = access;
     }
 
     @Transactional(readOnly = true)
     public List<AppointmentSlotResponse> list(ClinicPrincipal principal, LocalDate from, LocalDate to) {
-        Clinic clinic = verifiedClinic(principal);
+        Clinic clinic = access.verifiedAdminClinic(principal);
         if (from == null || to == null || to.isBefore(from) || ChronoUnit.DAYS.between(from, to) > 93)
             throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a valid slot date range of up to 93 days.");
         return slots.findByClinicIdAndDateBetweenOrderByDateAscStartTimeAsc(clinic.getId(), from, to)
@@ -41,42 +43,57 @@ public class AppointmentSlotService {
 
     @Transactional
     public AppointmentSlotResponse create(ClinicPrincipal principal, AppointmentSlotRequest request) {
-        Clinic clinic = verifiedClinic(principal);
-        validate(request, clinic.getId(), CREATE_SENTINEL, 0);
-        return AppointmentSlotResponse.from(slots.save(new AppointmentSlot(clinic, request.date(), request.startTime(),
-                request.endTime(), request.doctorName(), request.capacity(), request.appointmentType(), request.available())));
+        Clinic clinic = access.verifiedAdminClinic(principal);
+        ClinicStaff doctor = resolveDoctor(request, clinic.getId());
+        validate(request, clinic.getId(), CREATE_SENTINEL, 0, doctor.getUser().getFullName());
+        return AppointmentSlotResponse.from(slots.save(new AppointmentSlot(clinic, doctor, request.date(), request.startTime(),
+                request.endTime(), doctor.getUser().getFullName(), SINGLE_PATIENT_CAPACITY,
+                request.appointmentType(), request.available())));
     }
 
     @Transactional
     public AppointmentSlotResponse update(ClinicPrincipal principal, UUID slotId, AppointmentSlotRequest request) {
-        Clinic clinic = verifiedClinic(principal);
+        Clinic clinic = access.verifiedAdminClinic(principal);
         AppointmentSlot slot = findOwned(slotId, clinic.getId());
-        validate(request, clinic.getId(), slotId, slot.getBookedCount());
-        slot.update(request.date(), request.startTime(), request.endTime(), request.doctorName(), request.capacity(),
+        requireEditableDate(slot.getDate());
+        ClinicStaff doctor = resolveDoctor(request, clinic.getId());
+        validate(request, clinic.getId(), slotId, slot.getBookedCount(), doctor.getUser().getFullName());
+        slot.update(doctor, request.date(), request.startTime(), request.endTime(), doctor.getUser().getFullName(), slot.getCapacity(),
                 request.appointmentType(), request.available());
         return AppointmentSlotResponse.from(slot);
     }
 
     @Transactional
     public void delete(ClinicPrincipal principal, UUID slotId) {
-        Clinic clinic = verifiedClinic(principal);
+        Clinic clinic = access.verifiedAdminClinic(principal);
         AppointmentSlot slot = findOwned(slotId, clinic.getId());
+        requireEditableDate(slot.getDate());
         if (slot.getBookedCount() > 0)
             throw new ApiException(HttpStatus.CONFLICT, "This slot has bookings and cannot be deleted. Mark it unavailable instead.");
         slots.delete(slot);
     }
 
-    private void validate(AppointmentSlotRequest request, UUID clinicId, UUID excludedId, int bookedCount) {
+    private void validate(AppointmentSlotRequest request, UUID clinicId, UUID excludedId, int bookedCount, String doctorName) {
+        requireEditableDate(request.date());
         if (!request.endTime().isAfter(request.startTime()))
             throw new ApiException(HttpStatus.BAD_REQUEST, "End time must be later than start time.");
         if (Duration.between(request.startTime(), request.endTime()).toMinutes() > 30)
             throw new ApiException(HttpStatus.BAD_REQUEST, "An appointment slot cannot be longer than 30 minutes.");
-        if (!PROTOTYPE_DOCTORS.contains(request.doctorName().trim()))
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Select a doctor from the available doctor list.");
-        if (request.capacity() < bookedCount)
-            throw new ApiException(HttpStatus.CONFLICT, "Capacity cannot be lower than the number of existing bookings.");
-        if (slots.hasOverlap(clinicId, request.date(), request.doctorName().trim(), request.startTime(), request.endTime(), excludedId))
+        if (slots.hasOverlap(clinicId, request.date(), doctorName, request.startTime(), request.endTime(), excludedId))
             throw new ApiException(HttpStatus.CONFLICT, "This doctor already has an overlapping slot on the selected date.");
+    }
+
+    private void requireEditableDate(LocalDate date) {
+        if (date.isBefore(LocalDate.now(CLINIC_ZONE)))
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Past appointment slots are read-only. Choose today or a future date.");
+    }
+
+    private ClinicStaff resolveDoctor(AppointmentSlotRequest request, UUID clinicId) {
+        if (request.doctorId() == null)
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Select a registered doctor account.");
+        return staff.findByIdAndClinicIdAndStaffRole(request.doctorId(), clinicId, "DOCTOR")
+                .filter(member -> member.getUser().isActive())
+                .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Select an active doctor from this clinic."));
     }
 
     private AppointmentSlot findOwned(UUID slotId, UUID clinicId) {
@@ -84,14 +101,4 @@ public class AppointmentSlotService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Appointment slot was not found."));
     }
 
-    private Clinic verifiedClinic(ClinicPrincipal principal) {
-        ClinicStaff membership = staff.findByUserFirebaseUid(principal.uid())
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "No clinic registration exists for this account."));
-        Clinic clinic = membership.getClinic();
-        if (!membership.getUser().isActive() || !clinic.isActive())
-            throw new ApiException(HttpStatus.FORBIDDEN, "This clinic account is disabled.");
-        if (clinic.getVerificationStatus() != VerificationStatus.VERIFIED)
-            throw new ApiException(HttpStatus.FORBIDDEN, "Clinic verification is required before managing appointment slots.");
-        return clinic;
-    }
 }
