@@ -76,6 +76,7 @@ class PatientBookingServiceTest {
 
         assertEquals(clinic.getId(), result.clinicId());
         assertEquals(slot.getId(), result.slotId());
+        assertEquals("PENDING_REVIEW", result.status());
         assertEquals("ONLINE", captureAppointment().getBookingSource());
         assertEquals(1, slot.getBookedCount());
     }
