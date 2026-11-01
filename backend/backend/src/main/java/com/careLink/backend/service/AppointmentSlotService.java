@@ -20,16 +20,20 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AppointmentSlotService {
     private static final int SINGLE_PATIENT_CAPACITY = 1;
+    private static final int DOCTOR_BUFFER_MINUTES = 15;
     private static final UUID CREATE_SENTINEL = new UUID(0L, 0L);
     private static final ZoneId CLINIC_ZONE = ZoneId.of("Asia/Kuala_Lumpur");
     private final AppointmentSlotRepository slots;
     private final ClinicStaffRepository staff;
     private final ClinicAccessService access;
+    private final ClinicScheduleService schedule;
 
-    public AppointmentSlotService(AppointmentSlotRepository slots, ClinicStaffRepository staff, ClinicAccessService access) {
+    public AppointmentSlotService(AppointmentSlotRepository slots, ClinicStaffRepository staff, ClinicAccessService access,
+                                  ClinicScheduleService schedule) {
         this.slots = slots;
         this.staff = staff;
         this.access = access;
+        this.schedule = schedule;
     }
 
     @Transactional(readOnly = true)
@@ -45,7 +49,7 @@ public class AppointmentSlotService {
     public AppointmentSlotResponse create(ClinicPrincipal principal, AppointmentSlotRequest request) {
         Clinic clinic = access.verifiedAdminClinic(principal);
         ClinicStaff doctor = resolveDoctor(request, clinic.getId());
-        validate(request, clinic.getId(), CREATE_SENTINEL, 0, doctor.getUser().getFullName());
+        validate(request, clinic, CREATE_SENTINEL, doctor.getUser().getFullName());
         return AppointmentSlotResponse.from(slots.save(new AppointmentSlot(clinic, doctor, request.date(), request.startTime(),
                 request.endTime(), doctor.getUser().getFullName(), SINGLE_PATIENT_CAPACITY,
                 request.appointmentType(), request.available())));
@@ -57,7 +61,7 @@ public class AppointmentSlotService {
         AppointmentSlot slot = findOwned(slotId, clinic.getId());
         requireEditableDate(slot.getDate());
         ClinicStaff doctor = resolveDoctor(request, clinic.getId());
-        validate(request, clinic.getId(), slotId, slot.getBookedCount(), doctor.getUser().getFullName());
+        validate(request, clinic, slotId, doctor.getUser().getFullName());
         slot.update(doctor, request.date(), request.startTime(), request.endTime(), doctor.getUser().getFullName(), slot.getCapacity(),
                 request.appointmentType(), request.available());
         return AppointmentSlotResponse.from(slot);
@@ -73,14 +77,18 @@ public class AppointmentSlotService {
         slots.delete(slot);
     }
 
-    private void validate(AppointmentSlotRequest request, UUID clinicId, UUID excludedId, int bookedCount, String doctorName) {
+    private void validate(AppointmentSlotRequest request, Clinic clinic, UUID excludedId, String doctorName) {
         requireEditableDate(request.date());
         if (!request.endTime().isAfter(request.startTime()))
             throw new ApiException(HttpStatus.BAD_REQUEST, "End time must be later than start time.");
         if (Duration.between(request.startTime(), request.endTime()).toMinutes() > 30)
             throw new ApiException(HttpStatus.BAD_REQUEST, "An appointment slot cannot be longer than 30 minutes.");
-        if (slots.hasOverlap(clinicId, request.date(), doctorName, request.startTime(), request.endTime(), excludedId))
-            throw new ApiException(HttpStatus.CONFLICT, "This doctor already has an overlapping slot on the selected date.");
+        schedule.requireAllows(clinic, request.date(), request.startTime(), request.endTime());
+        if (slots.hasOverlap(clinic.getId(), request.date(), doctorName,
+                request.startTime().minusMinutes(DOCTOR_BUFFER_MINUTES),
+                request.endTime().plusMinutes(DOCTOR_BUFFER_MINUTES), excludedId))
+            throw new ApiException(HttpStatus.CONFLICT,
+                    "Keep a 15-minute buffer between this doctor's appointment slots.");
     }
 
     private void requireEditableDate(LocalDate date) {

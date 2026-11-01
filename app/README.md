@@ -35,9 +35,10 @@ The Android emulator reaches the local API at `http://10.0.2.2:8080`. Sign in wi
 
 - PDF, JPEG, and PNG
 - Maximum size: 10 MB
-- Categories: Lab results, Imaging, Prescriptions, and Other
+- Categories: Lab results, Imaging, Prescriptions, Medical certificate, and Other
 
 Reports and extracted text belong only to the authenticated patient. Original files are stored in the private Supabase `medical-reports` bucket.
+The patient must explicitly confirm consent before OCR processing. Laboratory values are marked as unverified and must be compared with the original document; CareLink does not diagnose from OCR output.
 
 ## Checks
 

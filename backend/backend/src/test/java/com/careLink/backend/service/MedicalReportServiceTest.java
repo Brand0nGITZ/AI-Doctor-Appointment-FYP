@@ -20,7 +20,9 @@ class MedicalReportServiceTest {
     private final MedicalReportStorageService storage = mock(MedicalReportStorageService.class);
     private final OcrProcessor ocr = mock(OcrProcessor.class);
     private final MedicalDocumentValidator validator = mock(MedicalDocumentValidator.class);
-    private final MedicalReportService service = new MedicalReportService(reports, patients, storage, ocr, validator);
+    private final MedicalDataExtractor extractor = mock(MedicalDataExtractor.class);
+    private final MedicalReportService service = new MedicalReportService(
+            reports, patients, storage, ocr, validator, extractor);
     private final ClinicPrincipal principal = new ClinicPrincipal("patient-uid", "patient@example.com");
 
     @Test
@@ -36,9 +38,11 @@ class MedicalReportServiceTest {
                 .thenReturn(new OcrProcessor.Result("Haemoglobin 13.5 g/dL", "{\"pages\":[]}"));
         when(validator.validate("Lab results", "Haemoglobin 13.5 g/dL"))
                 .thenReturn(new MedicalDocumentValidator.ValidationResult(true, "Accepted"));
+        when(extractor.extract("Lab results", "Haemoglobin 13.5 g/dL", "{\"pages\":[]}"))
+                .thenReturn("{\"values\":[]}");
 
         var response = service.upload(principal, file, "Blood test", "CareLink Clinic",
-                LocalDate.now(), "Lab results");
+                LocalDate.now(), "Lab results", true);
 
         assertEquals("READY", response.status());
         assertEquals("Haemoglobin 13.5 g/dL", response.extractedText());
@@ -58,7 +62,7 @@ class MedicalReportServiceTest {
                 .thenReturn(new MedicalDocumentValidator.ValidationResult(false, "Not a lab report"));
 
         ApiException exception = assertThrows(ApiException.class, () -> service.upload(principal, file,
-                "Blood test", "Demo Clinic", LocalDate.now(), "Lab results"));
+                "Blood test", "Demo Clinic", LocalDate.now(), "Lab results", true));
 
         assertEquals(422, exception.getStatus().value());
         verify(storage, never()).upload(anyString(), any());
@@ -73,6 +77,20 @@ class MedicalReportServiceTest {
 
         assertEquals(403, exception.getStatus().value());
         verifyNoInteractions(reports, storage, ocr);
+    }
+
+    @Test
+    void requiresExplicitConsentBeforeProcessingMedicalData() {
+        PatientRecord patient = activePatient();
+        when(patients.findByAppUserFirebaseUid(principal.uid())).thenReturn(Optional.of(patient));
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "blood-test.png", "image/png", "image-content".getBytes());
+
+        ApiException exception = assertThrows(ApiException.class, () -> service.upload(principal, file,
+                "Blood test", "CareLink Clinic", LocalDate.now(), "Lab results", false));
+
+        assertEquals(400, exception.getStatus().value());
+        verifyNoInteractions(storage, ocr, reports, extractor);
     }
 
     private PatientRecord activePatient() {

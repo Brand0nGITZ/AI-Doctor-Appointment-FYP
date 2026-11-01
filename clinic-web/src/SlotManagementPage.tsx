@@ -3,7 +3,8 @@ import axios from 'axios'
 import { api } from './api'
 import { ClinicLayout } from './ClinicLayout'
 import { WalkInRegistrationModal } from './WalkInRegistrationModal'
-import type { ApiErrorBody, AppointmentSlot, AppointmentSlotInput, DoctorAccount, QueueAppointment } from './types'
+import { useAuth } from './AuthContext'
+import type { ApiErrorBody, AppointmentSlot, AppointmentSlotInput, ClinicScheduleException, DoctorAccount, QueueAppointment } from './types'
 
 const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const defaultForm: AppointmentSlotInput = {
@@ -48,13 +49,26 @@ function errorMessage(caught: unknown) {
   return axios.isAxiosError<ApiErrorBody>(caught) ? caught.response?.data?.message || 'The slot request could not be completed.' : 'The slot request could not be completed.'
 }
 
+function weeklyHoursFor(serialized: string | undefined, date: string) {
+  if (!serialized) return null
+  const day = new Intl.DateTimeFormat('en-US', { weekday: 'long' }).format(new Date(`${date}T00:00:00`))
+  const section = serialized.split(';').find(item => item.trim().toLowerCase().startsWith(`${day.toLowerCase()}:`))
+  if (!section) return null
+  const value = section.slice(section.indexOf(':') + 1).trim()
+  if (value.toLowerCase() === 'closed') return null
+  const [startTime, endTime] = value.split('-').map(item => item.trim())
+  return startTime && endTime ? { startTime, endTime } : null
+}
+
 export function SlotManagementPage() {
+  const { profile } = useAuth()
   const today = useMemo(() => new Date(), [])
   const todayKey = useMemo(() => isoDate(today), [today])
   const [month, setMonth] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1))
   const [selectedDate, setSelectedDate] = useState(() => isoDate(today))
   const [slots, setSlots] = useState<AppointmentSlot[]>([])
   const [appointments, setAppointments] = useState<QueueAppointment[]>([])
+  const [scheduleExceptions, setScheduleExceptions] = useState<ClinicScheduleException[]>([])
   const [doctors, setDoctors] = useState<DoctorAccount[]>([])
   const [loading, setLoading] = useState(true)
   const [notice, setNotice] = useState('')
@@ -64,6 +78,8 @@ export function SlotManagementPage() {
   const [form, setForm] = useState<AppointmentSlotInput>({ ...defaultForm, date: selectedDate })
   const [busy, setBusy] = useState(false)
   const [walkInOpen, setWalkInOpen] = useState(false)
+  const [reviewing, setReviewing] = useState<{ appointment: QueueAppointment; action: 'approve' | 'reject' | 'cancel' } | null>(null)
+  const [decisionReason, setDecisionReason] = useState('')
   const range = useMemo(() => monthRange(month), [month])
 
   const loadDoctors = useCallback(async () => {
@@ -77,11 +93,12 @@ export function SlotManagementPage() {
     if (showLoading) setLoading(true)
     setError('')
     try {
-      const [slotResponse, appointmentResponse] = await Promise.all([
+      const [slotResponse, appointmentResponse, scheduleResponse] = await Promise.all([
         api.get<AppointmentSlot[]>('/api/clinic-slots', { params: range }),
         api.get<QueueAppointment[]>('/api/appointments', { params: range }),
+        api.get<ClinicScheduleException[]>('/api/clinic-schedule-exceptions', { params: range }),
       ])
-      setSlots(slotResponse.data); setAppointments(appointmentResponse.data)
+      setSlots(slotResponse.data); setAppointments(appointmentResponse.data); setScheduleExceptions(scheduleResponse.data)
     } catch (caught) { setError(errorMessage(caught)) }
     finally { setLoading(false) }
   }, [range])
@@ -121,6 +138,11 @@ export function SlotManagementPage() {
   const orderedDailyAppointments = useMemo(() => [...dailyAppointments].sort((left, right) =>
     left.startTime.localeCompare(right.startTime) || left.queueNumber - right.queueNumber), [dailyAppointments])
   const selectedDateIsPast = selectedDate < todayKey
+  const selectedException = scheduleExceptions.find(item => item.date === selectedDate)
+  const selectedHours = selectedException
+    ? (selectedException.open ? { startTime: selectedException.startTime!, endTime: selectedException.endTime! } : null)
+    : weeklyHoursFor(profile?.operatingHours, selectedDate)
+  const selectedDateIsClosed = !selectedHours
 
   function changeMonth(offset: number) {
     const next = new Date(month.getFullYear(), month.getMonth() + offset, 1)
@@ -128,8 +150,14 @@ export function SlotManagementPage() {
   }
 
   function openCreate() {
-    if (selectedDateIsPast) return
-    setSelectedSlot(null); setForm({ ...defaultForm, date: selectedDate, doctorId: doctors[0]?.staffId || '', doctorName: doctors[0]?.fullName || '' }); setError(''); setMode('create')
+    if (selectedDateIsPast || selectedDateIsClosed) return
+    const startTime = selectedHours.startTime.slice(0, 5)
+    const [hour, minute] = startTime.split(':').map(Number)
+    const endMinutes = hour * 60 + minute + 30
+    const endTime = `${String(Math.floor(endMinutes / 60)).padStart(2, '0')}:${String(endMinutes % 60).padStart(2, '0')}`
+    setSelectedSlot(null); setForm({ ...defaultForm, date: selectedDate, startTime,
+      endTime: endTime <= selectedHours.endTime.slice(0, 5) ? endTime : selectedHours.endTime.slice(0, 5),
+      doctorId: doctors[0]?.staffId || '', doctorName: doctors[0]?.fullName || '' }); setError(''); setMode('create')
   }
   function openEdit(slot: AppointmentSlot) {
     setSelectedSlot(slot)
@@ -167,19 +195,22 @@ export function SlotManagementPage() {
     finally { setBusy(false) }
   }
 
-  async function reviewAppointment(appointment: QueueAppointment, action: 'approve' | 'reject' | 'cancel') {
-    let reason = ''
-    if (action !== 'approve') {
-      const entered = window.prompt(`Reason to ${action} this appointment:`, '')
-      if (entered === null) return
-      reason = entered.trim()
-    }
+  function openReview(appointment: QueueAppointment, action: 'approve' | 'reject' | 'cancel') {
+    setReviewing({ appointment, action }); setDecisionReason(''); setError('')
+  }
+
+  async function reviewAppointment() {
+    if (!reviewing) return
+    const { appointment, action } = reviewing
+    if (action !== 'approve' && !decisionReason.trim()) { setError('Enter a clear reason for the patient.'); return }
+    setBusy(true)
     setError(''); setNotice('')
     try {
-      await api.patch(`/api/appointments/${appointment.id}/${action}`, { reason })
+      await api.patch(`/api/appointments/${appointment.id}/${action}`, { reason: decisionReason.trim() })
       setNotice(action === 'approve' ? 'Appointment approved and added to the doctor queue.' : `Appointment ${action === 'reject' ? 'rejected' : 'cancelled'}.`)
-      await loadSlots(false)
+      setReviewing(null); setDecisionReason(''); await loadSlots(false)
     } catch (caught) { setError(errorMessage(caught)) }
+    finally { setBusy(false) }
   }
 
   const selectedLabel = new Intl.DateTimeFormat('en-MY', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(`${selectedDate}T00:00:00`))
@@ -188,7 +219,7 @@ export function SlotManagementPage() {
     <section className="slots-page">
       <header className="slots-header">
         <div><h1>Appointment slots</h1><p>Create, edit and remove availability as separate actions.</p></div>
-        {!selectedDateIsPast ? <div className="slots-header-actions"><button className="secondary" type="button" onClick={() => setWalkInOpen(true)}>Register walk-in</button><button className="primary add-slot" type="button" onClick={openCreate}><span>+</span> Add slot</button></div> : null}
+        {!selectedDateIsPast && !selectedDateIsClosed ? <div className="slots-header-actions"><button className="secondary" type="button" onClick={() => setWalkInOpen(true)}>Register walk-in</button><button className="primary add-slot" type="button" onClick={openCreate}><span>+</span> Add slot</button></div> : null}
       </header>
       {notice ? <div className="alert success slots-alert">{notice}</div> : null}
       {error && mode === null ? <div className="alert error slots-alert">{error}</div> : null}
@@ -213,7 +244,7 @@ export function SlotManagementPage() {
         <aside className="daily-panel">
           <header><div><span className="eyebrow">Selected date</span><h2>{selectedLabel}</h2></div><strong>{dailyAppointments.length} patient{dailyAppointments.length === 1 ? '' : 's'}</strong></header>
           {loading ? <div className="slot-empty"><span className="slot-loader" />Loading slots…</div>
-            : dailySlots.length === 0 ? <div className="slot-empty"><span className="empty-calendar">□</span><h3>{selectedDateIsPast ? 'No slots' : 'No slots yet'}</h3>{!selectedDateIsPast ? <><p>Create availability for this date.</p><button type="button" onClick={openCreate}>+ Add a slot</button></> : null}</div>
+            : dailySlots.length === 0 ? <div className="slot-empty"><span className="empty-calendar">□</span><h3>{selectedDateIsPast || selectedDateIsClosed ? 'No slots' : 'No slots yet'}</h3>{selectedDateIsClosed && !selectedDateIsPast ? <p>Clinic closed on this date. Change the schedule from Clinic profile.</p> : !selectedDateIsPast ? <><p>Open {selectedHours?.startTime?.slice(0, 5)}–{selectedHours?.endTime?.slice(0, 5)}. Create availability for this date.</p><button type="button" onClick={openCreate}>+ Add a slot</button></> : null}</div>
             : <div className="daily-list">{dailySlots.map(slot => <article className={slot.available ? '' : 'unavailable'} key={slot.id}>
                 <div className="slot-time"><strong>{displayTime(slot.startTime)}</strong><span>to {displayTime(slot.endTime)}</span></div>
                 <div className="slot-details"><strong>{slot.doctorName}</strong><span>{slot.appointmentType}</span><small>{slot.bookedCount}/{slot.capacity} booked · {slot.bookedCount >= slot.capacity ? 'Full' : slot.available ? 'Available' : 'Unavailable'}</small></div>
@@ -231,7 +262,7 @@ export function SlotManagementPage() {
               <div className="queue-patient"><strong>{appointment.patientName}</strong><span>{appointment.visitReason}</span></div>
               <div className="queue-doctor"><strong>{appointment.doctorName}</strong><span>{appointment.attendanceCheckedInAt ? '✓ Attendance confirmed' : appointment.bookingSource === 'WALK_IN' ? 'Walk-in' : 'Awaiting QR check-in'}</span></div>
               <span className={`queue-status ${appointment.status.toLowerCase().replaceAll('_', '-')}`}>{appointment.status.replaceAll('_', ' ')}</span>
-              <div className="appointment-review-actions">{appointment.status === 'PENDING_REVIEW' && <><button className="primary compact-button" type="button" onClick={() => void reviewAppointment(appointment, 'approve')}>Approve</button><button className="danger-text" type="button" onClick={() => void reviewAppointment(appointment, 'reject')}>Reject</button></>}{appointment.status === 'WAITING' && <button className="danger-text" type="button" onClick={() => void reviewAppointment(appointment, 'cancel')}>Cancel appointment</button>}</div>
+              <div className="appointment-review-actions">{appointment.status === 'PENDING_REVIEW' && <><button className="appointment-action approve" type="button" onClick={() => openReview(appointment, 'approve')}>✓ Approve</button><button className="appointment-action reject" type="button" onClick={() => openReview(appointment, 'reject')}>× Reject</button></>}{appointment.status === 'WAITING' && <button className="appointment-action cancel" type="button" onClick={() => openReview(appointment, 'cancel')}>Cancel appointment</button>}</div>
             </article>)}</div>}
       </section>
     </section>
@@ -259,6 +290,15 @@ export function SlotManagementPage() {
         {selectedSlot.bookedCount > 0 ? <div className="alert error">This slot has {selectedSlot.bookedCount} booking{selectedSlot.bookedCount > 1 ? 's' : ''}. Edit it and mark it unavailable instead.</div> : null}
         {error ? <div className="alert error">{error}</div> : null}
         <footer><button className="secondary" type="button" onClick={closeEditor}>Cancel</button><button className="danger-button" type="button" disabled={busy || selectedSlot.bookedCount > 0} onClick={remove}>{busy ? 'Deleting…' : 'Delete slot'}</button></footer>
+      </section>
+    </div> : null}
+    {reviewing ? <div className="slot-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !busy) setReviewing(null) }}>
+      <section className={`slot-modal appointment-decision-modal ${reviewing.action}`} role="dialog" aria-modal="true" aria-labelledby="appointment-decision-title">
+        <header><div><span className="eyebrow">Appointment review</span><h2 id="appointment-decision-title">{reviewing.action === 'approve' ? 'Approve this appointment?' : reviewing.action === 'reject' ? 'Reject this request?' : 'Cancel this appointment?'}</h2></div><button type="button" disabled={busy} onClick={() => setReviewing(null)} aria-label="Close">×</button></header>
+        <div className="decision-patient-summary"><span>Q{reviewing.appointment.queueNumber}</span><div><strong>{reviewing.appointment.patientName}</strong><small>{displayTime(reviewing.appointment.startTime)}–{displayTime(reviewing.appointment.endTime)} · {reviewing.appointment.doctorName}</small><p>{reviewing.appointment.visitReason}</p></div></div>
+        {reviewing.action === 'approve' ? <div className="decision-guidance approve">The patient will see the approved status and receive their attendance QR in the mobile app.</div> : <label className="decision-message"><span>Message to patient *</span><textarea autoFocus maxLength={500} required value={decisionReason} onChange={event => { setDecisionReason(event.target.value); setError('') }} placeholder={reviewing.action === 'reject' ? 'Explain why this appointment cannot be accepted and what the patient should do next.' : 'Explain why the confirmed appointment must be cancelled.'} /><small>{decisionReason.length}/500 · This message is shown in the patient app.</small></label>}
+        {error ? <div className="alert error">{error}</div> : null}
+        <footer><button className="secondary" type="button" disabled={busy} onClick={() => setReviewing(null)}>Go back</button><button className={reviewing.action === 'approve' ? 'primary' : 'danger-button'} type="button" disabled={busy} onClick={() => void reviewAppointment()}>{busy ? 'Saving…' : reviewing.action === 'approve' ? 'Approve appointment' : reviewing.action === 'reject' ? 'Reject appointment' : 'Cancel appointment'}</button></footer>
       </section>
     </div> : null}
     {walkInOpen ? <WalkInRegistrationModal selectedDate={selectedDate} onClose={() => setWalkInOpen(false)} onSaved={message => { setWalkInOpen(false); setNotice(message); void loadSlots() }} /> : null}

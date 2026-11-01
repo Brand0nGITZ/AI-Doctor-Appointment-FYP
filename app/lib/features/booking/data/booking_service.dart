@@ -85,6 +85,7 @@ class BookingService {
           DateTime.tryParse(attendance?['validUntil'] as String? ?? ''),
       checkedInAt:
           DateTime.tryParse(attendance?['checkedInAt'] as String? ?? ''),
+      decisionMessage: data['decisionMessage'] as String?,
       clinic: clinic,
       slot: slot,
     );
@@ -125,8 +126,58 @@ class BookingService {
           DateTime.tryParse(attendance?['validUntil'] as String? ?? ''),
       checkedInAt:
           DateTime.tryParse(attendance?['checkedInAt'] as String? ?? ''),
+      decisionMessage: data['decisionMessage'] as String?,
       clinic: current.clinic,
       slot: current.slot,
+    );
+  }
+
+  Future<AppointmentDraft?> latestAppointment() async {
+    final response = await _dio.get<List<dynamic>>(
+      '/api/v1/patient-booking/appointments',
+      options: await _options(),
+    );
+    final values = response.data ?? const [];
+    if (values.isEmpty) return null;
+    final data = values.first as Map<String, dynamic>;
+    final attendance = data['attendanceQr'] as Map<String, dynamic>?;
+    final date = DateTime.parse(data['date'] as String);
+    final clinic = ClinicOption(
+      id: data['clinicId'] as String,
+      name: data['clinicName'] as String,
+      phone: '',
+      address: data['clinicAddress'] as String,
+      city: '', state: '', postcode: '',
+      specialities: [data['appointmentType'] as String],
+      description: null,
+      operatingHours: '',
+      nextAvailableDate: date,
+      nextAvailableTime: data['startTime'] as String,
+      availableSlotCount: 0,
+    );
+    final slot = AppointmentSlotOption(
+      id: data['slotId'] as String? ?? 'walk-in-${data['appointmentId']}',
+      clinicId: data['clinicId'] as String,
+      date: date,
+      startTime: data['startTime'] as String,
+      endTime: data['endTime'] as String,
+      doctorName: data['doctorName'] as String,
+      appointmentType: data['appointmentType'] as String,
+      remainingCapacity: 0,
+    );
+    return AppointmentDraft(
+      doctor: DoctorOption(name: data['doctorName'] as String, specialty: data['appointmentType'] as String,
+        yearsExperience: 0, matchPercent: 0, distanceKm: 0, fee: 0, registrationNumber: ''),
+      dateLabel: _dateLabel(date), timeLabel: _timeLabel(data['startTime'] as String),
+      reason: data['visitReason'] as String, reference: data['reference'] as String,
+      appointmentId: data['appointmentId'] as String, status: data['status'] as String,
+      attendanceQrPayload: attendance?['payload'] as String?,
+      attendanceQrState: attendance?['state'] as String? ?? 'UNAVAILABLE',
+      attendanceQrMessage: attendance?['message'] as String? ?? 'Attendance QR is unavailable.',
+      attendanceValidFrom: DateTime.tryParse(attendance?['validFrom'] as String? ?? ''),
+      attendanceValidUntil: DateTime.tryParse(attendance?['validUntil'] as String? ?? ''),
+      checkedInAt: DateTime.tryParse(attendance?['checkedInAt'] as String? ?? ''),
+      decisionMessage: data['decisionMessage'] as String?, clinic: clinic, slot: slot,
     );
   }
 

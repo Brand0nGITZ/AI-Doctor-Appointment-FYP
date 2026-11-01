@@ -22,6 +22,7 @@ public interface AppointmentRepository extends JpaRepository<Appointment, UUID> 
     @Query("select a from Appointment a where a.id = :appointmentId and a.patient.patientRecord.appUser.firebaseUid = :firebaseUid")
     Optional<Appointment> findPatientAppointment(@Param("appointmentId") UUID appointmentId,
                                                  @Param("firebaseUid") String firebaseUid);
+    List<Appointment> findByPatientPatientRecordAppUserFirebaseUidOrderByCreatedAtDesc(String firebaseUid);
     List<Appointment> findByClinicIdAndDoctorStaffIdAndDateAndStatusInOrderByStartTimeAsc(UUID clinicId, UUID doctorStaffId,
                                                                                          LocalDate date, Collection<String> statuses);
     Optional<Appointment> findFirstByClinicIdAndPatientReferenceAndDoctorNameAndDate(UUID clinicId, String reference, String doctorName, LocalDate date);

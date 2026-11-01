@@ -20,14 +20,17 @@ public class MedicalReportService {
     private final MedicalReportStorageService storage;
     private final OcrProcessor ocr;
     private final MedicalDocumentValidator validator;
+    private final MedicalDataExtractor extractor;
 
     public MedicalReportService(MedicalReportRepository reports, PatientRecordRepository patients,
-            MedicalReportStorageService storage, OcrProcessor ocr, MedicalDocumentValidator validator) {
+            MedicalReportStorageService storage, OcrProcessor ocr, MedicalDocumentValidator validator,
+            MedicalDataExtractor extractor) {
         this.reports = reports;
         this.patients = patients;
         this.storage = storage;
         this.ocr = ocr;
         this.validator = validator;
+        this.extractor = extractor;
     }
 
     @Transactional(readOnly = true)
@@ -44,8 +47,11 @@ public class MedicalReportService {
 
     @Transactional
     public MedicalReportResponse upload(ClinicPrincipal principal, MultipartFile file, String title,
-            String provider, LocalDate reportDate, String category) {
+            String provider, LocalDate reportDate, String category, boolean consentToProcess) {
         PatientRecord patient = requirePatient(principal);
+        if (!consentToProcess)
+            throw new ApiException(HttpStatus.BAD_REQUEST,
+                    "Confirm that this report belongs to you and that you consent to OCR processing.");
         validateMetadata(title, provider, reportDate, category);
         String originalName = Optional.ofNullable(file.getOriginalFilename()).filter(name -> !name.isBlank())
                 .orElse("medical-report");
@@ -63,7 +69,7 @@ public class MedicalReportService {
         String path = storage.upload(principal.uid(), file);
         MedicalReport report = reports.save(new MedicalReport(patient, title, provider, reportDate, category,
                 originalName, contentType, file.getSize(), path));
-        report.complete(result.text(), result.structuredData());
+        report.complete(result.text(), extractor.extract(category, result.text(), result.structuredData()));
         return MedicalReportResponse.from(report);
     }
 

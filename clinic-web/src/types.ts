@@ -8,6 +8,14 @@ export interface ClinicProfile {
   accountName: string; accountEmail: string;
 }
 
+export interface ClinicProfileUpdateInput {
+  phone: string; email: string; specialities: string[]; description: string; operatingHours: string;
+}
+
+export interface ClinicScheduleException {
+  date: string; open: boolean; startTime?: string; endTime?: string; note?: string;
+}
+
 export interface ApiErrorBody { message?: string; validationErrors?: Record<string, string> }
 
 export interface AdminIdentity { name: string; email: string; role: 'ADMINISTRATOR' }
@@ -96,6 +104,17 @@ export interface PrescriptionInput { medicationCode: string; dosage: string; qua
 export interface TreatmentInput {
   appointmentId: string; patientReference: string; patientName: string; doctorName: string; visitDate: string;
   diagnosis: string; clinicalNotes: string; consultationFee: number; prescriptions: PrescriptionInput[];
+}
+
+export interface ExtractedMedicalValue {
+  name: string; value: string; unit?: string; referenceRange?: string; flag?: string;
+}
+
+export interface DoctorMedicalReport {
+  id: string; title: string; provider: string; reportDate: string; category: string;
+  originalFilename: string; contentType: string; fileSize: number;
+  status: 'PROCESSING' | 'READY' | 'FAILED'; extractedText?: string; extractedData?: string;
+  errorMessage?: string; createdAt: string;
 }
 
 export interface AnalyticsDashboard {

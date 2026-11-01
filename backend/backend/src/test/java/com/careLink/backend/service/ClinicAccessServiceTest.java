@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import com.careLink.backend.entity.*;
+import com.careLink.backend.dto.ClinicProfileUpdateRequest;
 import com.careLink.backend.exception.ApiException;
 import com.careLink.backend.repository.ClinicStaffRepository;
 import com.careLink.backend.security.ClinicPrincipal;
@@ -36,5 +37,28 @@ class ClinicAccessServiceTest {
     @Test void disabledUserIsDenied() {
         user.setActive(false);
         assertEquals(403, assertThrows(ApiException.class, () -> service.profile(principal)).getStatus().value());
+    }
+
+    @Test void verifiedAdminCanEditPublicProfileWithoutChangingLegalIdentity() {
+        clinic.setVerificationStatus(VerificationStatus.VERIFIED, null);
+        var result = service.updateProfile(principal, new ClinicProfileUpdateRequest(
+                "+60377882211", "hello@clinic.my", List.of("General Practice", "Vaccination"),
+                "Updated public description", "Monday: 08:00-17:00"));
+
+        assertEquals("Clinic", result.name());
+        assertEquals("REG-1", result.registrationNumber());
+        assertEquals("hello@clinic.my", result.email());
+        assertEquals(List.of("General Practice", "Vaccination"), result.specialities());
+    }
+
+    @Test void doctorCannotEditClinicProfile() {
+        clinic.setVerificationStatus(VerificationStatus.VERIFIED, null);
+        when(repository.findByUserFirebaseUid("uid"))
+                .thenReturn(Optional.of(new ClinicStaff(user, clinic, "DOCTOR")));
+        var request = new ClinicProfileUpdateRequest("+60377882211", "hello@clinic.my",
+                List.of("General Practice"), null, "Monday: Closed");
+
+        assertEquals(403, assertThrows(ApiException.class, () -> service.updateProfile(principal, request))
+                .getStatus().value());
     }
 }

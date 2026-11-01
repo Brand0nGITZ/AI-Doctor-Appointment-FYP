@@ -3,6 +3,7 @@ package com.careLink.backend.controller;
 import com.careLink.backend.dto.*;
 import com.careLink.backend.security.ClinicPrincipal;
 import com.careLink.backend.service.ClinicAccessService;
+import jakarta.validation.Valid;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -13,6 +14,12 @@ public class ClinicController {
 
     @GetMapping("/api/clinics/me")
     ClinicProfileResponse me(@AuthenticationPrincipal ClinicPrincipal principal) { return service.profile(principal); }
+
+    @PatchMapping("/api/clinics/me")
+    ClinicProfileResponse update(@AuthenticationPrincipal ClinicPrincipal principal,
+                                 @Valid @RequestBody ClinicProfileUpdateRequest request) {
+        return service.updateProfile(principal, request);
+    }
 
     @GetMapping("/api/clinics/application-status")
     ApplicationStatusResponse status(@AuthenticationPrincipal ClinicPrincipal principal) { return service.status(principal); }

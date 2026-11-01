@@ -248,6 +248,7 @@ class _UploadMedicalReportScreenState extends State<UploadMedicalReportScreen> {
   PlatformFile? _file;
   DateTime? _reportDate;
   bool _busy = false;
+  bool _consentToProcess = false;
 
   @override
   void dispose() {
@@ -307,6 +308,14 @@ class _UploadMedicalReportScreenState extends State<UploadMedicalReportScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
             content: Text('Select a file and complete its details.')),
+      );
+      return;
+    }
+    if (!_consentToProcess) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content:
+                Text('Confirm consent before uploading this medical report.')),
       );
       return;
     }
@@ -402,7 +411,13 @@ class _UploadMedicalReportScreenState extends State<UploadMedicalReportScreen> {
         Wrap(
           alignment: WrapAlignment.center,
           spacing: 6,
-            children: ['Lab results', 'Imaging', 'Prescriptions', 'Medical certificate', 'Other']
+          children: [
+            'Lab results',
+            'Imaging',
+            'Prescriptions',
+            'Medical certificate',
+            'Other'
+          ]
               .map((type) => ChoiceChip(
                     label: Text(type),
                     selected: _reportType == type,
@@ -463,6 +478,20 @@ class _UploadMedicalReportScreenState extends State<UploadMedicalReportScreen> {
                 style: _label12.copyWith(color: AppTheme.textDark),
               ),
             ],
+          ),
+        ),
+        CheckboxListTile(
+          value: _consentToProcess,
+          onChanged: _busy
+              ? null
+              : (value) => setState(() => _consentToProcess = value ?? false),
+          controlAffinity: ListTileControlAffinity.leading,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+          title: Text('I confirm this report belongs to me.',
+              style: _body14Medium),
+          subtitle: Text(
+            'I consent to CareLink processing its health information using OCR. I understand OCR may make mistakes.',
+            style: _label12,
           ),
         ),
         const SizedBox(height: 12),
@@ -552,10 +581,10 @@ class ReportUploadedScreen extends StatelessWidget {
               Text('What happens next', style: _body14Medium),
               const SizedBox(height: 8),
               Text(
-                '• Virus and file-safety scan\n'
-                '• Secure text indexing for search\n'
-                '• You decide which clinic can view it\n\n'
-                'CareLink does not diagnose from uploaded reports.',
+                '• OCR extracts readable text from the document\n'
+                '• Laboratory values are shown as unverified results\n'
+                '• The original file remains in private storage\n\n'
+                'CareLink does not diagnose from uploaded reports. Always compare OCR results with the original.',
                 style: _body14,
               ),
             ],
@@ -653,6 +682,59 @@ class MedicalReportDetailsScreen extends StatelessWidget {
           meta: record.metadata,
         ),
         const SizedBox(height: 12),
+        if (record.extractedValues.isNotEmpty) ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(18),
+            decoration: _cardDecoration(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('EXTRACTED LABORATORY VALUES', style: _body14Medium),
+                const SizedBox(height: 6),
+                Text(
+                    'Unverified OCR results — compare every value with the original report.',
+                    style: _label12.copyWith(color: AppTheme.textMuted)),
+                const SizedBox(height: 12),
+                ...record.extractedValues.map((value) => Container(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      decoration: const BoxDecoration(
+                        border: Border(
+                            bottom: BorderSide(color: Color(0xFFE5E7EB))),
+                      ),
+                      child: Row(children: [
+                        Expanded(
+                            child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(value.name, style: _body14Medium),
+                            if (value.referenceRange != null)
+                              Text('Reference: ${value.referenceRange}',
+                                  style: _label12),
+                          ],
+                        )),
+                        Text(
+                            '${value.value}${value.unit == null ? '' : ' ${value.unit}'}',
+                            style: _body14Medium),
+                        if (value.flag != null) ...[
+                          const SizedBox(width: 8),
+                          CareLinkStatusBadge(
+                            label: value.flag!,
+                            backgroundColor: value.flag == 'NORMAL'
+                                ? const Color(0xFFECFDF5)
+                                : const Color(0xFFFFF7ED),
+                            foregroundColor: value.flag == 'NORMAL'
+                                ? const Color(0xFF15803D)
+                                : const Color(0xFFC2410C),
+                          ),
+                        ],
+                      ]),
+                    )),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         Container(
           constraints: const BoxConstraints(minHeight: 270),
           padding: const EdgeInsets.all(18),

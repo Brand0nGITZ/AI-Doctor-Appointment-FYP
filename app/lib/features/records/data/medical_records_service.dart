@@ -44,6 +44,7 @@ class MedicalRecordsService {
       'provider': provider,
       'reportDate': _isoDate(reportDate),
       'category': category,
+      'consentToProcess': true,
     });
     final response = await _dio.post<Map<String, dynamic>>('/api/v1/records',
         data: form, options: await _options());

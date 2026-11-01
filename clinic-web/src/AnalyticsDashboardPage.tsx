@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import axios from 'axios'
 import { api } from './api'
 import { ClinicLayout } from './ClinicLayout'
+import { useAuth } from './AuthContext'
+import { exportAnalyticsCsv, exportAnalyticsPdf } from './analyticsExport'
 import type { AnalyticsDashboard, ApiErrorBody } from './types'
 
 function isoDate(date: Date) {
@@ -16,6 +18,7 @@ function currency(value: number) {
 }
 
 export function AnalyticsDashboardPage() {
+  const { profile } = useAuth()
   const defaults = useMemo(() => {
     const to = new Date(); const from = new Date(to); from.setDate(to.getDate() - 13)
     return { from: isoDate(from), to: isoDate(to) }
@@ -24,6 +27,18 @@ export function AnalyticsDashboardPage() {
   const [data, setData] = useState<AnalyticsDashboard | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [exporting, setExporting] = useState<'pdf' | 'csv' | ''>('')
+
+  async function exportReport(format: 'pdf' | 'csv') {
+    if (!data) return
+    setExporting(format); setError('')
+    try {
+      if (format === 'csv') exportAnalyticsCsv(data, profile?.name || 'Clinic')
+      else await exportAnalyticsPdf(data, profile?.name || 'Clinic')
+    } catch {
+      setError(`The ${format.toUpperCase()} report could not be generated.`)
+    } finally { setExporting('') }
+  }
 
   const load = useCallback(async () => {
     if (!range.from || !range.to || range.to < range.from) { setError('Choose a valid date range.'); return }
@@ -54,7 +69,10 @@ export function AnalyticsDashboardPage() {
       <div className="analytics-controls">
         <label><span>From</span><input type="date" value={range.from} onChange={event => setRange({ ...range, from: event.target.value })} /></label>
         <label><span>To</span><input type="date" value={range.to} onChange={event => setRange({ ...range, to: event.target.value })} /></label>
-        <button type="button" className="secondary" disabled title="Export will be added after the prototype milestone">Export report</button>
+        <div className="analytics-export-actions" aria-label="Export analytics report">
+          <button type="button" className="secondary" disabled={!data || Boolean(exporting)} onClick={() => void exportReport('csv')}>{exporting === 'csv' ? 'Preparing...' : 'Export CSV'}</button>
+          <button type="button" className="primary" disabled={!data || Boolean(exporting)} onClick={() => void exportReport('pdf')}>{exporting === 'pdf' ? 'Preparing...' : 'Export PDF'}</button>
+        </div>
       </div>
     </header>
     {error ? <div className="alert error analytics-alert">{error}</div> : null}

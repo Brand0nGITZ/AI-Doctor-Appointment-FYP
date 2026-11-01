@@ -19,7 +19,8 @@ class AppointmentSlotServiceTest {
     AppointmentSlotRepository slots = mock(AppointmentSlotRepository.class);
     ClinicStaffRepository staff = mock(ClinicStaffRepository.class);
     ClinicAccessService access = mock(ClinicAccessService.class);
-    AppointmentSlotService service = new AppointmentSlotService(slots, staff, access);
+    ClinicScheduleService schedule = mock(ClinicScheduleService.class);
+    AppointmentSlotService service = new AppointmentSlotService(slots, staff, access, schedule);
     ClinicPrincipal principal = new ClinicPrincipal("uid", "clinic@example.com");
     AppUser user = new AppUser("uid", "clinic@example.com", "Admin", "+6012");
     Clinic clinic = new Clinic("Clinic", "REG-1", "+6012", "clinic@example.com", "Address", "City", "State", "50000",
@@ -57,7 +58,9 @@ class AppointmentSlotServiceTest {
         AppointmentSlotRequest request = request("Dr. Daniel Lee", LocalTime.of(10, 0), LocalTime.of(10, 30));
         ApiException error = assertThrows(ApiException.class, () -> service.create(principal, request));
         assertEquals(409, error.getStatus().value());
-        assertTrue(error.getMessage().contains("overlapping"));
+        assertTrue(error.getMessage().contains("15-minute buffer"));
+        verify(slots).hasOverlap(clinic.getId(), request.date(), "Dr. Daniel Lee",
+                LocalTime.of(9, 45), LocalTime.of(10, 45), new UUID(0L, 0L));
     }
 
     @Test

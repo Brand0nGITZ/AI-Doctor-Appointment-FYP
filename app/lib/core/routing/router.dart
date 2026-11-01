@@ -139,7 +139,7 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
           builder: (context, state) => state.extra is AppointmentDraft
               ? AppointmentDetailsScreen(
                   appointment: state.extra! as AppointmentDraft)
-              : const BookingScreen(),
+              : const AppointmentDetailsScreen(),
         ),
         GoRoute(
           path: '/appointments/reschedule',

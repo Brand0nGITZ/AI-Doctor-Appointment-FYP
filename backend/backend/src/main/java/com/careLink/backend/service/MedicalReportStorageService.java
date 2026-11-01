@@ -55,6 +55,18 @@ public class MedicalReportStorageService {
         }
     }
 
+    public byte[] download(String path) {
+        try {
+            byte[] content = client.get().uri(projectUrl + "/storage/v1/object/" + bucket + "/" + encode(path))
+                    .header("apikey", key).header(HttpHeaders.AUTHORIZATION, "Bearer " + key)
+                    .retrieve().body(byte[].class);
+            if (content == null) throw new IllegalStateException("Empty storage response");
+            return content;
+        } catch (Exception exception) {
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "Medical report file could not be opened.");
+        }
+    }
+
     public String validateAndGetContentType(MultipartFile file) {
         if (file.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "Select a medical report file.");
         if (file.getSize() > 10L * 1024 * 1024)
@@ -63,7 +75,32 @@ public class MedicalReportStorageService {
         if (!Set.of(MediaType.APPLICATION_PDF_VALUE, MediaType.IMAGE_JPEG_VALUE, MediaType.IMAGE_PNG_VALUE)
                 .contains(resolvedType))
             throw new ApiException(HttpStatus.BAD_REQUEST, "Medical report must be a PDF, JPEG, or PNG file.");
+        if (!hasExpectedSignature(file, resolvedType))
+            throw new ApiException(HttpStatus.BAD_REQUEST,
+                    "The selected file content does not match its PDF, JPEG, or PNG format.");
         return resolvedType;
+    }
+
+    private boolean hasExpectedSignature(MultipartFile file, String contentType) {
+        try (var input = file.getInputStream()) {
+            byte[] header = input.readNBytes(8);
+            return switch (contentType) {
+                case MediaType.APPLICATION_PDF_VALUE -> startsWith(header, new int[] {0x25, 0x50, 0x44, 0x46, 0x2D});
+                case MediaType.IMAGE_PNG_VALUE -> startsWith(header,
+                        new int[] {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A});
+                case MediaType.IMAGE_JPEG_VALUE -> startsWith(header, new int[] {0xFF, 0xD8, 0xFF});
+                default -> false;
+            };
+        } catch (Exception exception) {
+            return false;
+        }
+    }
+
+    private boolean startsWith(byte[] content, int[] signature) {
+        if (content.length < signature.length) return false;
+        for (int index = 0; index < signature.length; index++)
+            if ((content[index] & 0xFF) != signature[index]) return false;
+        return true;
     }
 
     String contentType(MultipartFile file) {

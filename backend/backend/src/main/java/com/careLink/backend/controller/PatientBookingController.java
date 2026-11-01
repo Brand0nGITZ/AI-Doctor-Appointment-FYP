@@ -40,6 +40,11 @@ public class PatientBookingController {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.book(principal, request));
     }
 
+    @GetMapping("/appointments")
+    List<PatientBookingResponse> appointments(@AuthenticationPrincipal ClinicPrincipal principal) {
+        return service.appointments(principal);
+    }
+
     @PatchMapping("/appointments/{appointmentId}/cancel")
     PatientBookingResponse cancel(@AuthenticationPrincipal ClinicPrincipal principal,
                                   @PathVariable UUID appointmentId) {

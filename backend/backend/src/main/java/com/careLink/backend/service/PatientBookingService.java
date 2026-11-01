@@ -26,16 +26,19 @@ public class PatientBookingService {
     private final ClinicPatientRepository clinicPatients;
     private final AiConsultationRepository consultations;
     private final AttendanceQrService attendanceQr;
+    private final ClinicScheduleService schedule;
 
     public PatientBookingService(AppointmentSlotRepository slots, AppointmentRepository appointments,
                                  PatientRecordRepository patientRecords, ClinicPatientRepository clinicPatients,
-                                 AiConsultationRepository consultations, AttendanceQrService attendanceQr) {
+                                 AiConsultationRepository consultations, AttendanceQrService attendanceQr,
+                                 ClinicScheduleService schedule) {
         this.slots = slots;
         this.appointments = appointments;
         this.patientRecords = patientRecords;
         this.clinicPatients = clinicPatients;
         this.consultations = consultations;
         this.attendanceQr = attendanceQr;
+        this.schedule = schedule;
     }
 
     /**
@@ -50,7 +53,8 @@ public class PatientBookingService {
         DateRange range = validRange(from, to);
         Map<Clinic, List<AppointmentSlot>> byClinic = slots.findAvailableForPatients(
                         range.from(), range.to(), range.today(), range.now())
-                .stream().collect(Collectors.groupingBy(AppointmentSlot::getClinic, LinkedHashMap::new, Collectors.toList()));
+                .stream().filter(schedule::allows)
+                .collect(Collectors.groupingBy(AppointmentSlot::getClinic, LinkedHashMap::new, Collectors.toList()));
         String specialty = triageSessionId == null ? null : completedTriage(principal, triageSessionId).getSpecialist();
         if (specialty == null || EMERGENCY_DEPARTMENT.equals(specialty)) {
             return byClinic.entrySet().stream()
@@ -77,7 +81,7 @@ public class PatientBookingService {
         requirePatient(principal);
         DateRange range = validRange(from, to);
         return slots.findAvailableForPatientClinic(clinicId, range.from(), range.to(), range.today(), range.now())
-                .stream().map(PatientSlotResponse::from).toList();
+                .stream().filter(schedule::allows).map(PatientSlotResponse::from).toList();
     }
 
     @Transactional
@@ -115,6 +119,7 @@ public class PatientBookingService {
                 || slot.getDate().isBefore(current.toLocalDate())
                 || (slot.getDate().equals(current.toLocalDate()) && !slot.getStartTime().isAfter(current.toLocalTime())))
             throw new ApiException(HttpStatus.CONFLICT, "That appointment slot is no longer available. Choose another time.");
+        schedule.requireAllows(clinic, slot.getDate(), slot.getStartTime(), slot.getEndTime());
 
         AppUser user = patientRecord.getAppUser();
         ClinicPatient clinicPatient = clinicPatients.findByClinicIdAndIcNumber(clinic.getId(), patientRecord.getIcNumber())
@@ -161,6 +166,14 @@ public class PatientBookingService {
         Appointment appointment = appointments.findPatientAppointment(appointmentId, principal.uid())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "The appointment was not found."));
         return PatientBookingResponse.from(appointment, appointment.getClinic(), attendanceQr.patientQr(appointment));
+    }
+
+    @Transactional(readOnly = true)
+    public List<PatientBookingResponse> appointments(ClinicPrincipal principal) {
+        requirePatient(principal);
+        return appointments.findByPatientPatientRecordAppUserFirebaseUidOrderByCreatedAtDesc(principal.uid()).stream()
+                .map(appointment -> PatientBookingResponse.from(appointment, appointment.getClinic(), attendanceQr.patientQr(appointment)))
+                .toList();
     }
 
     private PatientRecord requirePatient(ClinicPrincipal principal) {

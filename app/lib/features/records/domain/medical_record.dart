@@ -1,3 +1,30 @@
+import 'dart:convert';
+
+class ExtractedMedicalValue {
+  const ExtractedMedicalValue({
+    required this.name,
+    required this.value,
+    this.unit,
+    this.referenceRange,
+    this.flag,
+  });
+
+  final String name;
+  final String value;
+  final String? unit;
+  final String? referenceRange;
+  final String? flag;
+
+  factory ExtractedMedicalValue.fromJson(Map<String, dynamic> json) =>
+      ExtractedMedicalValue(
+        name: json['name'] as String? ?? 'Result',
+        value: json['value'] as String? ?? '',
+        unit: json['unit'] as String?,
+        referenceRange: json['referenceRange'] as String?,
+        flag: json['flag'] as String?,
+      );
+}
+
 class MedicalRecord {
   const MedicalRecord({
     required this.id,
@@ -10,6 +37,7 @@ class MedicalRecord {
     required this.status,
     this.extractedText,
     this.errorMessage,
+    this.extractedValues = const [],
   });
 
   final String id;
@@ -22,6 +50,7 @@ class MedicalRecord {
   final String status;
   final String? extractedText;
   final String? errorMessage;
+  final List<ExtractedMedicalValue> extractedValues;
 
   bool get isReady => status == 'READY';
   String get metadata => '$date • $fileType • $fileSize';
@@ -29,6 +58,19 @@ class MedicalRecord {
   factory MedicalRecord.fromJson(Map<String, dynamic> json) {
     final filename = json['originalFilename'] as String? ?? 'report';
     final bytes = (json['fileSize'] as num?)?.toInt() ?? 0;
+    final extractedValues = <ExtractedMedicalValue>[];
+    final extractedData = json['extractedData'] as String?;
+    if (extractedData != null && extractedData.isNotEmpty) {
+      try {
+        final structured = jsonDecode(extractedData) as Map<String, dynamic>;
+        extractedValues.addAll(
+            (structured['values'] as List<dynamic>? ?? const [])
+                .whereType<Map<String, dynamic>>()
+                .map(ExtractedMedicalValue.fromJson));
+      } catch (_) {
+        // Older records can contain raw OCR JSON without structured values.
+      }
+    }
     return MedicalRecord(
       id: json['id'] as String? ?? '',
       title: json['title'] as String? ?? filename,
@@ -40,6 +82,7 @@ class MedicalRecord {
       status: json['status'] as String? ?? 'PROCESSING',
       extractedText: json['extractedText'] as String?,
       errorMessage: json['errorMessage'] as String?,
+      extractedValues: extractedValues,
     );
   }
 

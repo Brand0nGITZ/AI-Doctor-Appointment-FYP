@@ -83,6 +83,15 @@ public class Clinic {
     public boolean isActive() { return active; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
+    public void updateProfile(String phone, String email, List<String> specialities, String description,
+                              String operatingHours) {
+        this.phone = phone.trim();
+        this.email = email.trim().toLowerCase();
+        this.specialities = String.join(",", specialities.stream().map(String::trim).toList());
+        this.description = description == null || description.isBlank() ? null : description.trim();
+        this.operatingHours = operatingHours.trim();
+        this.updatedAt = Instant.now();
+    }
     public void setVerificationStatus(VerificationStatus status, String rejectionReason) {
         this.verificationStatus = status;
         this.rejectionReason = rejectionReason;

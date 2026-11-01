@@ -19,8 +19,9 @@ export function DoctorDashboardPage() {
   async function start(appointmentId: string) {
     setBusyId(appointmentId); setError('')
     try {
-      setData((await api.post<DoctorDashboard>(`/api/doctor-dashboard/appointments/${appointmentId}/start`)).data)
-      navigate(`/doctor/consultation?appointmentId=${appointmentId}`)
+      const updated = (await api.post<DoctorDashboard>(`/api/doctor-dashboard/appointments/${appointmentId}/start`)).data
+      setData(updated)
+      navigate(`/doctor/consultation?appointmentId=${updated.currentPatient?.id || appointmentId}`)
     } catch (caught) {
       setError(axios.isAxiosError<ApiErrorBody>(caught) ? caught.response?.data?.message || 'Consultation could not be started.' : 'Consultation could not be started.')
     } finally { setBusyId('') }
@@ -32,7 +33,7 @@ export function DoctorDashboardPage() {
     <p>{data?.clinicName} · Only approved appointments assigned to you are shown.</p>
     {error && <div className="alert error">{error}</div>}
     <div className="doctor-stats"><article><span>Total today</span><strong>{data?.total ?? '—'}</strong></article><article><span>Waiting</span><strong>{data?.waiting ?? '—'}</strong></article><article><span>Completed</span><strong>{data?.completed ?? '—'}</strong></article></div>
-    <section className="current-patient-card"><span className="eyebrow">Current patient</span>{data?.currentPatient ? <><h2>{data.currentPatient.patientName}</h2><p>{data.currentPatient.visitReason}</p><small>Queue {data.currentPatient.queueNumber} · {data.currentPatient.date} at {data.currentPatient.startTime.slice(0, 5)} · {data.currentPatient.phone}</small><button className="primary" onClick={() => navigate(`/doctor/consultation?appointmentId=${data.currentPatient?.id}`)}>Continue diagnosis & prescription</button></> : <><h2>No consultation in progress</h2><p>Start the next patient from your queue below.</p></>}</section>
-    <section className="doctor-appointments"><h2>Today’s patient queue</h2>{activeQueue.length === 0 ? <p>No patients are waiting.</p> : activeQueue.map(item => <article key={item.id}><time>{item.startTime.slice(0,5)}</time><div><strong>{item.patientName}</strong><span>{item.visitReason}</span><small>Queue {item.queueNumber} · {item.phone}</small></div><em>{item.status.replace('_',' ')}</em>{item.status === 'WAITING' && <button className="primary compact-button" disabled={Boolean(busyId) || Boolean(data?.currentPatient)} onClick={() => void start(item.id)}>{busyId === item.id ? 'Starting…' : 'Start consultation'}</button>}</article>)}</section>
+    <section className="current-patient-card"><span className="eyebrow">Current patient</span>{data?.currentPatient ? <><h2>{data.currentPatient.patientName}</h2><p>{data.currentPatient.visitReason}</p><small>Queue {data.currentPatient.queueNumber} · {data.currentPatient.date} at {data.currentPatient.startTime.slice(0, 5)} · {data.currentPatient.phone}</small><button type="button" className="primary" onClick={() => navigate(`/doctor/consultation?appointmentId=${data.currentPatient?.id}`)}>Continue diagnosis & prescription</button></> : <><h2>No consultation in progress</h2><p>Start the next patient from your queue below.</p></>}</section>
+    <section className="doctor-appointments"><h2>Today’s patient queue</h2>{activeQueue.length === 0 ? <p>No patients are waiting.</p> : activeQueue.map(item => <article key={item.id}><time>{item.startTime.slice(0,5)}</time><div><strong>{item.patientName}</strong><span>{item.visitReason}</span><small>Queue {item.queueNumber} · {item.phone}</small></div><em>{item.status.replace('_',' ')}</em>{item.status === 'IN_CONSULTATION' ? <button type="button" className="primary compact-button" onClick={() => navigate(`/doctor/consultation?appointmentId=${item.id}`)}>Continue consultation</button> : item.status === 'WAITING' ? <button type="button" className="primary compact-button" title={data?.currentPatient ? 'Complete the current consultation before starting another patient.' : undefined} disabled={Boolean(busyId) || Boolean(data?.currentPatient)} onClick={() => void start(item.id)}>{busyId === item.id ? 'Starting…' : data?.currentPatient ? 'Current consultation active' : 'Start consultation'}</button> : null}</article>)}</section>
   </section></DoctorLayout>
 }

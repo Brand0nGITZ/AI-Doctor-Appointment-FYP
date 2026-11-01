@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import axios from 'axios'
 import { api } from './api'
 import { DoctorLayout } from './DoctorLayout'
-import type { ApiErrorBody, MedicationOption, Treatment, TreatmentCatalog, TreatmentInput } from './types'
+import type { ApiErrorBody, DoctorMedicalReport, ExtractedMedicalValue, MedicationOption, Treatment, TreatmentCatalog, TreatmentInput } from './types'
 
 const money = new Intl.NumberFormat('en-MY', { style: 'currency', currency: 'MYR' })
 
@@ -23,6 +23,18 @@ function consultationForm(catalog: TreatmentCatalog): TreatmentInput {
   }
 }
 
+function extractedValues(report: DoctorMedicalReport): ExtractedMedicalValue[] {
+  if (!report.extractedData) return []
+  try {
+    const parsed = JSON.parse(report.extractedData) as { values?: ExtractedMedicalValue[] }
+    return Array.isArray(parsed.values) ? parsed.values : []
+  } catch { return [] }
+}
+
+function displaySize(bytes: number) {
+  return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.ceil(bytes / 1024))} KB`
+}
+
 export function TreatmentManagementPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
@@ -33,15 +45,28 @@ export function TreatmentManagementPage() {
   const [loading, setLoading] = useState(Boolean(appointmentId))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [reports, setReports] = useState<DoctorMedicalReport[]>([])
+  const [reportError, setReportError] = useState('')
+  const [openingReport, setOpeningReport] = useState('')
 
   useEffect(() => {
     if (!appointmentId) return
     let active = true
     setLoading(true); setError('')
-    api.get<TreatmentCatalog>('/api/treatments/catalog', { params: { appointmentId } })
-      .then(response => { if (active) { setCatalog(response.data); setForm(consultationForm(response.data)) } })
-      .catch(caught => { if (active) setError(message(caught)) })
-      .finally(() => { if (active) setLoading(false) })
+    Promise.allSettled([
+      api.get<TreatmentCatalog>('/api/treatments/catalog', { params: { appointmentId } }),
+      api.get<DoctorMedicalReport[]>(`/api/doctor-consultations/${appointmentId}/medical-reports`),
+    ]).then(([catalogResult, reportResult]) => {
+      if (!active) return
+      if (catalogResult.status === 'fulfilled') {
+        setCatalog(catalogResult.value.data); setForm(consultationForm(catalogResult.value.data))
+      } else setError(message(catalogResult.reason))
+      if (reportResult.status === 'fulfilled') setReports(reportResult.value.data)
+      else {
+        const detail = axios.isAxiosError<ApiErrorBody>(reportResult.reason) ? reportResult.reason.response?.data?.message : undefined
+        setReportError(detail || 'Medical reports could not be loaded.')
+      }
+    }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [appointmentId])
 
@@ -93,6 +118,21 @@ export function TreatmentManagementPage() {
     finally { setBusy(false) }
   }
 
+  async function openReport(report: DoctorMedicalReport) {
+    if (!appointmentId) return
+    setOpeningReport(report.id); setReportError('')
+    try {
+      const response = await api.get<Blob>(`/api/doctor-consultations/${appointmentId}/medical-reports/${report.id}/file`, { responseType: 'blob' })
+      const url = URL.createObjectURL(response.data)
+      const opened = window.open(url, '_blank', 'noopener,noreferrer')
+      if (!opened) setReportError('Allow pop-ups to open the original medical report.')
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    } catch (caught) {
+      const detail = axios.isAxiosError<ApiErrorBody>(caught) ? caught.response?.data?.message : undefined
+      setReportError(detail || 'The report could not be opened.')
+    } finally { setOpeningReport('') }
+  }
+
   if (!appointmentId) return <DoctorLayout><section className="treatment-page consultation-empty">
     <span className="eyebrow">Consultation flow</span><h1>No patient is currently selected</h1>
     <p>Return to your patient queue and call a patient before opening diagnosis and prescription.</p>
@@ -117,6 +157,22 @@ export function TreatmentManagementPage() {
           <small>{patient.appointmentDate} at {patient.appointmentTime} · {patient.bookingSource === 'ONLINE' ? 'Online booking' : 'Walk-in'}</small>
           <em>Reason: {patient.visitReason}</em>
         </div></div>
+        <section className="patient-medical-reports">
+          <div className="card-heading"><div><span className="eyebrow">Patient uploads</span><h2>Medical reports</h2></div><strong>{reports.length} report{reports.length === 1 ? '' : 's'}</strong></div>
+          <p className="report-access-note">Available only to you while this consultation is active. Clinic administrators cannot view these files.</p>
+          {reportError ? <div className="alert error">{reportError}</div> : null}
+          {!reportError && reports.length === 0 ? <div className="report-empty"><strong>No uploaded medical reports</strong><span>This patient has not shared a report through the mobile app.</span></div> : null}
+          <div className="consultation-reports">{reports.map(report => {
+            const values = extractedValues(report)
+            return <article className="consultation-report" key={report.id}>
+              <div className="report-title"><div><strong>{report.title}</strong><span>{report.provider} · {report.reportDate} · {report.category} · {displaySize(report.fileSize)}</span></div><button type="button" className="secondary compact-button" disabled={openingReport === report.id} onClick={() => void openReport(report)}>{openingReport === report.id ? 'Opening…' : 'Open original'}</button></div>
+              {report.status === 'PROCESSING' ? <p className="report-processing">OCR processing is still in progress.</p> : null}
+              {report.status === 'FAILED' ? <p className="report-failed">{report.errorMessage || 'OCR processing failed. The original file is still available.'}</p> : null}
+              {values.length ? <div className="medical-values">{values.map((value, index) => <div key={`${value.name}-${index}`}><span>{value.name}</span><strong>{value.value} {value.unit || ''}</strong><small>{value.referenceRange ? `Reference ${value.referenceRange}` : 'No reference range'}</small>{value.flag ? <em className={`value-flag ${value.flag.toLowerCase()}`}>{value.flag}</em> : null}</div>)}</div> : null}
+              {report.extractedText ? <details><summary>View extracted OCR text</summary><pre>{report.extractedText}</pre></details> : null}
+            </article>
+          })}</div>
+        </section>
         <div className="consultation-fields">
           <label className="field-full"><span>Diagnosis</span><input required maxLength={300} placeholder="e.g. Acute upper respiratory infection" value={form.diagnosis} onChange={event => setForm({ ...form, diagnosis: event.target.value })} /></label>
           <label className="field-full"><span>Clinical notes</span><textarea maxLength={4000} placeholder="Symptoms, examination findings and treatment advice" value={form.clinicalNotes} onChange={event => setForm({ ...form, clinicalNotes: event.target.value })} /></label>
@@ -138,9 +194,9 @@ export function TreatmentManagementPage() {
         })}</div>
       </section>
 
-      <aside className="consultation-card payment-card"><span className="eyebrow">Treatment summary</span><h2>Final treatment price</h2>
+      <aside className="consultation-card price-card"><span className="eyebrow">Treatment summary</span><h2>Final treatment price</h2>
         <label><span>Consultation fee (RM)</span><input type="number" min="0" max="99999.99" step="0.01" required value={form.consultationFee} onChange={event => setForm({ ...form, consultationFee: Number(event.target.value) })} /></label>
-        <dl><div><dt>Medication subtotal</dt><dd>{money.format(medicationSubtotal)}</dd></div><div className="total-row"><dt>Total amount</dt><dd>{money.format(total)}</dd></div></dl>
+        <dl><div><dt>Medication subtotal</dt><dd>{money.format(medicationSubtotal)}</dd></div><div className="grand-total"><dt>Total amount</dt><dd>{money.format(total)}</dd></div></dl>
         <p>Completing this consultation closes the queue entry and updates clinic analytics.</p>
         <button className="primary complete-treatment" disabled={busy}>{busy ? 'Completing…' : 'Complete consultation'}</button>
       </aside>

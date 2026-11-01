@@ -405,9 +405,11 @@ class AppointmentDetailsScreen extends StatefulWidget {
   const AppointmentDetailsScreen({
     super.key,
     this.appointment = AppointmentDraft.sample,
+    this.service,
   });
 
   final AppointmentDraft appointment;
+  final BookingService? service;
 
   @override
   State<AppointmentDetailsScreen> createState() =>
@@ -415,15 +417,18 @@ class AppointmentDetailsScreen extends StatefulWidget {
 }
 
 class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
-  final BookingService _bookingService = BookingService();
+  late final BookingService _bookingService;
   late AppointmentDraft _appointment;
   Timer? _refreshTimer;
   bool _refreshing = false;
+  bool _loadingLatest = false;
+  bool _noAppointment = false;
   String? _refreshError;
 
   @override
   void initState() {
     super.initState();
+    _bookingService = widget.service ?? BookingService();
     _appointment = widget.appointment;
     if (_appointment.appointmentId != null) {
       _refresh();
@@ -431,6 +436,26 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
         const Duration(seconds: 5),
         (_) => _refresh(silent: true),
       );
+    } else {
+      _loadLatest();
+    }
+  }
+
+  Future<void> _loadLatest() async {
+    setState(() => _loadingLatest = true);
+    try {
+      final latest = await _bookingService.latestAppointment();
+      if (!mounted) return;
+      if (latest == null) {
+        setState(() => _noAppointment = true);
+        return;
+      }
+      setState(() => _appointment = latest);
+      _refreshTimer = Timer.periodic(const Duration(seconds: 5), (_) => _refresh(silent: true));
+    } catch (_) {
+      if (mounted) setState(() => _refreshError = 'Could not load your latest appointment.');
+    } finally {
+      if (mounted) setState(() => _loadingLatest = false);
     }
   }
 
@@ -469,18 +494,26 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Clinic check-in QR'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            QrImageView(
-                data: payload, size: 220, backgroundColor: Colors.white),
-            const SizedBox(height: 12),
-            Text(_appointment.reference,
-                style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
-            const SizedBox(height: 8),
-            Text('Valid only during ${_appointment.timeLabel}',
-                textAlign: TextAlign.center, style: _body14),
-          ],
+        content: SizedBox(
+          width: 260,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox.square(
+                dimension: 220,
+                child: QrImageView(
+                  data: payload,
+                  backgroundColor: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(_appointment.reference,
+                  style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
+              const SizedBox(height: 8),
+              Text('Valid only during ${_appointment.timeLabel}',
+                  textAlign: TextAlign.center, style: _body14),
+            ],
+          ),
         ),
       ),
     );
@@ -488,6 +521,23 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_loadingLatest) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (_noAppointment) {
+      return _BookingPage(
+        title: 'Appointment details',
+        children: [
+          const SizedBox(height: 40),
+          const Icon(Icons.event_busy_outlined, size: 58, color: Color(0xFF8291A5)),
+          const SizedBox(height: 16),
+          Text('No appointments yet', textAlign: TextAlign.center, style: _heading20),
+          const SizedBox(height: 8),
+          Text('Book an appointment first, then the clinic decision and attendance QR will appear here.',
+              textAlign: TextAlign.center, style: _body14),
+        ],
+      );
+    }
     final appointment = _appointment;
     final qrAvailable = appointment.attendanceQrPayload != null &&
         appointment.attendanceQrState == 'AVAILABLE';
@@ -510,6 +560,15 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
           const SizedBox(height: 10),
           Text(_refreshError!,
               style: _body14.copyWith(color: Colors.red.shade700)),
+        ],
+        if (appointment.decisionMessage != null && appointment.decisionMessage!.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: const Color(0xFFFDECEC), borderRadius: BorderRadius.circular(12)),
+            child: Text('Clinic message: ${appointment.decisionMessage!}', style: _body14),
+          ),
         ],
         const SizedBox(height: 13),
         Container(

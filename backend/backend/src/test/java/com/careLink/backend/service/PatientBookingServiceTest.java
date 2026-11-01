@@ -24,14 +24,16 @@ class PatientBookingServiceTest {
     ClinicPatientRepository clinicPatients = mock(ClinicPatientRepository.class);
     AiConsultationRepository consultations = mock(AiConsultationRepository.class);
     AttendanceQrService attendanceQr = mock(AttendanceQrService.class);
+    ClinicScheduleService schedule = mock(ClinicScheduleService.class);
     PatientBookingService service = new PatientBookingService(slots, appointments, patientRecords, clinicPatients,
-            consultations, attendanceQr);
+            consultations, attendanceQr, schedule);
     ClinicPrincipal principal = new ClinicPrincipal("patient-uid", "patient@example.com");
     PatientRecord patientRecord = mock(PatientRecord.class);
     AppUser appUser = mock(AppUser.class);
 
     @BeforeEach
     void activePatient() {
+        when(schedule.allows(any(AppointmentSlot.class))).thenReturn(true);
         when(patientRecords.findByAppUserFirebaseUid("patient-uid")).thenReturn(Optional.of(patientRecord));
         when(patientRecord.getId()).thenReturn(21L);
         when(patientRecord.getIcNumber()).thenReturn("900101-14-1001");

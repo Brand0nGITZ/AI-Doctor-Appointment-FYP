@@ -29,6 +29,14 @@ public class ClinicAccessService {
         return new DashboardSummaryResponse(clinic.getId(), clinic.getName(), "Your verified clinic dashboard is ready.");
     }
 
+    @Transactional
+    public ClinicProfileResponse updateProfile(ClinicPrincipal principal, ClinicProfileUpdateRequest request) {
+        Clinic clinic = verifiedAdminMembership(principal).getClinic();
+        clinic.updateProfile(request.phone(), request.email(), request.specialities(), request.description(),
+                request.operatingHours());
+        return ClinicProfileResponse.from(clinic);
+    }
+
     @Transactional(readOnly = true)
     public Clinic verifiedClinic(ClinicPrincipal principal) {
         Clinic clinic = membership(principal).getClinic();

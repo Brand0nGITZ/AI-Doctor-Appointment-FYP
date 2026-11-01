@@ -62,7 +62,11 @@ class ClinicOption {
   /// The triage specialty this clinic matched, when it is a recommendation.
   final String? recommendedFor;
 
-  String get fullAddress => '$address, $postcode $city, $state';
+  String get fullAddress => [
+        address,
+        [postcode, city].where((value) => value.isNotEmpty).join(' '),
+        state,
+      ].where((value) => value.isNotEmpty).join(', ');
   String get specialtyLabel =>
       specialities.isEmpty ? 'General consultation' : specialities.join(', ');
 
@@ -155,6 +159,7 @@ class AppointmentDraft {
     this.attendanceValidFrom,
     this.attendanceValidUntil,
     this.checkedInAt,
+    this.decisionMessage,
   });
 
   final DoctorOption doctor;
@@ -172,6 +177,7 @@ class AppointmentDraft {
   final DateTime? attendanceValidFrom;
   final DateTime? attendanceValidUntil;
   final DateTime? checkedInAt;
+  final String? decisionMessage;
 
   String get clinicName => clinic?.name ?? 'Kuala Lumpur Family Clinic';
   String get clinicAddress =>

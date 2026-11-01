@@ -31,8 +31,9 @@ public class MedicalReportController {
     @ResponseStatus(HttpStatus.CREATED)
     public MedicalReportResponse upload(@AuthenticationPrincipal ClinicPrincipal principal,
             @RequestPart MultipartFile file, @RequestParam String title, @RequestParam String provider,
-            @RequestParam LocalDate reportDate, @RequestParam String category) {
-        return service.upload(principal, file, title, provider, reportDate, category);
+            @RequestParam LocalDate reportDate, @RequestParam String category,
+            @RequestParam(defaultValue = "false") boolean consentToProcess) {
+        return service.upload(principal, file, title, provider, reportDate, category, consentToProcess);
     }
 
     @PatchMapping("/{id}")
