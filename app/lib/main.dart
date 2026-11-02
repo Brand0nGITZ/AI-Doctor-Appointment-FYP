@@ -1,7 +1,9 @@
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:patient_app/core/routing/router.dart';
+import 'package:patient_app/core/services/push_notification_service.dart';
 import 'package:patient_app/core/theme/theme.dart';
 import 'package:patient_app/features/auth/presentation/auth_provider.dart';
 import 'package:go_router/go_router.dart';
@@ -23,20 +25,66 @@ class MyApp extends StatefulWidget {
 class _MyAppState extends State<MyApp> {
   late final AuthProvider _auth;
   late final GoRouter _router;
+  final _push = PushNotificationService();
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
+  bool _pushStarted = false;
 
   @override
   void initState() {
     super.initState();
-    _auth = AuthProvider();
+    _auth = AuthProvider(beforeLogout: _stopPush);
     _router = createAppRouter(_auth);
+    _auth.addListener(_syncPush);
     _auth.restore();
   }
 
   @override
   void dispose() {
+    _auth.removeListener(_syncPush);
+    _push.stopListening();
     _router.dispose();
     _auth.dispose();
     super.dispose();
+  }
+
+  void _syncPush() {
+    final signedIn = _auth.currentUser != null;
+    if (signedIn && !_pushStarted) {
+      _pushStarted = true;
+      _push
+          .start(onForeground: _showForegroundReminder, onOpened: _openReminder)
+          .catchError((Object error) =>
+              debugPrint('Push notifications unavailable: $error'));
+    } else if (!signedIn) {
+      _pushStarted = false;
+    }
+  }
+
+  Future<void> _stopPush() async {
+    _pushStarted = false;
+    await _push.stop();
+  }
+
+  /// Android shows nothing for a message that arrives while the app is open,
+  /// so show it in the app instead.
+  void _showForegroundReminder(RemoteMessage message) {
+    final title = message.notification?.title;
+    if (title == null) return;
+    _messenger.currentState?.showSnackBar(SnackBar(
+      content: Text('$title\n${message.notification?.body ?? ''}'),
+      duration: const Duration(seconds: 8),
+      // A snack bar with an action otherwise stays until dismissed.
+      persist: false,
+      action: AppointmentReminderDetails.fromData(message.data) == null
+          ? null
+          : SnackBarAction(
+              label: 'View', onPressed: () => _openReminder(message)),
+    ));
+  }
+
+  void _openReminder(RemoteMessage message) {
+    final details = AppointmentReminderDetails.fromData(message.data);
+    if (details != null) _router.push('/reminders/appointment', extra: details);
   }
 
   @override
@@ -50,6 +98,7 @@ class _MyAppState extends State<MyApp> {
         debugShowCheckedModeBanner: false,
         theme: AppTheme.lightTheme,
         routerConfig: _router,
+        scaffoldMessengerKey: _messenger,
       ),
     );
   }

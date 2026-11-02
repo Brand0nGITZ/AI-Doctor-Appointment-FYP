@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:patient_app/features/auth/data/auth_service.dart';
+import 'package:patient_app/features/auth/presentation/auth_provider.dart';
 
 class FakeFirebaseIdentity implements FirebaseIdentityProvider {
   bool signedIn = false;
@@ -126,5 +127,20 @@ void main() {
     await AuthService(dio: Dio(), identity: identity)
         .resetPassword(' patient@example.com ');
     expect(identity.email, ' patient@example.com ');
+  });
+
+  test('unregisters push notifications before the Firebase session ends',
+      () async {
+    final identity = FakeFirebaseIdentity()..signedIn = true;
+    var signedInWhenUnregistering = false;
+    final auth = AuthProvider(
+      service: AuthService(dio: Dio(), identity: identity),
+      beforeLogout: () async => signedInWhenUnregistering = identity.signedIn,
+    );
+
+    await auth.logout();
+
+    expect(signedInWhenUnregistering, isTrue);
+    expect(identity.signedIn, isFalse);
   });
 }

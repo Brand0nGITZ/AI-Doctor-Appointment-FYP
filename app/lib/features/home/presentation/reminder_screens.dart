@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:patient_app/core/services/push_notification_service.dart';
 import 'package:patient_app/core/theme/theme.dart';
 import 'package:patient_app/core/widgets/carelink_ui.dart';
 
 class AppointmentReminderScreen extends StatefulWidget {
-  const AppointmentReminderScreen({super.key});
+  const AppointmentReminderScreen({super.key, this.details, this.service});
+
+  /// The appointment from a tapped reminder; sample content is shown without it.
+  final AppointmentReminderDetails? details;
+  final PushNotificationService? service;
 
   @override
   State<AppointmentReminderScreen> createState() =>
@@ -13,19 +18,51 @@ class AppointmentReminderScreen extends StatefulWidget {
 }
 
 class _AppointmentReminderScreenState extends State<AppointmentReminderScreen> {
+  late final PushNotificationService _service =
+      widget.service ?? PushNotificationService();
   bool _enabled = true;
+  bool _saving = false;
 
   @override
-  Widget build(BuildContext context) => _ReminderPage(
-        title: 'Appointment reminder',
-        activeIndex: 2,
-        children: [
-          const _Hero(
+  void initState() {
+    super.initState();
+    _service.appointmentRemindersEnabled().then((enabled) {
+      if (mounted) setState(() => _enabled = enabled);
+    }).catchError((Object _) {});
+  }
+
+  Future<void> _setEnabled(bool value) async {
+    setState(() {
+      _enabled = value;
+      _saving = true;
+    });
+    try {
+      final saved = await _service.setAppointmentReminders(value);
+      if (mounted) setState(() => _enabled = saved);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _enabled = !value);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Could not update reminders. Please try again.')));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final details = widget.details;
+    return _ReminderPage(
+      title: 'Appointment reminder',
+      activeIndex: 2,
+      children: [
+        if (details == null) ...const [
+          _Hero(
             eyebrow: 'TOMORROW • 9:00 AM',
             title: 'Your appointment is coming up',
             subtitle: 'We’ll remind you again one hour before your visit.',
           ),
-          const _Card(
+          _Card(
             children: [
               _Line('Dr. Sarah Tan', 17, heading: true),
               _Line('General medicine', 13),
@@ -39,28 +76,93 @@ class _AppointmentReminderScreenState extends State<AppointmentReminderScreen> {
               ),
             ],
           ),
-          const _Card(
+        ] else ...[
+          _Hero(
+            eyebrow:
+                '${_dayLabel(details.date)} • ${_clockTime(details.startTime)}',
+            title: 'Your appointment is coming up',
+            subtitle: details.isHourBefore
+                ? 'Your visit starts in about an hour.'
+                : 'We’ll remind you again one hour before your visit.',
+          ),
+          _Card(
             children: [
-              _Line('Before you go', 15, heading: true),
-              _Check('Bring your MyKad or passport'),
-              _Check('Arrive 10 minutes early'),
-              _Check('Show your clinic check-in QR at reception'),
+              _Line(details.doctorName, 17, heading: true),
+              _Line(details.clinicName, 14, strong: true),
+              if (details.clinicAddress.isNotEmpty)
+                _Line(details.clinicAddress, 12, muted: true),
+              _Line(
+                '${_longDate(details.date)} • ${_clockTime(details.startTime)}',
+                12,
+                strong: true,
+                color: const Color(0xFF16A34A),
+              ),
             ],
           ),
-          _ToggleCard(
-            value: _enabled,
-            onChanged: (value) => setState(() => _enabled = value),
-          ),
-          CareLinkPrimaryButton(
-            label: 'View appointment',
-            onPressed: () => context.push('/appointments/details'),
-          ),
-          CareLinkSecondaryButton(
-            label: 'Reschedule',
-            onPressed: () => context.push('/appointments/reschedule'),
-          ),
         ],
-      );
+        const _Card(
+          children: [
+            _Line('Before you go', 15, heading: true),
+            _Check('Bring your MyKad or passport'),
+            _Check('Arrive 10 minutes early'),
+            _Check('Show your clinic check-in QR at reception'),
+          ],
+        ),
+        _ToggleCard(
+          value: _enabled,
+          onChanged: _saving ? null : _setEnabled,
+        ),
+        CareLinkPrimaryButton(
+          label: 'View appointment',
+          onPressed: () => context.push('/appointments/details'),
+        ),
+        CareLinkSecondaryButton(
+          label: 'Reschedule',
+          onPressed: () => context.push('/appointments/reschedule'),
+        ),
+      ],
+    );
+  }
+}
+
+/// "14:30" -> "2:30 PM".
+String _clockTime(String hhmm) {
+  final parts = hhmm.split(':');
+  final hour = int.tryParse(parts.first);
+  if (hour == null || parts.length < 2) return hhmm;
+  final suffix = hour < 12 ? 'AM' : 'PM';
+  final hour12 = hour % 12 == 0 ? 12 : hour % 12;
+  return '$hour12:${parts[1].padLeft(2, '0')} $suffix';
+}
+
+/// The reminder can be opened long after it arrived, so compare with today.
+String _dayLabel(DateTime date) {
+  final now = DateTime.now();
+  final days = DateTime(date.year, date.month, date.day)
+      .difference(DateTime(now.year, now.month, now.day))
+      .inDays;
+  if (days == 0) return 'TODAY';
+  if (days == 1) return 'TOMORROW';
+  return _longDate(date).toUpperCase();
+}
+
+String _longDate(DateTime date) {
+  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  return '${days[date.weekday - 1]} ${date.day} ${months[date.month - 1]}';
 }
 
 class MedicineReminderScreen extends StatefulWidget {
@@ -295,7 +397,7 @@ class _Check extends StatelessWidget {
 class _ToggleCard extends StatelessWidget {
   const _ToggleCard({required this.value, required this.onChanged});
   final bool value;
-  final ValueChanged<bool> onChanged;
+  final ValueChanged<bool>? onChanged;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -313,11 +415,11 @@ class _ToggleCard extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const _Line('Remind me 1 hour before', 13, strong: true),
+                  const _Line('Appointment reminders', 13, strong: true),
                   _Line(
                     value
-                        ? 'Push notification enabled'
-                        : 'Push notification disabled',
+                        ? '1 day and 1 hour before each visit'
+                        : 'Push notifications turned off',
                     11,
                     muted: true,
                   ),

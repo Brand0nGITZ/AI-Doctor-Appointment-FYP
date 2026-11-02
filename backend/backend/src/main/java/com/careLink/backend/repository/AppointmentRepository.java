@@ -27,6 +27,17 @@ public interface AppointmentRepository extends JpaRepository<Appointment, UUID> 
                                                                                          LocalDate date, Collection<String> statuses);
     Optional<Appointment> findFirstByClinicIdAndPatientReferenceAndDoctorNameAndDate(UUID clinicId, String reference, String doctorName, LocalDate date);
 
+    /** Upcoming online bookings that belong to a patient app account, for the reminder scheduler. */
+    @Query("""
+            select a from Appointment a
+            join fetch a.clinic
+            join fetch a.patient p
+            join fetch p.patientRecord r
+            join fetch r.appUser
+            where a.status = 'WAITING' and a.bookingSource = 'ONLINE' and a.date between :from and :to
+            """)
+    List<Appointment> findUpcomingOnlineWithPatientAccount(@Param("from") LocalDate from, @Param("to") LocalDate to);
+
     @Query("select coalesce(max(a.queueNumber), 0) from Appointment a where a.clinic.id = :clinicId and a.date = :date")
     int maxQueueNumber(@Param("clinicId") UUID clinicId, @Param("date") LocalDate date);
 

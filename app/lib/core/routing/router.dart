@@ -4,6 +4,7 @@ import 'package:patient_app/features/auth/presentation/login_screen.dart';
 import 'package:patient_app/features/auth/presentation/register_screen.dart';
 import 'package:patient_app/features/auth/presentation/password_recovery_screens.dart';
 import 'package:patient_app/features/home/presentation/home_screen.dart';
+import 'package:patient_app/core/services/push_notification_service.dart';
 import 'package:patient_app/features/home/presentation/reminder_screens.dart';
 import 'package:patient_app/features/chatbot/presentation/chat_screen.dart';
 import 'package:patient_app/features/chatbot/presentation/chat_history_screen.dart';
@@ -74,7 +75,11 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
         ),
         GoRoute(
           path: '/reminders/appointment',
-          builder: (context, state) => const AppointmentReminderScreen(),
+          builder: (context, state) => AppointmentReminderScreen(
+            details: state.extra is AppointmentReminderDetails
+                ? state.extra! as AppointmentReminderDetails
+                : null,
+          ),
         ),
         GoRoute(
           path: '/reminders/medicine',

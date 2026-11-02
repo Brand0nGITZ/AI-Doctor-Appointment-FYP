@@ -81,6 +81,7 @@ public class Clinic {
     public VerificationStatus getVerificationStatus() { return verificationStatus; }
     public String getRejectionReason() { return rejectionReason; }
     public boolean isActive() { return active; }
+    public String getTimezone() { return timezone; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
     public void updateProfile(String phone, String email, List<String> specialities, String description,

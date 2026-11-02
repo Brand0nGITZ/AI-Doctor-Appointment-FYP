@@ -5,8 +5,14 @@ import '../data/auth_service.dart';
 import '../domain/user_model.dart';
 
 class AuthProvider extends ChangeNotifier {
-  AuthProvider({AuthService? service}) : _service = service ?? AuthService();
+  AuthProvider({AuthService? service, Future<void> Function()? beforeLogout})
+      : _service = service ?? AuthService(),
+        _beforeLogout = beforeLogout;
   final AuthService _service;
+
+  /// Runs while the Firebase session still exists, e.g. to unregister this
+  /// phone from push notifications.
+  final Future<void> Function()? _beforeLogout;
   UserModel? _currentUser;
   bool _isLoading = false;
   bool _restoring = true;
@@ -73,6 +79,7 @@ class AuthProvider extends ChangeNotifier {
 
   Future<void> logout() async {
     try {
+      await _beforeLogout?.call();
       await _service.logout();
     } catch (_) {
       _errorMessage =
