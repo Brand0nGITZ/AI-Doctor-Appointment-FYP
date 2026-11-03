@@ -104,6 +104,27 @@ class PatientBookingServiceTest {
     }
 
     @Test
+    void checkedInAppointmentCannotBeCancelledByThePatient() {
+        Clinic clinic = verifiedClinic();
+        AppointmentSlot slot = new AppointmentSlot(clinic, LocalDate.now(), LocalTime.of(9, 0),
+                LocalTime.of(9, 30), "Dr. Clinic", 1, "General consultation", true);
+        slot.book();
+        Appointment appointment = new Appointment(clinic, mock(ClinicPatient.class), slot, "Dr. Clinic", slot.getDate(),
+                slot.getStartTime(), slot.getEndTime(), "ONLINE", "Persistent cough", 1, null);
+        appointment.approve(mock(AppUser.class));
+        appointment.checkIn(mock(AppUser.class), java.time.Instant.now());
+        when(appointments.findPatientAppointmentForUpdate(appointment.getId(), "patient-uid"))
+                .thenReturn(Optional.of(appointment));
+
+        var error = assertThrows(com.careLink.backend.exception.ApiException.class,
+                () -> service.cancel(principal, appointment.getId()));
+
+        assertEquals(409, error.getStatus().value());
+        assertEquals("WAITING", appointment.getStatus());
+        assertEquals(1, slot.getBookedCount());
+    }
+
+    @Test
     void triageSpecialtyClinicsAreRecommendedBeforeEarlierGeneralClinics() {
         LocalDate date = LocalDate.now().plusDays(2);
         Clinic general = verifiedClinic("General Practice");

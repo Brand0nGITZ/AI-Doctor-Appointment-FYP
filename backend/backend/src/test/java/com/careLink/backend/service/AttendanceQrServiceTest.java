@@ -46,7 +46,7 @@ class AttendanceQrServiceTest {
         Appointment appointment = appointment(LocalDate.now().plusDays(1), LocalTime.NOON, LocalTime.of(12, 30));
         appointment.approve(adminUser);
         var qr = service.patientQr(appointment);
-        when(appointments.findByIdAndClinicId(appointment.getId(), clinic.getId())).thenReturn(Optional.of(appointment));
+        when(appointments.findByIdAndClinicIdForUpdate(appointment.getId(), clinic.getId())).thenReturn(Optional.of(appointment));
 
         assertEquals("AVAILABLE", qr.state());
         assertNotNull(qr.payload());

@@ -152,6 +152,9 @@ public class PatientBookingService {
             throw new ApiException(HttpStatus.CONFLICT, "Only online appointments can be cancelled in the patient app.");
         if (!"WAITING".equals(appointment.getStatus()) && !"PENDING_REVIEW".equals(appointment.getStatus()))
             throw new ApiException(HttpStatus.CONFLICT, "This appointment can no longer be cancelled.");
+        if (appointment.getAttendanceCheckedInAt() != null)
+            throw new ApiException(HttpStatus.CONFLICT,
+                    "You have already checked in at the clinic. Please speak to the clinic staff to cancel.");
 
         AppointmentSlot slot = slots.findByIdForBooking(appointment.getSlot().getId())
                 .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "The appointment slot no longer exists."));

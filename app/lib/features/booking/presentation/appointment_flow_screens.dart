@@ -651,14 +651,16 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
             extra: appointment,
           ),
         ),
-        const SizedBox(height: 13),
-        CareLinkDestructiveButton(
-          label: 'Cancel appointment',
-          onPressed: () => context.push(
-            '/appointments/cancel',
-            extra: appointment,
+        if (appointment.checkedInAt == null) ...[
+          const SizedBox(height: 13),
+          CareLinkDestructiveButton(
+            label: 'Cancel appointment',
+            onPressed: () => context.push(
+              '/appointments/cancel',
+              extra: appointment,
+            ),
           ),
-        ),
+        ],
       ],
     );
   }

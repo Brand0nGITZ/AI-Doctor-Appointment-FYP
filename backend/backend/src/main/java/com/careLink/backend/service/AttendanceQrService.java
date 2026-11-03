@@ -67,7 +67,7 @@ public class AttendanceQrService {
     public AttendanceCheckInResponse checkIn(ClinicPrincipal principal, String scannedPayload) {
         ClinicStaff admin = access.verifiedAdminMembership(principal);
         ParsedToken parsed = parse(scannedPayload);
-        Appointment appointment = appointments.findByIdAndClinicId(parsed.appointmentId(), admin.getClinic().getId())
+        Appointment appointment = appointments.findByIdAndClinicIdForUpdate(parsed.appointmentId(), admin.getClinic().getId())
                 .orElseThrow(() -> invalidCode());
         if (appointment.getAttendanceQrIssuedAt() == null
                 || appointment.getAttendanceQrIssuedAt().toEpochMilli() != parsed.issuedAt()
