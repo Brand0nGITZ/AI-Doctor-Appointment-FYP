@@ -82,7 +82,7 @@ export function AnalyticsDashboardPage() {
         <article><span>Appointments</span><strong>{data.appointments}</strong><small>Selected period</small></article>
         <article><span>Completed</span><strong>{data.completed}</strong><small>{data.completionRate}% completion rate</small></article>
         <article><span>No-show</span><strong>{data.noShow}</strong><small>Missed appointments</small></article>
-        <article><span>Revenue</span><strong>{currency(data.revenue)}</strong><small>Completed treatments</small></article>
+        <article><span>Revenue</span><strong>{currency(data.revenue)}</strong><small>Collected payments · {currency(data.outstanding)} outstanding</small></article>
       </div>
       <div className="analytics-grid">
         <article className="analytics-card trend-card">

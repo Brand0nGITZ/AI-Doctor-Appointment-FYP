@@ -24,9 +24,11 @@ public class TreatmentService {
     private final TreatmentRepository treatments;
     private final ClinicStaffRepository staff;
     private final AppointmentRepository appointments;
+    private final InvoiceService invoices;
 
-    public TreatmentService(TreatmentRepository treatments, ClinicStaffRepository staff, AppointmentRepository appointments) {
-        this.treatments = treatments; this.staff = staff; this.appointments = appointments;
+    public TreatmentService(TreatmentRepository treatments, ClinicStaffRepository staff, AppointmentRepository appointments,
+                            InvoiceService invoices) {
+        this.treatments = treatments; this.staff = staff; this.appointments = appointments; this.invoices = invoices;
     }
 
     @Transactional(readOnly = true)
@@ -55,7 +57,9 @@ public class TreatmentService {
             throw new ApiException(HttpStatus.CONFLICT, "A treatment record already exists for this appointment.");
         Treatment treatment = new Treatment(doctor.getClinic(), doctor, appointment);
         apply(treatment, request, doctor, appointment);
-        return TreatmentResponse.from(treatments.save(treatment));
+        Treatment saved = treatments.save(treatment);
+        invoices.createFor(saved);
+        return TreatmentResponse.from(saved);
     }
 
     @Transactional
@@ -65,14 +69,18 @@ public class TreatmentService {
         Appointment appointment = ownAppointment(request.appointmentId(), doctor);
         if (treatment.getAppointment() != null && !treatment.getAppointment().getId().equals(appointment.getId()))
             throw new ApiException(HttpStatus.BAD_REQUEST, "The appointment cannot be changed on a saved treatment.");
+        invoices.ensureEditable(treatment);
         applyDetails(treatment, request, doctor, appointment);
+        invoices.syncAfterEdit(treatment);
         return TreatmentResponse.from(treatment);
     }
 
     @Transactional
     public void delete(ClinicPrincipal principal, UUID id) {
         ClinicStaff doctor = verifiedDoctor(principal);
-        treatments.delete(findOwned(id, doctor));
+        Treatment treatment = findOwned(id, doctor);
+        invoices.deleteFor(treatment);
+        treatments.delete(treatment);
     }
 
     private void apply(Treatment treatment, TreatmentRequest request, ClinicStaff doctor, Appointment appointment) {

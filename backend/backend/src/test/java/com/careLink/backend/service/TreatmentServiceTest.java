@@ -25,7 +25,8 @@ class TreatmentServiceTest {
     TreatmentRepository treatments = mock(TreatmentRepository.class);
     ClinicStaffRepository staff = mock(ClinicStaffRepository.class);
     AppointmentRepository appointments = mock(AppointmentRepository.class);
-    TreatmentService service = new TreatmentService(treatments, staff, appointments);
+    InvoiceService invoices = mock(InvoiceService.class);
+    TreatmentService service = new TreatmentService(treatments, staff, appointments, invoices);
     ClinicPrincipal principal = new ClinicPrincipal("uid", "clinic@example.com");
     AppUser user = new AppUser("uid", "doctor@example.com", "Dr. Daniel Lee", "+6012");
     Clinic clinic = new Clinic("Clinic", "REG-TX", "+6012", "clinic@example.com", "Address", "City", "State", "50000",
@@ -59,6 +60,49 @@ class TreatmentServiceTest {
         assertEquals(new BigDecimal("9.00"), response.medicationSubtotal());
         assertEquals(new BigDecimal("59.00"), response.totalAmount());
         assertEquals("COMPLETED", appointment.getStatus());
+        verify(invoices).createFor(any(Treatment.class));
+    }
+
+    @Test
+    void paidTreatmentCannotBeEditedOrDeleted() {
+        TreatmentResponse created = service.create(principal, request(List.of()));
+        Treatment saved = savedTreatment();
+        when(treatments.findByIdAndClinicIdAndDoctorStaffId(created.id(), clinic.getId(), doctor.getId()))
+                .thenReturn(Optional.of(saved));
+        doThrow(new ApiException(org.springframework.http.HttpStatus.CONFLICT, "paid"))
+                .when(invoices).ensureEditable(saved);
+        doThrow(new ApiException(org.springframework.http.HttpStatus.CONFLICT, "paid"))
+                .when(invoices).deleteFor(saved);
+        TreatmentRequest edit = new TreatmentRequest(appointment.getId(), "PT-10582", "Aisha Lim", "Dr. Daniel Lee",
+                LocalDate.of(2026, 9, 6), "Changed", null, new BigDecimal("999.00"), List.of());
+
+        assertThrows(ApiException.class, () -> service.update(principal, created.id(), edit));
+        assertThrows(ApiException.class, () -> service.delete(principal, created.id()));
+
+        assertEquals(new BigDecimal("50.00"), saved.getTotalAmount());
+        verify(treatments, never()).delete(any());
+    }
+
+    @Test
+    void editingUnpaidTreatmentResyncsItsInvoice() {
+        TreatmentResponse created = service.create(principal, request(List.of()));
+        Treatment saved = savedTreatment();
+        when(treatments.findByIdAndClinicIdAndDoctorStaffId(created.id(), clinic.getId(), doctor.getId()))
+                .thenReturn(Optional.of(saved));
+
+        service.update(principal, created.id(), new TreatmentRequest(appointment.getId(), "PT-10582", "Aisha Lim",
+                "Dr. Daniel Lee", LocalDate.of(2026, 9, 6), "Viral fever", null, new BigDecimal("70.00"), List.of()));
+
+        assertEquals(new BigDecimal("70.00"), saved.getTotalAmount());
+        var order = inOrder(invoices);
+        order.verify(invoices).ensureEditable(saved);
+        order.verify(invoices).syncAfterEdit(saved);
+    }
+
+    private Treatment savedTreatment() {
+        var captor = org.mockito.ArgumentCaptor.forClass(Treatment.class);
+        verify(treatments).save(captor.capture());
+        return captor.getValue();
     }
 
     @Test

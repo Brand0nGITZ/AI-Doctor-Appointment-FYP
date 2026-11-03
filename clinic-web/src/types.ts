@@ -119,6 +119,13 @@ export interface DoctorMedicalReport {
 
 export interface AnalyticsDashboard {
   from: string; to: string; appointments: number; completed: number; noShow: number;
-  cancelled: number; upcoming: number; revenue: number; completionRate: number;
+  cancelled: number; upcoming: number; revenue: number; outstanding: number; completionRate: number;
   dailyCompleted: { date: string; count: number }[]; refreshedAt: string;
+}
+
+export interface ClinicInvoice {
+  id: string; invoiceNumber: string; clinicName: string; patientName: string; doctorName: string;
+  visitDate: string; diagnosis: string; totalAmount: number; currency: string;
+  status: 'UNPAID' | 'PAID'; paymentMethod: 'STRIPE' | 'COUNTER' | null; paidAt: string | null;
+  paidByName: string | null; createdAt: string;
 }

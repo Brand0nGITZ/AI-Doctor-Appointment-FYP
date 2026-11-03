@@ -11,6 +11,7 @@ const dashboard: AnalyticsDashboard = {
   cancelled: 2,
   upcoming: 1,
   revenue: 620.5,
+  outstanding: 45,
   completionRate: 66.7,
   dailyCompleted: [
     { date: '2026-11-01', count: 3 },
@@ -25,7 +26,8 @@ describe('analyticsCsvContent', () => {
 
     expect(csv.startsWith('\uFEFFCareLink analytics report')).toBe(true)
     expect(csv).toContain('Clinic,BrightCare Family Clinic')
-    expect(csv).toContain('Revenue (MYR),620.50')
+    expect(csv).toContain('Revenue collected (MYR),620.50')
+    expect(csv).toContain('Outstanding (MYR),45.00')
     expect(csv).toContain('2026-11-02,5')
   })
 

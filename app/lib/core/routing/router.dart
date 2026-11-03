@@ -170,15 +170,21 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
         ),
         GoRoute(
           path: '/payments/invoice',
-          builder: (context, state) => const InvoiceDetailsScreen(),
+          redirect: (context, state) =>
+              state.extra is String ? null : '/payments',
+          builder: (context, state) =>
+              InvoiceDetailsScreen(invoiceId: state.extra! as String),
         ),
         GoRoute(
-          path: '/payments/checkout',
-          builder: (context, state) => const SecureCheckoutScreen(),
-        ),
-        GoRoute(
-          path: '/payments/complete',
-          builder: (context, state) => const PaymentCompleteScreen(),
+          // Also opened by the carelink://app/payments/confirm deep link that
+          // the backend's Stripe return page sends the browser to.
+          path: '/payments/confirm',
+          redirect: (context, state) =>
+              state.uri.queryParameters['invoice'] == null ? '/payments' : null,
+          builder: (context, state) => PaymentConfirmScreen(
+            invoiceId: state.uri.queryParameters['invoice']!,
+            cancelled: state.uri.queryParameters['result'] == 'cancelled',
+          ),
         ),
         GoRoute(
           path: '/payments/history',

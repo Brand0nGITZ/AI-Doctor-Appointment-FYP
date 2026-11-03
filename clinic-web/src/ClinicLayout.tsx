@@ -7,6 +7,7 @@ const navItems = [
   { label: 'Appointment slots', short: 'A', to: '/clinic/slots', enabled: true },
   { label: 'Doctors', short: 'D', to: '/clinic/doctors', enabled: true },
   { label: 'Attendance check-in', short: 'QR', to: '/clinic/attendance', enabled: true },
+  { label: 'Billing', short: 'RM', to: '/clinic/billing', enabled: true },
   { label: 'Clinic profile', short: 'C', to: '/clinic/profile', enabled: true },
 ]
 

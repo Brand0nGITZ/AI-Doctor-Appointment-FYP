@@ -2,57 +2,71 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:patient_app/core/theme/theme.dart';
+import 'package:patient_app/core/services/api_client.dart';
 import 'package:patient_app/core/widgets/carelink_ui.dart';
+import 'package:patient_app/features/payments/data/payment_service.dart';
+import 'package:patient_app/features/payments/domain/invoice.dart';
 
 class PaymentHistoryScreen extends StatefulWidget {
-  const PaymentHistoryScreen({super.key});
+  const PaymentHistoryScreen({super.key, this.service});
+
+  final PaymentService? service;
 
   @override
   State<PaymentHistoryScreen> createState() => _PaymentHistoryScreenState();
 }
 
 class _PaymentHistoryScreenState extends State<PaymentHistoryScreen> {
-  String _filter = 'All';
-
-  static const _payments = [
-    _Payment('Kuala Lumpur Family Clinic', 'RM 85.50',
-        '13 Aug 2026 • Visa •••• 4242', 'Paid'),
-    _Payment('Sunrise Family Clinic', 'RM 45.00',
-        '29 Jul 2026 • FPX Online Banking', 'Paid'),
-    _Payment('Kuala Lumpur Family Clinic', 'RM 80.00', '10 Jul 2026 • E-wallet',
-        'Refunded'),
-  ];
+  late final PaymentService _service = widget.service ?? PaymentService();
+  late Future<List<Invoice>> _invoices = _service.invoices();
 
   @override
   Widget build(BuildContext context) {
-    final payments = _filter == 'All'
-        ? _payments
-        : _payments.where((payment) => payment.status == _filter).toList();
-    return _SupportPage(
-      title: 'Payment history',
-      children: [
-        const _SummaryCard(),
-        Wrap(
-          spacing: 8,
-          children: ['All', 'Paid', 'Refunded']
-              .map(
-                (filter) => ChoiceChip(
-                  label: Text(filter),
-                  selected: _filter == filter,
-                  onSelected: (_) => setState(() => _filter = filter),
+    return FutureBuilder<List<Invoice>>(
+      future: _invoices,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const _SupportPage(
+            title: 'Payment history',
+            children: [Center(child: CircularProgressIndicator())],
+          );
+        }
+        if (snapshot.hasError) {
+          return _SupportPage(
+            title: 'Payment history',
+            children: [
+              Text(apiError(snapshot.error!), style: _small()),
+              CareLinkSecondaryButton(
+                label: 'Try again',
+                onPressed: () =>
+                    setState(() => _invoices = _service.invoices()),
+              ),
+            ],
+          );
+        }
+        final paid = snapshot.data!.where((invoice) => invoice.isPaid).toList()
+          ..sort((a, b) => b.paidAt!.compareTo(a.paidAt!));
+        final total =
+            paid.fold<double>(0, (sum, invoice) => sum + invoice.totalAmount);
+        return _SupportPage(
+          title: 'Payment history',
+          children: [
+            _SummaryCard(total: total, count: paid.length),
+            const _Heading('Transactions'),
+            if (paid.isEmpty)
+              Text('No completed payments yet.', style: _small())
+            else
+              ...paid.map(
+                (invoice) => InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () =>
+                      context.push('/payments/invoice', extra: invoice.id),
+                  child: _PaymentCard(invoice),
                 ),
-              )
-              .toList(),
-        ),
-        const _Heading('Transactions'),
-        ...payments.map((payment) => _PaymentCard(payment)),
-        CareLinkSecondaryButton(
-          label: 'Download payment statement',
-          onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Payment statement downloaded.')),
-          ),
-        ),
-      ],
+              ),
+          ],
+        );
+      },
     );
   }
 }
@@ -199,7 +213,9 @@ class _SupportPage extends StatelessWidget {
 }
 
 class _SummaryCard extends StatelessWidget {
-  const _SummaryCard();
+  const _SummaryCard({required this.total, required this.count});
+  final double total;
+  final int count;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -211,10 +227,10 @@ class _SummaryCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('TOTAL PAID IN 2026', style: _small(AppTheme.brandText, true)),
+            Text('TOTAL PAID', style: _small(AppTheme.brandText, true)),
             const SizedBox(height: 6),
             Text(
-              'RM 210.50',
+              formatRinggit(total),
               style: GoogleFonts.outfit(
                 color: AppTheme.textDark,
                 fontSize: 28,
@@ -222,7 +238,10 @@ class _SummaryCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 6),
-            Text('3 completed clinic payments', style: _small()),
+            Text(
+              '$count completed clinic ${count == 1 ? 'payment' : 'payments'}',
+              style: _small(),
+            ),
           ],
         ),
       );
@@ -244,12 +263,11 @@ class _Heading extends StatelessWidget {
 }
 
 class _PaymentCard extends StatelessWidget {
-  const _PaymentCard(this.payment);
-  final _Payment payment;
+  const _PaymentCard(this.invoice);
+  final Invoice invoice;
 
   @override
   Widget build(BuildContext context) {
-    final refunded = payment.status == 'Refunded';
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: _cardDecoration,
@@ -258,19 +276,20 @@ class _PaymentCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Expanded(child: Text(payment.clinic, style: _medium(13))),
-              Text(payment.amount, style: _medium(15)),
+              Expanded(child: Text(invoice.clinicName, style: _medium(13))),
+              Text(formatRinggit(invoice.totalAmount), style: _medium(15)),
             ],
           ),
           const SizedBox(height: 6),
-          Text(payment.meta, style: _small(AppTheme.textMuted)),
+          Text(
+            '${formatInvoiceDate(invoice.paidAt!)} • ${invoice.paymentMethodLabel} • ${invoice.invoiceNumber}',
+            style: _small(AppTheme.textMuted),
+          ),
           const SizedBox(height: 6),
-          CareLinkStatusBadge(
-            label: payment.status,
-            backgroundColor:
-                refunded ? const Color(0xFFFEF2F2) : const Color(0xFFECFDF5),
-            foregroundColor:
-                refunded ? const Color(0xFFB91C1C) : const Color(0xFF16A34A),
+          const CareLinkStatusBadge(
+            label: 'Paid',
+            backgroundColor: Color(0xFFECFDF5),
+            foregroundColor: Color(0xFF16A34A),
           ),
         ],
       ),
@@ -374,14 +393,6 @@ class _TintCard extends StatelessWidget {
         ),
         child: Text(text, style: _small(color, true)),
       );
-}
-
-class _Payment {
-  const _Payment(this.clinic, this.amount, this.meta, this.status);
-  final String clinic;
-  final String amount;
-  final String meta;
-  final String status;
 }
 
 BoxDecoration get _cardDecoration => BoxDecoration(

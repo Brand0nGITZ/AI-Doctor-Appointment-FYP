@@ -22,6 +22,8 @@ import 'package:patient_app/features/payments/presentation/payment_support_scree
 import 'package:patient_app/features/records/presentation/records_screens.dart';
 import 'package:provider/provider.dart';
 
+import 'support/fake_payment_service.dart';
+
 class _DesignTestIdentity implements FirebaseIdentityProvider {
   @override
   bool get hasCurrentUser => false;
@@ -56,6 +58,7 @@ void main() {
     final auth = AuthProvider(
       service: AuthService(dio: Dio(), identity: _DesignTestIdentity()),
     );
+    final payments = FakePaymentService([testInvoice()]);
     final screens = <Widget>[
       const LoginScreen(),
       const RegisterScreen(),
@@ -79,11 +82,11 @@ void main() {
       const CancelAppointmentScreen(),
       const AppointmentReminderScreen(),
       const MedicineReminderScreen(),
-      const PaymentScreen(),
-      const InvoiceDetailsScreen(),
-      const SecureCheckoutScreen(),
-      const PaymentCompleteScreen(),
-      const PaymentHistoryScreen(),
+      PaymentScreen(service: payments),
+      InvoiceDetailsScreen(invoiceId: 'inv-1', service: payments),
+      PaymentConfirmScreen(invoiceId: 'inv-1', service: payments),
+      PaymentCompleteScreen(invoice: testInvoice(paid: true)),
+      PaymentHistoryScreen(service: payments),
       const DigitalDocumentRequestScreen(),
       const MedicalRecordsScreen(),
       const UploadMedicalReportScreen(),

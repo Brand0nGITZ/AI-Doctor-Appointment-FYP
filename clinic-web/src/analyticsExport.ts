@@ -26,7 +26,8 @@ export function analyticsCsvContent(data: AnalyticsDashboard, clinicName: string
     ['Generated', new Date(data.refreshedAt).toLocaleString('en-MY')], [], ['Summary', 'Value'],
     ['Appointments', data.appointments], ['Completed', data.completed],
     ['Completion rate (%)', data.completionRate], ['No-show', data.noShow],
-    ['Cancelled', data.cancelled], ['Upcoming', data.upcoming], ['Revenue (MYR)', data.revenue.toFixed(2)],
+    ['Cancelled', data.cancelled], ['Upcoming', data.upcoming], ['Revenue collected (MYR)', data.revenue.toFixed(2)],
+    ['Outstanding (MYR)', data.outstanding.toFixed(2)],
     [], ['Date', 'Completed appointments'], ...data.dailyCompleted.map(item => [item.date, item.count]),
   ]
   return `\uFEFF${rows.map(row => row.map(csvCell).join(',')).join('\r\n')}`

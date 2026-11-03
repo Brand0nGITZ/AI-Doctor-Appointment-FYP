@@ -136,6 +136,28 @@ if (Test-Port 8080) {
     Start-LoggedProcess "Spring Boot backend" $mavenWrapper @("spring-boot:run") $backendDirectory "backend"
 }
 
+# Stripe webhook forwarding (sandbox payments). Without it, online payments
+# stay at "Confirming payment..." because the backend never hears from Stripe.
+$stripe = Resolve-Tool "stripe.exe" @(
+    (Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Packages") -Filter "stripe.exe" -Recurse -ErrorAction SilentlyContinue |
+        Select-Object -First 1 -ExpandProperty FullName)
+)
+$stripeListening = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -eq "stripe.exe" -and $_.CommandLine -match "\blisten\b" }
+if (-not (Get-DotEnvValue $backendEnv "STRIPE_SECRET_KEY") -or -not (Get-DotEnvValue $backendEnv "STRIPE_WEBHOOK_SECRET")) {
+    Write-Host "[WARNING] STRIPE_SECRET_KEY or STRIPE_WEBHOOK_SECRET is missing; online payments will not work." -ForegroundColor DarkYellow
+} elseif ($stripeListening) {
+    Write-Host "[RUNNING] Stripe webhook forwarding" -ForegroundColor Yellow
+} elseif (-not $stripe) {
+    Write-Host "[MISSING] Stripe CLI (winget install Stripe.StripeCli); online payments will not be confirmed." -ForegroundColor Red
+} else {
+    Start-LoggedProcess "Stripe webhook forwarding" $stripe @(
+        "listen",
+        "--events", "checkout.session.completed,checkout.session.async_payment_succeeded",
+        "--forward-to", "localhost:8080/api/v1/payments/stripe/webhook"
+    ) $root "stripe"
+}
+
 # Clinic/admin web portal
 $webDirectory = Join-Path $root "clinic-web"
 if (Test-Port 5173) {

@@ -1,296 +1,263 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:patient_app/core/services/api_client.dart';
 import 'package:patient_app/core/theme/theme.dart';
 import 'package:patient_app/core/widgets/carelink_ui.dart';
+import 'package:patient_app/features/payments/data/payment_service.dart';
+import 'package:patient_app/features/payments/domain/invoice.dart';
+import 'package:url_launcher/url_launcher.dart';
 
-class InvoiceDetailsScreen extends StatelessWidget {
-  const InvoiceDetailsScreen({super.key});
+class InvoiceDetailsScreen extends StatefulWidget {
+  const InvoiceDetailsScreen({super.key, required this.invoiceId, this.service});
+
+  final String invoiceId;
+  final PaymentService? service;
+
+  @override
+  State<InvoiceDetailsScreen> createState() => _InvoiceDetailsScreenState();
+}
+
+class _InvoiceDetailsScreenState extends State<InvoiceDetailsScreen> {
+  late final PaymentService _service = widget.service ?? PaymentService();
+  late Future<Invoice> _invoice = _service.invoice(widget.invoiceId);
+  bool _starting = false;
+
+  Future<void> _pay(Invoice invoice) async {
+    setState(() => _starting = true);
+    try {
+      final checkoutUrl = await _service.startCheckout(invoice.id);
+      // Stripe's hosted page opens in an in-app browser tab; card or FPX
+      // details are entered on Stripe, never in this app.
+      final opened =
+          await launchUrl(checkoutUrl, mode: LaunchMode.inAppBrowserView);
+      if (!mounted) return;
+      if (!opened) {
+        _showMessage('Could not open the payment page.');
+        return;
+      }
+      await context.push('/payments/confirm?invoice=${invoice.id}');
+      if (mounted) setState(() => _invoice = _service.invoice(invoice.id));
+    } catch (error) {
+      if (mounted) _showMessage(apiError(error));
+    } finally {
+      if (mounted) setState(() => _starting = false);
+    }
+  }
+
+  void _showMessage(String message) => ScaffoldMessenger.of(context)
+      .showSnackBar(SnackBar(content: Text(message)));
 
   @override
   Widget build(BuildContext context) {
-    return _PaymentPage(
-      title: 'Invoice details',
-      gap: 14,
-      children: [
-        const Align(
-          child: CareLinkStatusBadge(
-            label: 'Due today',
-            backgroundColor: Color(0xFFFFFBEB),
-            foregroundColor: Color(0xFFB45309),
-          ),
-        ),
-        const CareLinkInfoCard(
-          icon: Icons.description_outlined,
-          title: 'Invoice INV-88421',
-          subtitle: 'Kuala Lumpur Family Clinic',
-          meta: 'Issued 13 Aug 2026 • Patient John Doe',
-        ),
-        Container(
-          constraints: const BoxConstraints(minHeight: 264),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
-          decoration: _cardDecoration(),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return FutureBuilder<Invoice>(
+      future: _invoice,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const _PaymentPage(
+            title: 'Invoice details',
             children: [
-              const CareLinkSectionTitle('Charge breakdown'),
-              const SizedBox(height: 10),
-              const _ChargeRow('Consultation', 'RM 45.00'),
-              const _ChargeRow('Medication', 'RM 35.00'),
-              const _ChargeRow('Service tax', 'RM 5.50'),
-              const Divider(height: 1),
-              const SizedBox(height: 12),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text('Total', style: _body14Medium),
-                  Text(
-                    'RM 85.50',
-                    style: GoogleFonts.outfit(
-                      color: AppTheme.textDark,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
+              Padding(
+                padding: EdgeInsets.only(top: 48),
+                child: Center(child: CircularProgressIndicator()),
               ),
             ],
-          ),
-        ),
-        Container(
-          constraints: const BoxConstraints(minHeight: 88),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-          decoration: BoxDecoration(
-            color: const Color(0xFFFFFBEB),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Documents are currently locked',
-                style: _body14Medium.copyWith(color: const Color(0xFFB45309)),
-              ),
-              const SizedBox(height: 5),
-              Text(
-                'Your MC and prescription unlock automatically after payment confirmation.',
-                style: _label12.copyWith(color: AppTheme.textDark),
-              ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: CareLinkPrimaryButton(
-            label: 'Continue to payment',
-            onPressed: () => context.push('/payments/checkout'),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: CareLinkSecondaryButton(
-            label: 'Download invoice PDF',
-            onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Invoice download started.')),
+          );
+        }
+        if (snapshot.hasError) {
+          return _PaymentPage(
+            title: 'Invoice details',
+            children: [Text(apiError(snapshot.error!), style: _body14)],
+          );
+        }
+        final invoice = snapshot.data!;
+        return _PaymentPage(
+          title: 'Invoice details',
+          gap: 14,
+          children: [
+            Align(child: _StatusBadge(invoice)),
+            CareLinkInfoCard(
+              icon: Icons.description_outlined,
+              title: 'Invoice ${invoice.invoiceNumber}',
+              subtitle: invoice.clinicName,
+              meta:
+                  'Visit ${formatInvoiceDate(invoice.visitDate)} • ${invoice.doctorName}',
             ),
-          ),
-        ),
-      ],
+            _ChargeBreakdown(invoice),
+            if (invoice.isPaid)
+              Text(
+                '${invoice.paymentMethodLabel} on ${formatInvoiceDate(invoice.paidAt!)}.',
+                textAlign: TextAlign.center,
+                style: _body14,
+              )
+            else ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: CareLinkPrimaryButton(
+                  label: 'Pay ${formatRinggit(invoice.totalAmount)}',
+                  loading: _starting,
+                  onPressed: _starting ? null : () => _pay(invoice),
+                ),
+              ),
+              Text(
+                'Pay securely with card or FPX online banking on Stripe. '
+                'Test mode: no real money is charged. '
+                'You can also pay at the clinic counter.',
+                textAlign: TextAlign.center,
+                style: _label12.copyWith(color: AppTheme.textMuted),
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 }
 
-class SecureCheckoutScreen extends StatefulWidget {
-  const SecureCheckoutScreen({super.key});
+/// Shown while waiting for Stripe to confirm the payment to the backend.
+/// The app never marks an invoice paid itself; it only reads the status.
+class PaymentConfirmScreen extends StatefulWidget {
+  const PaymentConfirmScreen({
+    super.key,
+    required this.invoiceId,
+    this.cancelled = false,
+    this.service,
+  });
+
+  final String invoiceId;
+  final bool cancelled;
+  final PaymentService? service;
 
   @override
-  State<SecureCheckoutScreen> createState() => _SecureCheckoutScreenState();
+  State<PaymentConfirmScreen> createState() => _PaymentConfirmScreenState();
 }
 
-class _SecureCheckoutScreenState extends State<SecureCheckoutScreen> {
-  final _cardController = TextEditingController(text: '4242 4242 4242 4242');
-  final _expiryController = TextEditingController(text: '12 / 30');
-  final _cvcController = TextEditingController(text: '123');
-  String _method = 'Card';
+class _PaymentConfirmScreenState extends State<PaymentConfirmScreen>
+    with WidgetsBindingObserver {
+  static const _pollEvery = Duration(seconds: 2);
+  static const _giveUpAfter = Duration(seconds: 60);
+
+  late final PaymentService _service = widget.service ?? PaymentService();
+  Timer? _timer;
+  DateTime _startedAt = DateTime.now();
+  Invoice? _invoice;
+  bool _timedOut = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _startPolling();
+  }
 
   @override
   void dispose() {
-    _cardController.dispose();
-    _expiryController.dispose();
-    _cvcController.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    _timer?.cancel();
     super.dispose();
   }
 
-  void _pay() {
-    if (_method != 'Card') {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$_method sandbox is not configured yet.')),
-      );
-      return;
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Returning from the browser tab: check straight away.
+    if (state == AppLifecycleState.resumed && !(_invoice?.isPaid ?? false)) {
+      _startPolling();
     }
-    if (_cardController.text.replaceAll(' ', '').length < 16 ||
-        _expiryController.text.trim().isEmpty ||
-        _cvcController.text.trim().length < 3) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter valid Stripe test-card details.')),
-      );
-      return;
+  }
+
+  void _startPolling() {
+    _timer?.cancel();
+    _startedAt = DateTime.now();
+    if (_timedOut) setState(() => _timedOut = false);
+    _check();
+    _timer = Timer.periodic(_pollEvery, (_) => _check());
+  }
+
+  Future<void> _check() async {
+    try {
+      final invoice = await _service.invoice(widget.invoiceId);
+      if (!mounted) return;
+      setState(() => _invoice = invoice);
+      if (invoice.isPaid) {
+        _timer?.cancel();
+        return;
+      }
+    } catch (_) {
+      // Keep trying until the time limit; one failed check is not fatal.
     }
-    context.push('/payments/complete');
+    if (DateTime.now().difference(_startedAt) > _giveUpAfter) {
+      _timer?.cancel();
+      if (mounted) setState(() => _timedOut = true);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final invoice = _invoice;
+    if (invoice != null && invoice.isPaid) {
+      return PaymentCompleteScreen(invoice: invoice);
+    }
+    final waiting = !_timedOut && !widget.cancelled;
     return _PaymentPage(
-      title: 'Secure checkout',
+      title: 'Payment',
+      gap: 16,
       children: [
-        Container(
-          constraints: const BoxConstraints(minHeight: 108),
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          decoration: BoxDecoration(
-            color: AppTheme.primaryTeal,
-            borderRadius: BorderRadius.circular(18),
-          ),
-          child: Column(
-            children: [
-              Text('TOTAL DUE', style: _label12.copyWith(color: Colors.white)),
-              const SizedBox(height: 4),
-              Text(
-                'RM 85.50',
-                style: GoogleFonts.outfit(
-                  color: Colors.white,
-                  fontSize: 28,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              Text(
-                'Invoice INV-88421',
-                style: _label12.copyWith(color: Colors.white),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 13),
-        const CareLinkSectionTitle('Payment method'),
-        const SizedBox(height: 8),
-        Row(
-          children: ['Card', 'FPX', 'E-wallet']
-              .map((method) => Expanded(
-                    child: Padding(
-                      padding: EdgeInsets.only(
-                        right: method == 'E-wallet' ? 0 : 10,
-                      ),
-                      child: InkWell(
-                        onTap: () => setState(() => _method = method),
-                        borderRadius: BorderRadius.circular(14),
-                        child: Container(
-                          height: 64,
-                          decoration: BoxDecoration(
-                            color: _method == method
-                                ? const Color(0xFFE8F8F6)
-                                : Colors.white,
-                            border: Border.all(
-                              color: _method == method
-                                  ? AppTheme.primaryTeal
-                                  : AppTheme.borderColor,
-                              width: _method == method ? 2 : 1,
-                            ),
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            method,
-                            style: _body14Medium.copyWith(
-                              color: _method == method
-                                  ? AppTheme.brandText
-                                  : AppTheme.textDark,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ))
-              .toList(),
-        ),
-        const SizedBox(height: 13),
-        Container(
-          constraints: const BoxConstraints(minHeight: 82),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(
-            color: const Color(0xFFFFFBEB),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Stripe sandbox',
-                style: _body14Medium.copyWith(color: const Color(0xFFB45309)),
-              ),
-              const SizedBox(height: 5),
-              Text(
-                'Prototype payment only. No real charge will be made.',
-                style: _label12.copyWith(color: AppTheme.textDark),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 13),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: CareLinkTextField(
-            controller: _cardController,
-            label: 'Card number',
-            hintText: '4242 4242 4242 4242',
-            supportingText: 'Use Stripe test card 4242 for this prototype.',
-            keyboardType: TextInputType.number,
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _CompactField(
-                  label: 'Expiry',
-                  controller: _expiryController,
-                  hint: '12 / 30',
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _CompactField(
-                  label: 'CVC',
-                  controller: _cvcController,
-                  hint: '123',
-                  obscure: true,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 13),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: CareLinkPrimaryButton(
-            label: 'Pay RM 85.50',
-            onPressed: _pay,
-          ),
-        ),
-        const SizedBox(height: 13),
+        const SizedBox(height: 24),
+        if (waiting)
+          const Center(child: CircularProgressIndicator())
+        else
+          const Icon(Icons.hourglass_empty_rounded,
+              size: 48, color: Color(0xFFB45309)),
         Text(
-          'By continuing, you agree to the clinic refund policy. Payment data is handled by Stripe.',
+          waiting
+              ? 'Confirming payment…'
+              : widget.cancelled
+                  ? 'Payment not completed'
+                  : 'Still waiting for confirmation',
           textAlign: TextAlign.center,
-          style: _label12.copyWith(color: AppTheme.textMuted),
+          style: GoogleFonts.outfit(
+            color: AppTheme.textDark,
+            fontSize: 22,
+            fontWeight: FontWeight.w600,
+          ),
         ),
+        Text(
+          waiting
+              ? 'This usually takes a few seconds.'
+              : widget.cancelled
+                  ? 'You left the payment page before paying. Your bill is still unpaid.'
+                  : 'We have not received confirmation from Stripe yet. '
+                      'If you completed the payment, check again in a moment.',
+          textAlign: TextAlign.center,
+          style: _body14,
+        ),
+        if (!waiting) ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: CareLinkPrimaryButton(
+              label: 'Check again',
+              onPressed: _startPolling,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: CareLinkSecondaryButton(
+              label: 'Back to bills',
+              onPressed: () => context.go('/payments'),
+            ),
+          ),
+        ],
       ],
     );
   }
 }
 
 class PaymentCompleteScreen extends StatelessWidget {
-  const PaymentCompleteScreen({super.key});
+  const PaymentCompleteScreen({super.key, required this.invoice});
+
+  final Invoice invoice;
 
   @override
   Widget build(BuildContext context) {
@@ -324,44 +291,23 @@ class PaymentCompleteScreen extends StatelessWidget {
           ),
         ),
         Text(
-          'RM 85.50 was paid securely. Your documents are now available.',
+          '${formatRinggit(invoice.totalAmount)} was paid to ${invoice.clinicName}.',
           textAlign: TextAlign.center,
           style: _body14,
         ),
-        const Align(
-          child: CareLinkStatusBadge(
-            label: 'Paid',
-            backgroundColor: Color(0xFFE8F8F6),
-            foregroundColor: AppTheme.brandText,
-          ),
-        ),
-        const CareLinkInfoCard(
-          icon: Icons.description_outlined,
-          title: 'Receipt RCPT-88421',
-          subtitle: 'KL Family Clinic • Visa •••• 4242',
-          meta: '13 Aug 2026 • RM85.50',
-        ),
-        const CareLinkSectionTitle('Documents unlocked'),
-        const _UnlockedDocument(
-          title: 'Medical certificate (MC-77312)',
-          subtitle: 'Valid 13–14 Aug 2026',
-        ),
-        const _UnlockedDocument(
-          title: 'Digital prescription',
-          subtitle: '3 medicines • Issued by Dr. Sarah Tan',
+        Align(child: _StatusBadge(invoice)),
+        CareLinkInfoCard(
+          icon: Icons.receipt_long_outlined,
+          title: 'Invoice ${invoice.invoiceNumber}',
+          subtitle: '${invoice.clinicName} • ${invoice.paymentMethodLabel}',
+          meta:
+              '${formatInvoiceDate(invoice.paidAt ?? invoice.createdAt)} • ${formatRinggit(invoice.totalAmount)}',
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8),
           child: CareLinkPrimaryButton(
-            label: 'View medical certificate',
-            onPressed: () => context.push('/records/details'),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: CareLinkSecondaryButton(
-            label: 'Request digital documents',
-            onPressed: () => context.push('/payments/documents/request'),
+            label: 'Back to bills',
+            onPressed: () => context.go('/payments'),
           ),
         ),
         Padding(
@@ -376,6 +322,69 @@ class PaymentCompleteScreen extends StatelessWidget {
   }
 }
 
+class _StatusBadge extends StatelessWidget {
+  const _StatusBadge(this.invoice);
+
+  final Invoice invoice;
+
+  @override
+  Widget build(BuildContext context) => invoice.isPaid
+      ? const CareLinkStatusBadge(
+          label: 'Paid',
+          backgroundColor: Color(0xFFE8F8F6),
+          foregroundColor: AppTheme.brandText,
+        )
+      : const CareLinkStatusBadge(
+          label: 'Unpaid',
+          backgroundColor: Color(0xFFFFFBEB),
+          foregroundColor: Color(0xFFB45309),
+        );
+}
+
+class _ChargeBreakdown extends StatelessWidget {
+  const _ChargeBreakdown(this.invoice);
+
+  final Invoice invoice;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+      decoration: _cardDecoration(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const CareLinkSectionTitle('Charge breakdown'),
+          const SizedBox(height: 10),
+          for (final item in invoice.lineItems)
+            _ChargeRow(
+              item.quantity > 1
+                  ? '${item.description} × ${item.quantity}'
+                  : item.description,
+              formatRinggit(item.lineTotal),
+            ),
+          const Divider(height: 1),
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('Total', style: _body14Medium),
+              Text(
+                formatRinggit(invoice.totalAmount),
+                style: GoogleFonts.outfit(
+                  color: AppTheme.textDark,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _ChargeRow extends StatelessWidget {
   const _ChargeRow(this.label, this.amount);
 
@@ -384,86 +393,14 @@ class _ChargeRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 38,
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 9),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: _body14),
+          Expanded(child: Text(label, style: _body14)),
+          const SizedBox(width: 12),
           Text(amount, style: _body14Medium),
-        ],
-      ),
-    );
-  }
-}
-
-class _CompactField extends StatelessWidget {
-  const _CompactField({
-    required this.label,
-    required this.controller,
-    required this.hint,
-    this.obscure = false,
-  });
-
-  final String label;
-  final TextEditingController controller;
-  final String hint;
-  final bool obscure;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: _label12.copyWith(color: AppTheme.textDark)),
-        const SizedBox(height: 5),
-        SizedBox(
-          height: 50,
-          child: TextField(
-            controller: controller,
-            obscureText: obscure,
-            keyboardType: TextInputType.number,
-            style: _body14.copyWith(color: AppTheme.textDark),
-            decoration: InputDecoration(
-              hintText: hint,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _UnlockedDocument extends StatelessWidget {
-  const _UnlockedDocument({required this.title, required this.subtitle});
-
-  final String title;
-  final String subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      constraints: const BoxConstraints(minHeight: 78),
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFECFDF5),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: _body14Medium),
-                const SizedBox(height: 3),
-                Text(subtitle, style: _label12),
-              ],
-            ),
-          ),
-          const Icon(Icons.arrow_forward_rounded, color: Color(0xFF16A34A)),
         ],
       ),
     );
@@ -502,7 +439,12 @@ class _PaymentPage extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  CareLinkAppBar(title: title, onBack: () => context.pop()),
+                  CareLinkAppBar(
+                    title: title,
+                    onBack: () => context.canPop()
+                        ? context.pop()
+                        : context.go('/payments'),
+                  ),
                   const SizedBox(height: 13),
                   ...content,
                 ],

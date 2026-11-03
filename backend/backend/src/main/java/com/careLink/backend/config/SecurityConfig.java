@@ -17,6 +17,8 @@ public class SecurityConfig {
     SecurityFilterChain securityFilterChain(HttpSecurity http, FirebaseAuthenticationFilter filter) throws Exception {
         http.csrf(csrf -> csrf.disable()).cors(cors -> {}).authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/v1/triage/**", "/error").permitAll()
+                // Stripe cannot send a Firebase token; the webhook verifies Stripe's signature instead.
+                .requestMatchers("/api/v1/payments/stripe/webhook", "/payments/return").permitAll()
                 .anyRequest().authenticated())
                 .exceptionHandling(errors -> errors.authenticationEntryPoint((request, response, exception) ->
                         response.sendError(401, "A valid Firebase ID token is required.")))

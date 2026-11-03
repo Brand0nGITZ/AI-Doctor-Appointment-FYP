@@ -14,6 +14,7 @@ public record AnalyticsDashboardResponse(
         long cancelled,
         long upcoming,
         BigDecimal revenue,
+        BigDecimal outstanding,
         int completionRate,
         List<DailyCompleted> dailyCompleted,
         Instant refreshedAt

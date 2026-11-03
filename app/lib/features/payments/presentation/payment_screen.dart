@@ -1,11 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:patient_app/core/services/api_client.dart';
 import 'package:patient_app/core/theme/theme.dart';
 import 'package:patient_app/core/widgets/carelink_ui.dart';
+import 'package:patient_app/features/payments/data/payment_service.dart';
+import 'package:patient_app/features/payments/domain/invoice.dart';
 
-class PaymentScreen extends StatelessWidget {
-  const PaymentScreen({super.key});
+class PaymentScreen extends StatefulWidget {
+  const PaymentScreen({super.key, this.service});
+
+  final PaymentService? service;
+
+  @override
+  State<PaymentScreen> createState() => _PaymentScreenState();
+}
+
+class _PaymentScreenState extends State<PaymentScreen> {
+  late final PaymentService _service = widget.service ?? PaymentService();
+  late Future<List<Invoice>> _invoices = _service.invoices();
+
+  void _reload() => setState(() => _invoices = _service.invoices());
 
   @override
   Widget build(BuildContext context) {
@@ -13,103 +28,44 @@ class PaymentScreen extends StatelessWidget {
       body: SafeArea(
         child: Align(
           alignment: Alignment.topCenter,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 342),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  CareLinkAppBar(
-                    title: 'Bills & documents',
-                    onBack: () => context.pop(),
-                  ),
-                  const SizedBox(height: 12),
-                  Container(
-                    constraints: const BoxConstraints(minHeight: 118),
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFFFBEB),
-                      borderRadius: BorderRadius.circular(18),
+          child: RefreshIndicator(
+            onRefresh: () async {
+              _reload();
+              await _invoices.catchError((_) => <Invoice>[]);
+            },
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 342),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    CareLinkAppBar(title: 'Bills', onBack: () => context.pop()),
+                    const SizedBox(height: 12),
+                    FutureBuilder<List<Invoice>>(
+                      future: _invoices,
+                      builder: (context, snapshot) {
+                        if (snapshot.connectionState != ConnectionState.done) {
+                          return const Padding(
+                            padding: EdgeInsets.only(top: 48),
+                            child: Center(child: CircularProgressIndicator()),
+                          );
+                        }
+                        if (snapshot.hasError) {
+                          return _ErrorState(
+                            message: apiError(snapshot.error!),
+                            onRetry: _reload,
+                          );
+                        }
+                        return _InvoiceList(
+                          invoices: snapshot.data!,
+                          onChanged: _reload,
+                        );
+                      },
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'OUTSTANDING BALANCE',
-                          style: GoogleFonts.inter(
-                            color: const Color(0xFFB45309),
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            height: 16 / 12,
-                            letterSpacing: 0.2,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'RM 85.50',
-                          style: GoogleFonts.outfit(
-                            color: AppTheme.textDark,
-                            fontSize: 28,
-                            fontWeight: FontWeight.w600,
-                            height: 36 / 28,
-                            letterSpacing: -0.2,
-                          ),
-                        ),
-                        Text(
-                          'Consultation & medication • Due today',
-                          style: GoogleFonts.inter(
-                            color: AppTheme.textLight,
-                            fontSize: 14,
-                            height: 20 / 14,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  CareLinkInfoCard(
-                    icon: Icons.description_outlined,
-                    title: 'Invoice INV-88421',
-                    subtitle: 'KL Family Clinic',
-                    meta: '13 Aug 2026 • RM85.50 • Outstanding',
-                    onTap: () => context.push('/payments/invoice'),
-                  ),
-                  const SizedBox(height: 12),
-                  const CareLinkSectionTitle('Gated digital documents'),
-                  const SizedBox(height: 4),
-                  Text(
-                    'These documents unlock automatically after successful payment.',
-                    style: GoogleFonts.inter(
-                      color: AppTheme.textLight,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      height: 16 / 12,
-                      letterSpacing: 0.2,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  const _LockedDocument(
-                    title: 'Medical certificate (MC-77312)',
-                  ),
-                  const SizedBox(height: 12),
-                  const _LockedDocument(title: 'Digital prescription'),
-                  const SizedBox(height: 12),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: CareLinkPrimaryButton(
-                      label: 'Pay RM 85.50 securely',
-                      onPressed: () => context.push('/payments/checkout'),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  TextButton(
-                    onPressed: () => context.push('/payments/history'),
-                    child: const Text(
-                      'Payment history  •  View previous receipts →',
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -119,58 +75,110 @@ class PaymentScreen extends StatelessWidget {
   }
 }
 
-class _LockedDocument extends StatelessWidget {
-  const _LockedDocument({required this.title});
+class _InvoiceList extends StatelessWidget {
+  const _InvoiceList({required this.invoices, required this.onChanged});
 
-  final String title;
+  final List<Invoice> invoices;
+  final VoidCallback onChanged;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      constraints: const BoxConstraints(minHeight: 72),
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      decoration: BoxDecoration(
-        color: AppTheme.surfaceColor,
-        border: Border.all(color: AppTheme.borderColor),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.inter(
-                    color: AppTheme.textDark,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                    height: 20 / 14,
-                  ),
+    final unpaid = invoices.where((invoice) => !invoice.isPaid).toList();
+    final outstanding =
+        unpaid.fold<double>(0, (sum, invoice) => sum + invoice.totalAmount);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: unpaid.isEmpty
+                ? const Color(0xFFE8F8F6)
+                : const Color(0xFFFFFBEB),
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'OUTSTANDING BALANCE',
+                style: GoogleFonts.inter(
+                  color: unpaid.isEmpty
+                      ? AppTheme.brandText
+                      : const Color(0xFFB45309),
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.2,
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  'PDF • Unlocks after payment',
-                  style: GoogleFonts.inter(
-                    color: AppTheme.textLight,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    height: 16 / 12,
-                    letterSpacing: 0.2,
-                  ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                formatRinggit(outstanding),
+                style: GoogleFonts.outfit(
+                  color: AppTheme.textDark,
+                  fontSize: 28,
+                  fontWeight: FontWeight.w600,
                 ),
-              ],
+              ),
+              Text(
+                unpaid.isEmpty
+                    ? 'You have no unpaid bills.'
+                    : '${unpaid.length} unpaid ${unpaid.length == 1 ? 'bill' : 'bills'}',
+                style: GoogleFonts.inter(
+                  color: AppTheme.textLight,
+                  fontSize: 14,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (unpaid.isNotEmpty) ...[
+          const CareLinkSectionTitle('Unpaid bills'),
+          const SizedBox(height: 8),
+          for (final invoice in unpaid) ...[
+            CareLinkInfoCard(
+              icon: Icons.description_outlined,
+              title: 'Invoice ${invoice.invoiceNumber}',
+              subtitle: invoice.clinicName,
+              meta:
+                  '${formatInvoiceDate(invoice.visitDate)} • ${formatRinggit(invoice.totalAmount)} • Unpaid',
+              onTap: () async {
+                await context.push('/payments/invoice', extra: invoice.id);
+                onChanged();
+              },
             ),
+            const SizedBox(height: 12),
+          ],
+        ],
+        TextButton(
+          onPressed: () => context.push('/payments/history'),
+          child: const Text('Payment history  •  View previous payments →'),
+        ),
+      ],
+    );
+  }
+}
+
+class _ErrorState extends StatelessWidget {
+  const _ErrorState({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 32),
+      child: Column(
+        children: [
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.inter(color: AppTheme.textLight, fontSize: 14),
           ),
-          const SizedBox(width: 8),
-          const CareLinkStatusBadge(
-            label: 'Locked',
-            backgroundColor: Color(0xFFFEF2F2),
-            foregroundColor: Color(0xFFB91C1C),
-          ),
+          const SizedBox(height: 12),
+          CareLinkSecondaryButton(label: 'Try again', onPressed: onRetry),
         ],
       ),
     );

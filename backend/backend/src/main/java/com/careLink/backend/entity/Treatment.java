@@ -67,6 +67,7 @@ public class Treatment {
     }
 
     public UUID getId() { return id; }
+    public Clinic getClinic() { return clinic; }
     public ClinicStaff getDoctorStaff() { return doctorStaff; }
     public Appointment getAppointment() { return appointment; }
     public String getPatientReference() { return patientReference; }
