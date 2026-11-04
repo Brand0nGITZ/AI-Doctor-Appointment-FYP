@@ -405,10 +405,14 @@ class AppointmentDetailsScreen extends StatefulWidget {
   const AppointmentDetailsScreen({
     super.key,
     this.appointment = AppointmentDraft.sample,
+    this.appointmentId,
     this.service,
   });
 
   final AppointmentDraft appointment;
+
+  /// Opens this appointment instead, for example from a tapped alert.
+  final String? appointmentId;
   final BookingService? service;
 
   @override
@@ -444,7 +448,10 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
   Future<void> _loadLatest() async {
     setState(() => _loadingLatest = true);
     try {
-      final latest = await _bookingService.latestAppointment();
+      final id = widget.appointmentId;
+      final latest = id == null
+          ? await _bookingService.latestAppointment()
+          : await _bookingService.appointmentById(id);
       if (!mounted) return;
       if (latest == null) {
         setState(() => _noAppointment = true);
@@ -551,11 +558,7 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
     return _BookingPage(
       title: 'Appointment details',
       children: [
-        Align(
-            child: CareLinkStatusBadge(
-                label: appointment.status == 'PENDING_REVIEW'
-                    ? 'Pending clinic review'
-                    : appointment.status.replaceAll('_', ' '))),
+        Align(child: AppointmentStatusBadge(appointment: appointment, large: true)),
         if (_refreshError != null) ...[
           const SizedBox(height: 10),
           Text(_refreshError!,
@@ -644,14 +647,14 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
               label: 'Show attendance QR', onPressed: () => _showQr(context)),
           const SizedBox(height: 13),
         ],
-        CareLinkSecondaryButton(
-          label: 'Reschedule appointment',
-          onPressed: () => context.push(
-            '/appointments/reschedule',
-            extra: appointment,
+        if (appointment.upcoming && appointment.checkedInAt == null) ...[
+          CareLinkSecondaryButton(
+            label: 'Reschedule appointment',
+            onPressed: () => context.push(
+              '/appointments/reschedule',
+              extra: appointment,
+            ),
           ),
-        ),
-        if (appointment.checkedInAt == null) ...[
           const SizedBox(height: 13),
           CareLinkDestructiveButton(
             label: 'Cancel appointment',
@@ -662,6 +665,141 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
           ),
         ],
       ],
+    );
+  }
+}
+
+class MyAppointmentsScreen extends StatefulWidget {
+  const MyAppointmentsScreen({super.key, this.service});
+
+  final BookingService? service;
+
+  @override
+  State<MyAppointmentsScreen> createState() => _MyAppointmentsScreenState();
+}
+
+class _MyAppointmentsScreenState extends State<MyAppointmentsScreen> {
+  late final BookingService _service = widget.service ?? BookingService();
+  late Future<List<AppointmentDraft>> _appointments = _service.appointments();
+
+  void _reload() => setState(() => _appointments = _service.appointments());
+
+  Future<void> _open(AppointmentDraft appointment) async {
+    await context.push('/appointments/details', extra: appointment);
+    if (mounted) _reload();
+  }
+
+  void _navigate(int index) {
+    switch (index) {
+      case 0:
+        context.go('/home');
+      case 1:
+        context.go('/records');
+      case 3:
+        context.go('/profile');
+    }
+  }
+
+  List<Widget> _section(String title, List<AppointmentDraft> appointments) => [
+        const SizedBox(height: 16),
+        CareLinkSectionTitle(title),
+        for (final appointment in appointments) ...[
+          const SizedBox(height: 10),
+          CareLinkInfoCard(
+            height: 88,
+            title: appointment.clinicName,
+            subtitle: '${appointment.doctor.name} • ${appointment.doctor.specialty}',
+            meta: '${appointment.dateLabel} • ${appointment.timeLabel}',
+            badge: AppointmentStatusBadge(appointment: appointment),
+            onTap: () => _open(appointment),
+          ),
+        ],
+      ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      bottomNavigationBar: SafeArea(
+        minimum: const EdgeInsets.fromLTRB(24, 0, 24, 18),
+        child: CareLinkBottomNavigation(activeIndex: 2, onSelected: _navigate),
+      ),
+      body: SafeArea(
+        bottom: false,
+        child: FutureBuilder<List<AppointmentDraft>>(
+          future: _appointments,
+          builder: (context, snapshot) {
+            final appointments = snapshot.data ?? const <AppointmentDraft>[];
+            final upcoming = appointments.where((item) => item.upcoming).toList();
+            final past = appointments.where((item) => !item.upcoming).toList();
+            return Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 390),
+                child: RefreshIndicator(
+                  onRefresh: () async {
+                    _reload();
+                    await _appointments.catchError((Object _) => <AppointmentDraft>[]);
+                  },
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(24, 24, 24, 18),
+                    children: [
+                      Text('My Appointments', style: _heading20.copyWith(fontSize: 24)),
+                      if (snapshot.connectionState != ConnectionState.done)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 40),
+                          child: Center(child: CircularProgressIndicator()),
+                        )
+                      else if (snapshot.hasError) ...[
+                        const SizedBox(height: 16),
+                        Text('Could not load your appointments', style: _body14),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton(onPressed: _reload, child: const Text('Try again')),
+                        ),
+                      ] else if (appointments.isEmpty) ...[
+                        const SizedBox(height: 16),
+                        Text('You have no appointments yet', style: _body14),
+                      ] else ...[
+                        if (upcoming.isNotEmpty) ..._section('Upcoming', upcoming),
+                        if (past.isNotEmpty) ..._section('Past', past),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class AppointmentStatusBadge extends StatelessWidget {
+  const AppointmentStatusBadge(
+      {super.key, required this.appointment, this.large = false});
+
+  final AppointmentDraft appointment;
+
+  /// The prominent version at the top of the details screen.
+  final bool large;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = appointment.statusLabel;
+    final (background, foreground) = switch (label) {
+      'Pending clinic review' => (const Color(0xFFFFF7E6), const Color(0xFF7A5200)),
+      'Confirmed' || 'Checked in' || 'In consultation' =>
+        (const Color(0xFFECFDF5), const Color(0xFF166534)),
+      'Missed' || 'Rejected' => (const Color(0xFFFEE2E2), const Color(0xFF991B1B)),
+      _ => (const Color(0xFFE9EEF3), const Color(0xFF334155)),
+    };
+    return CareLinkStatusBadge(
+      label: label,
+      backgroundColor: background,
+      foregroundColor: foreground,
+      height: large ? 60 : 28,
+      fontSize: large ? 20 : 12,
     );
   }
 }

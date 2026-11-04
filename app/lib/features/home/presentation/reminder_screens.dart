@@ -504,7 +504,7 @@ void _navigate(BuildContext context, int index) {
     case 1:
       context.go('/records');
     case 2:
-      context.go('/appointments/details');
+      context.go('/appointments');
     case 3:
       context.go('/profile');
   }

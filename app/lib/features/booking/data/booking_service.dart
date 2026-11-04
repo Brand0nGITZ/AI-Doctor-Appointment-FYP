@@ -127,19 +127,37 @@ class BookingService {
       checkedInAt:
           DateTime.tryParse(attendance?['checkedInAt'] as String? ?? ''),
       decisionMessage: data['decisionMessage'] as String?,
+      upcoming: data['upcoming'] as bool? ?? true,
       clinic: current.clinic,
       slot: current.slot,
     );
   }
 
-  Future<AppointmentDraft?> latestAppointment() async {
+  /// The next visit comes first, then past visits with the most recent first.
+  Future<List<AppointmentDraft>> appointments() async {
     final response = await _dio.get<List<dynamic>>(
       '/api/v1/patient-booking/appointments',
       options: await _options(),
     );
-    final values = response.data ?? const [];
-    if (values.isEmpty) return null;
-    final data = values.first as Map<String, dynamic>;
+    return (response.data ?? const [])
+        .map((value) => _appointmentFrom(value as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<AppointmentDraft> appointmentById(String appointmentId) async {
+    final response = await _dio.get<Map<String, dynamic>>(
+      '/api/v1/patient-booking/appointments/$appointmentId',
+      options: await _options(),
+    );
+    return _appointmentFrom(response.data!);
+  }
+
+  Future<AppointmentDraft?> latestAppointment() async {
+    final all = await appointments();
+    return all.isEmpty ? null : all.first;
+  }
+
+  AppointmentDraft _appointmentFrom(Map<String, dynamic> data) {
     final attendance = data['attendanceQr'] as Map<String, dynamic>?;
     final date = DateTime.parse(data['date'] as String);
     final clinic = ClinicOption(
@@ -178,6 +196,7 @@ class BookingService {
       attendanceValidUntil: DateTime.tryParse(attendance?['validUntil'] as String? ?? ''),
       checkedInAt: DateTime.tryParse(attendance?['checkedInAt'] as String? ?? ''),
       decisionMessage: data['decisionMessage'] as String?, clinic: clinic, slot: slot,
+      upcoming: data['upcoming'] as bool? ?? true,
     );
   }
 

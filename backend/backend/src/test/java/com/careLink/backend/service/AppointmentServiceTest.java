@@ -14,6 +14,7 @@ import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 
 class AppointmentServiceTest {
     @Test
@@ -23,7 +24,7 @@ class AppointmentServiceTest {
         ClinicPatientRepository patients = mock(ClinicPatientRepository.class);
         PatientRecordRepository patientRecords = mock(PatientRecordRepository.class);
         ClinicStaffRepository staff = mock(ClinicStaffRepository.class);
-        AppointmentService service = new AppointmentService(appointments, slots, patients, patientRecords, staff);
+        AppointmentService service = new AppointmentService(appointments, slots, patients, patientRecords, staff, mock(ApplicationEventPublisher.class));
         LocalDate date = LocalDate.of(2026, 9, 6);
         Clinic clinic = new Clinic("Clinic", "REG-QUEUE", "+6012", "clinic@example.com", "Address", "City", "State",
                 "50000", List.of("General Practice"), null, "Mon-Fri", "credential.pdf");
@@ -51,7 +52,7 @@ class AppointmentServiceTest {
         ClinicPatientRepository patients = mock(ClinicPatientRepository.class);
         PatientRecordRepository patientRecords = mock(PatientRecordRepository.class);
         ClinicStaffRepository staff = mock(ClinicStaffRepository.class);
-        AppointmentService service = new AppointmentService(appointments, slots, patients, patientRecords, staff);
+        AppointmentService service = new AppointmentService(appointments, slots, patients, patientRecords, staff, mock(ApplicationEventPublisher.class));
         LocalDate date = LocalDate.of(2026, 9, 6);
         Clinic clinic = new Clinic("Clinic", "REG-NO-SLOT", "+6012", "clinic@example.com", "Address", "City", "State",
                 "50000", List.of("General Practice"), null, "Mon-Fri", "credential.pdf");
@@ -79,7 +80,7 @@ class AppointmentServiceTest {
         ClinicPatientRepository patients = mock(ClinicPatientRepository.class);
         PatientRecordRepository patientRecords = mock(PatientRecordRepository.class);
         ClinicStaffRepository staff = mock(ClinicStaffRepository.class);
-        AppointmentService service = new AppointmentService(appointments, slots, patients, patientRecords, staff);
+        AppointmentService service = new AppointmentService(appointments, slots, patients, patientRecords, staff, mock(ApplicationEventPublisher.class));
         LocalDate date = LocalDate.of(2026, 9, 6);
         Clinic clinic = new Clinic("Clinic", "REG-WALKIN", "+6012", "clinic@example.com", "Address", "City", "State",
                 "50000", List.of("General Practice"), null, "Mon-Fri", "credential.pdf");
@@ -115,7 +116,7 @@ class AppointmentServiceTest {
         ClinicPatientRepository patients = mock(ClinicPatientRepository.class);
         PatientRecordRepository patientRecords = mock(PatientRecordRepository.class);
         ClinicStaffRepository staff = mock(ClinicStaffRepository.class);
-        AppointmentService service = new AppointmentService(appointments, slots, patients, patientRecords, staff);
+        AppointmentService service = new AppointmentService(appointments, slots, patients, patientRecords, staff, mock(ApplicationEventPublisher.class));
         LocalDate date = LocalDate.of(2026, 9, 6);
         Clinic clinic = new Clinic("Clinic", "REG-DUPLICATE", "+6012", "clinic@example.com", "Address", "City", "State",
                 "50000", List.of("General Practice"), null, "Mon-Fri", "credential.pdf");
@@ -141,5 +142,29 @@ class AppointmentServiceTest {
 
         assertEquals("This patient already has an appointment during the selected time.", error.getMessage());
         verify(appointments, never()).save(any(Appointment.class));
+    }
+
+    @Test
+    void rejectingABookingAlertsThePatient() {
+        AppointmentRepository appointments = mock(AppointmentRepository.class);
+        ClinicStaffRepository staff = mock(ClinicStaffRepository.class);
+        ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+        AppointmentService service = new AppointmentService(appointments, mock(AppointmentSlotRepository.class),
+                mock(ClinicPatientRepository.class), mock(PatientRecordRepository.class), staff, events);
+        Clinic clinic = new Clinic("Clinic", "REG-ALERT", "+6012", "clinic@example.com", "Address", "City", "State",
+                "50000", List.of("General Practice"), null, "Mon-Fri", "credential.pdf");
+        clinic.setVerificationStatus(VerificationStatus.VERIFIED, null);
+        AppUser user = new AppUser("uid", "clinic@example.com", "Admin", "+6012");
+        ClinicPatient patient = new ClinicPatient(clinic, "PT-1", "Siti Aminah", "+60123456789", "900101-14-1001",
+                LocalDate.of(1990, 1, 1), "FEMALE", null, null);
+        patient.linkPatientRecord(new PatientRecord("900101-14-1001", LocalDate.of(1990, 1, 1), "FEMALE", null, null));
+        Appointment appointment = new Appointment(clinic, patient, null, null, "Dr. Lee", LocalDate.of(2026, 11, 9),
+                LocalTime.of(14, 30), LocalTime.of(15, 0), "ONLINE", "Headache", 1, null);
+        when(staff.findByUserFirebaseUid("uid")).thenReturn(Optional.of(new ClinicStaff(user, clinic)));
+        when(appointments.findByIdAndClinicId(appointment.getId(), clinic.getId())).thenReturn(Optional.of(appointment));
+
+        service.reject(new ClinicPrincipal("uid", "clinic@example.com"), appointment.getId(), "Doctor unavailable");
+
+        verify(events).publishEvent(any(AppointmentDecisionAlerts.Alert.class));
     }
 }

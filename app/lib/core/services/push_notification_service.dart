@@ -41,6 +41,10 @@ class AppointmentReminderDetails {
   }
 }
 
+/// The appointment a clinic just approved, rejected or cancelled.
+String? appointmentUpdateId(Map<String, dynamic> data) =>
+    data['type'] == 'APPOINTMENT_UPDATE' ? data['appointmentId'] as String? : null;
+
 /// Registers this phone with the backend for Firebase Cloud Messaging and
 /// routes reminders the patient receives or taps.
 class PushNotificationService {

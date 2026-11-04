@@ -140,11 +140,18 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
               : const BookingScreen(),
         ),
         GoRoute(
+          path: '/appointments',
+          builder: (context, state) => const MyAppointmentsScreen(),
+        ),
+        GoRoute(
           path: '/appointments/details',
-          builder: (context, state) => state.extra is AppointmentDraft
-              ? AppointmentDetailsScreen(
-                  appointment: state.extra! as AppointmentDraft)
-              : const AppointmentDetailsScreen(),
+          builder: (context, state) => switch (state.extra) {
+            final AppointmentDraft appointment =>
+              AppointmentDetailsScreen(appointment: appointment),
+            final String appointmentId =>
+              AppointmentDetailsScreen(appointmentId: appointmentId),
+            _ => const AppointmentDetailsScreen(),
+          },
         ),
         GoRoute(
           path: '/appointments/reschedule',

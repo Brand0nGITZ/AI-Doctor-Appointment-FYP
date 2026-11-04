@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -6,6 +8,9 @@ import 'package:patient_app/core/widgets/carelink_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../auth/presentation/auth_provider.dart';
+import '../../booking/data/booking_service.dart';
+import '../../booking/domain/booking_models.dart';
+import '../../booking/presentation/appointment_flow_screens.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -77,7 +82,7 @@ class HomeScreen extends StatelessWidget {
                 context.push('/records');
                 break;
               case 2:
-                context.push('/appointments/details');
+                context.push('/appointments');
                 break;
               case 3:
                 context.push('/profile');
@@ -120,6 +125,8 @@ class HomeScreen extends StatelessWidget {
                               ),
                               Text(
                                 _dateLabel(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: GoogleFonts.inter(
                                   color: AppTheme.textLight,
                                   fontSize: 14,
@@ -201,7 +208,7 @@ class HomeScreen extends StatelessWidget {
                         child: _QuickAction(
                           title: 'AI symptom chat',
                           subtitle: 'Triage safely',
-                          color: const Color(0xFFE8F8F6),
+                          color: const Color(0xFFCCF3EE),
                           onTap: () => context.push('/chat'),
                         ),
                       ),
@@ -210,7 +217,7 @@ class HomeScreen extends StatelessWidget {
                         child: _QuickAction(
                           title: 'Book a clinic',
                           subtitle: 'Find a doctor',
-                          color: const Color(0xFFECFDF5),
+                          color: const Color(0xFFDBEAFE),
                           onTap: () => context.push('/book'),
                         ),
                       ),
@@ -223,7 +230,7 @@ class HomeScreen extends StatelessWidget {
                         child: _QuickAction(
                           title: 'Medical records',
                           subtitle: 'Upload & view',
-                          color: const Color(0xFFE8F8F6),
+                          color: const Color(0xFFEDE9FE),
                           onTap: () => context.push('/records'),
                         ),
                       ),
@@ -232,7 +239,7 @@ class HomeScreen extends StatelessWidget {
                         child: _QuickAction(
                           title: 'Bills & documents',
                           subtitle: 'Pay securely',
-                          color: const Color(0xFFFFFBEB),
+                          color: const Color(0xFFFEF3C7),
                           onTap: () => context.push('/payments'),
                         ),
                       ),
@@ -241,24 +248,114 @@ class HomeScreen extends StatelessWidget {
                   const SizedBox(height: 14),
                   const CareLinkSectionTitle('Upcoming appointment'),
                   const SizedBox(height: 8),
-                  CareLinkInfoCard(
-                    icon: Icons.description_outlined,
-                    title: 'Dr. Sarah Tan',
-                    subtitle: 'General medicine • KL Family Clinic',
-                    meta: 'Tomorrow • 9:00 AM • In person',
-                    onTap: () => context.push('/reminders/appointment'),
-                  ),
-                  const SizedBox(height: 14),
-                  const Align(
-                    alignment: Alignment.centerLeft,
-                    child: CareLinkStatusBadge(label: 'Confirmed'),
-                  ),
+                  const UpcomingAppointmentCard(),
                 ],
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The patient's next visit. Refreshes on its own so a clinic decision or a
+/// booking made on another screen shows up without restarting the app.
+class UpcomingAppointmentCard extends StatefulWidget {
+  const UpcomingAppointmentCard({super.key, this.service});
+
+  final BookingService? service;
+
+  @override
+  State<UpcomingAppointmentCard> createState() =>
+      _UpcomingAppointmentCardState();
+}
+
+class _UpcomingAppointmentCardState extends State<UpcomingAppointmentCard> {
+  late final BookingService _service = widget.service ?? BookingService();
+  Timer? _timer;
+  AppointmentDraft? _next;
+  bool _loaded = false;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _timer = Timer.periodic(const Duration(seconds: 15), (_) => _load());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final all = await _service.appointments();
+      if (!mounted) return;
+      setState(() {
+        _next = all.isNotEmpty && all.first.upcoming ? all.first : null;
+        _loaded = true;
+        _failed = false;
+      });
+    } catch (_) {
+      // A failed background refresh keeps the card already on screen.
+      if (mounted && !_loaded) setState(() => _failed = true);
+    }
+  }
+
+  Future<void> _open(AppointmentDraft appointment) async {
+    await context.push('/appointments/details', extra: appointment);
+    if (mounted) await _load();
+  }
+
+  Widget _message(String text, {Widget? action}) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceColor,
+        border: Border.all(color: AppTheme.borderColor),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            text,
+            style: GoogleFonts.inter(
+              color: const Color(0xFF475569),
+              fontSize: 14,
+              height: 20 / 14,
+            ),
+          ),
+          if (action != null) action,
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_failed) {
+      return _message(
+        'Could not load your appointments',
+        action: TextButton(onPressed: _load, child: const Text('Try again')),
+      );
+    }
+    if (!_loaded) return _message('Loading your appointment...');
+    final next = _next;
+    if (next == null) return _message('You have no upcoming appointments');
+    return CareLinkInfoCard(
+      icon: Icons.calendar_month_outlined,
+      height: 88,
+      title: next.doctor.name,
+      subtitle: '${next.doctor.specialty} • ${next.clinicName}',
+      meta: '${next.dateLabel} • ${next.timeLabel}',
+      badge: AppointmentStatusBadge(appointment: next),
+      onTap: () => _open(next),
     );
   }
 }
@@ -304,7 +401,7 @@ class _QuickAction extends StatelessWidget {
                 Text(
                   subtitle,
                   style: GoogleFonts.inter(
-                    color: AppTheme.textLight,
+                    color: const Color(0xFF475569),
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
                     height: 16 / 12,

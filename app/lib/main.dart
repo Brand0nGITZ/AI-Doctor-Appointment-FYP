@@ -75,7 +75,8 @@ class _MyAppState extends State<MyApp> {
       duration: const Duration(seconds: 8),
       // A snack bar with an action otherwise stays until dismissed.
       persist: false,
-      action: AppointmentReminderDetails.fromData(message.data) == null
+      action: AppointmentReminderDetails.fromData(message.data) == null &&
+              appointmentUpdateId(message.data) == null
           ? null
           : SnackBarAction(
               label: 'View', onPressed: () => _openReminder(message)),
@@ -83,6 +84,11 @@ class _MyAppState extends State<MyApp> {
   }
 
   void _openReminder(RemoteMessage message) {
+    final appointmentId = appointmentUpdateId(message.data);
+    if (appointmentId != null) {
+      _router.push('/appointments/details', extra: appointmentId);
+      return;
+    }
     final details = AppointmentReminderDetails.fromData(message.data);
     if (details != null) _router.push('/reminders/appointment', extra: details);
   }

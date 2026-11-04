@@ -27,6 +27,12 @@ public class PatientBookingService {
     private final AiConsultationRepository consultations;
     private final AttendanceQrService attendanceQr;
     private final ClinicScheduleService schedule;
+    /** Next visit first, then past visits with the most recent first. */
+    private static final Comparator<PatientBookingResponse> NEXT_VISIT_FIRST = (a, b) -> {
+        if (!a.upcoming().equals(b.upcoming())) return a.upcoming() ? -1 : 1;
+        int byTime = a.date().atTime(a.startTime()).compareTo(b.date().atTime(b.startTime()));
+        return a.upcoming() ? byTime : -byTime;
+    };
 
     public PatientBookingService(AppointmentSlotRepository slots, AppointmentRepository appointments,
                                  PatientRecordRepository patientRecords, ClinicPatientRepository clinicPatients,
@@ -87,6 +93,8 @@ public class PatientBookingService {
     @Transactional
     public PatientBookingResponse book(ClinicPrincipal principal, PatientBookingRequest request) {
         PatientRecord patientRecord = requirePatient(principal);
+        // Two requests for different slots hold different slot locks, so this is what stops them both passing the time-clash check.
+        patientRecords.findByIdForBooking(patientRecord.getId());
         AiConsultation triage = null;
         String visitReason;
         if (request.triageSessionId() != null) {
@@ -168,15 +176,29 @@ public class PatientBookingService {
         requirePatient(principal);
         Appointment appointment = appointments.findPatientAppointment(appointmentId, principal.uid())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "The appointment was not found."));
-        return PatientBookingResponse.from(appointment, appointment.getClinic(), attendanceQr.patientQr(appointment));
+        return detailed(appointment);
     }
 
     @Transactional(readOnly = true)
     public List<PatientBookingResponse> appointments(ClinicPrincipal principal) {
         requirePatient(principal);
         return appointments.findByPatientPatientRecordAppUserFirebaseUidOrderByCreatedAtDesc(principal.uid()).stream()
-                .map(appointment -> PatientBookingResponse.from(appointment, appointment.getClinic(), attendanceQr.patientQr(appointment)))
-                .toList();
+                .map(this::detailed).sorted(NEXT_VISIT_FIRST).toList();
+    }
+
+    private PatientBookingResponse detailed(Appointment appointment) {
+        AttendanceQrResponse qr = attendanceQr.patientQr(appointment);
+        return PatientBookingResponse.from(appointment, appointment.getClinic(), qr, isUpcoming(appointment, qr));
+    }
+
+    /** A visit stays upcoming until check-in closes, or until the consultation ends once the patient has checked in. */
+    private static boolean isUpcoming(Appointment appointment, AttendanceQrResponse qr) {
+        return switch (appointment.getStatus()) {
+            case "IN_CONSULTATION" -> true;
+            case "PENDING_REVIEW", "WAITING" -> appointment.getAttendanceCheckedInAt() != null
+                    || !Instant.now().isAfter(qr.validUntil());
+            default -> false;
+        };
     }
 
     private PatientRecord requirePatient(ClinicPrincipal principal) {

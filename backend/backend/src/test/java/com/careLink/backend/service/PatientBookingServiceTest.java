@@ -4,10 +4,13 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import com.careLink.backend.dto.AttendanceQrResponse;
 import com.careLink.backend.dto.PatientBookingRequest;
+import com.careLink.backend.dto.PatientBookingResponse;
 import com.careLink.backend.entity.*;
 import com.careLink.backend.repository.*;
 import com.careLink.backend.security.ClinicPrincipal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
@@ -101,6 +104,51 @@ class PatientBookingServiceTest {
         assertEquals("CANCELLED", result.status());
         assertEquals("CANCELLED", appointment.getStatus());
         assertEquals(0, slot.getBookedCount());
+    }
+
+    @Test
+    void listsTheNextVisitFirstAndMovesFinishedOrMissedVisitsToThePast() {
+        Clinic clinic = verifiedClinic();
+        ClinicPatient clinicPatient = mock(ClinicPatient.class);
+        Instant future = Instant.now().plusSeconds(3600);
+        Instant over = Instant.now().minusSeconds(3600);
+        Appointment later = online(clinic, clinicPatient, LocalDate.now().plusDays(5));
+        Appointment next = online(clinic, clinicPatient, LocalDate.now().plusDays(1));
+        Appointment missed = online(clinic, clinicPatient, LocalDate.now().minusDays(7));
+        Appointment cancelled = online(clinic, clinicPatient, LocalDate.now().plusDays(2));
+        cancelled.cancel();
+        // The repository returns newest booked first, so the soonest visit is not first here.
+        when(appointments.findByPatientPatientRecordAppUserFirebaseUidOrderByCreatedAtDesc("patient-uid"))
+                .thenReturn(List.of(cancelled, missed, later, next));
+        when(attendanceQr.patientQr(any())).thenReturn(qrUntil(future));
+        when(attendanceQr.patientQr(missed)).thenReturn(qrUntil(over));
+
+        var result = service.appointments(principal);
+
+        assertEquals(List.of(next.getId(), later.getId(), cancelled.getId(), missed.getId()),
+                result.stream().map(PatientBookingResponse::appointmentId).toList());
+        assertEquals(List.of(true, true, false, false), result.stream().map(PatientBookingResponse::upcoming).toList());
+    }
+
+    @Test
+    void checkedInPatientStaysUpcomingAfterCheckInCloses() {
+        Clinic clinic = verifiedClinic();
+        Appointment appointment = online(clinic, mock(ClinicPatient.class), LocalDate.now().minusDays(1));
+        appointment.approve(new AppUser("admin", "clinic@example.com", "Admin", "+6012"));
+        appointment.checkIn(new AppUser("admin", "clinic@example.com", "Admin", "+6012"), Instant.now());
+        when(appointments.findPatientAppointment(appointment.getId(), "patient-uid")).thenReturn(Optional.of(appointment));
+        when(attendanceQr.patientQr(appointment)).thenReturn(qrUntil(Instant.now().minusSeconds(3600)));
+
+        assertTrue(service.appointment(principal, appointment.getId()).upcoming());
+    }
+
+    private static Appointment online(Clinic clinic, ClinicPatient patient, LocalDate date) {
+        return new Appointment(clinic, patient, null, "Dr. Clinic", date, LocalTime.of(9, 0), LocalTime.of(9, 30),
+                "ONLINE", "Persistent cough", 1, null);
+    }
+
+    private static AttendanceQrResponse qrUntil(Instant validUntil) {
+        return new AttendanceQrResponse("UNAVAILABLE", null, validUntil, validUntil, null, "");
     }
 
     @Test

@@ -160,6 +160,7 @@ class AppointmentDraft {
     this.attendanceValidUntil,
     this.checkedInAt,
     this.decisionMessage,
+    this.upcoming = true,
   });
 
   final DoctorOption doctor;
@@ -178,6 +179,30 @@ class AppointmentDraft {
   final DateTime? attendanceValidUntil;
   final DateTime? checkedInAt;
   final String? decisionMessage;
+
+  /// False once the visit is over, cancelled, rejected or missed. The backend
+  /// decides this, so a wrong phone clock cannot change it.
+  final bool upcoming;
+
+  String get statusLabel {
+    switch (status) {
+      case 'PENDING_REVIEW':
+        return upcoming ? 'Pending clinic review' : 'Not reviewed';
+      case 'WAITING':
+        if (checkedInAt != null) return 'Checked in';
+        return upcoming ? 'Confirmed' : 'Missed';
+      case 'IN_CONSULTATION':
+        return 'In consultation';
+      case 'COMPLETED':
+        return 'Completed';
+      case 'CANCELLED':
+        return 'Cancelled';
+      case 'REJECTED':
+        return 'Rejected';
+      default:
+        return status.replaceAll('_', ' ');
+    }
+  }
 
   String get clinicName => clinic?.name ?? 'Kuala Lumpur Family Clinic';
   String get clinicAddress =>

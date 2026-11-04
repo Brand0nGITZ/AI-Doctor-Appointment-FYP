@@ -77,7 +77,7 @@ class _MedicalRecordsScreenState extends State<MedicalRecordsScreen> {
               case 1:
                 break;
               case 2:
-                context.push('/appointments/details');
+                context.push('/appointments');
                 break;
               case 3:
                 context.push('/profile');
