@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import axios from 'axios'
 import { api } from './api'
+import { AnalyticsInsights } from './AnalyticsInsights'
 import { ClinicLayout } from './ClinicLayout'
 import { useAuth } from './AuthContext'
 import { exportAnalyticsCsv, exportAnalyticsPdf } from './analyticsExport'
@@ -107,6 +108,7 @@ export function AnalyticsDashboardPage() {
           </div>)}
         </article>
       </div>
+      <AnalyticsInsights data={data} />
       <p className="analytics-refreshed">Live data refreshed {new Intl.DateTimeFormat('en-MY', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(data.refreshedAt))}</p>
     </> : null}
   </section></ClinicLayout>

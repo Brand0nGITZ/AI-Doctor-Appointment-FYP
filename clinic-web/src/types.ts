@@ -121,7 +121,17 @@ export interface AnalyticsDashboard {
   from: string; to: string; appointments: number; completed: number; noShow: number;
   cancelled: number; upcoming: number; revenue: number; outstanding: number; completionRate: number;
   dailyCompleted: { date: string; count: number }[]; refreshedAt: string;
+  hourlyDemand: HourlyDemand[]; peakHours: number[];
+  weekdayDemand: { day: string; appointments: number }[]; busiestDays: string[];
+  slotsOffered: number; slotsBooked: number; slotUtilization: number;
+  noShowRate: number; cancellationRate: number; checkedIn: number; checkInDue: number;
+  onlineBookings: number; walkIns: number;
+  averageWaitMinutes: number | null; averageConsultationMinutes: number | null;
+  doctorWorkload: { doctorName: string; appointments: number; completed: number; noShows: number }[];
+  topDiagnoses: { diagnosis: string; count: number }[];
 }
+
+export interface HourlyDemand { hour: number; appointments: number; noShows: number; slotsOffered: number }
 
 export interface ClinicInvoice {
   id: string; invoiceNumber: string; clinicName: string; patientName: string; doctorName: string;

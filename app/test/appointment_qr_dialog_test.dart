@@ -50,6 +50,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Clinic check-in QR'), findsOneWidget);
+    expect(find.text("Can't scan? Give reception this code:"), findsOneWidget);
+    expect(find.byType(SelectableText), findsOneWidget);
     expect(find.byType(AlertDialog), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

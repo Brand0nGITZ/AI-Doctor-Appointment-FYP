@@ -2,18 +2,34 @@ package com.careLink.backend.service;
 
 import com.careLink.backend.dto.AnalyticsDashboardResponse;
 import com.careLink.backend.entity.Appointment;
+import com.careLink.backend.entity.AppointmentSlot;
 import com.careLink.backend.entity.Clinic;
 import com.careLink.backend.entity.Invoice;
+import com.careLink.backend.entity.Treatment;
 import com.careLink.backend.exception.ApiException;
 import com.careLink.backend.repository.AppointmentRepository;
+import com.careLink.backend.repository.AppointmentSlotRepository;
 import com.careLink.backend.repository.InvoiceRepository;
+import com.careLink.backend.repository.TreatmentRepository;
 import com.careLink.backend.security.ClinicPrincipal;
 import java.math.BigDecimal;
+import java.time.DayOfWeek;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.format.TextStyle;
 import java.time.temporal.ChronoUnit;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.OptionalDouble;
+import java.util.function.Function;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -21,13 +37,17 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class AnalyticsService {
+    private static final int TOP_DIAGNOSES = 5;
     private final ClinicAccessService access;
     private final AppointmentRepository appointments;
     private final InvoiceRepository invoices;
+    private final AppointmentSlotRepository slots;
+    private final TreatmentRepository treatments;
 
     public AnalyticsService(ClinicAccessService access, AppointmentRepository appointments,
-                            InvoiceRepository invoices) {
+                            InvoiceRepository invoices, AppointmentSlotRepository slots, TreatmentRepository treatments) {
         this.access = access; this.appointments = appointments; this.invoices = invoices;
+        this.slots = slots; this.treatments = treatments;
     }
 
     @Transactional(readOnly = true)
@@ -53,7 +73,95 @@ public class AnalyticsService {
         BigDecimal outstanding = billed.stream().filter(invoice -> !invoice.isPaid()).map(Invoice::getTotalAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         int completionRate = visits.isEmpty() ? 0 : (int) Math.round(completed * 100.0 / visits.size());
+
+        // Demand means appointments the clinic expected to see, so cancelled and rejected requests are left out.
+        List<Appointment> demand = visits.stream()
+                .filter(visit -> !"CANCELLED".equals(visit.getStatus()) && !"REJECTED".equals(visit.getStatus())).toList();
+        List<AppointmentSlot> offered = slots.findByClinicIdAndDateBetweenOrderByDateAscStartTimeAsc(clinic.getId(), from, to)
+                .stream().filter(slot -> slot.isAvailable() || slot.getBookedCount() > 0).toList();
+        List<AnalyticsDashboardResponse.HourlyDemand> hourly = hourlyDemand(demand, offered);
+        List<AnalyticsDashboardResponse.WeekdayDemand> weekdays = Arrays.stream(DayOfWeek.values())
+                .map(day -> new AnalyticsDashboardResponse.WeekdayDemand(day.getDisplayName(TextStyle.FULL, Locale.ENGLISH),
+                        demand.stream().filter(visit -> visit.getDate().getDayOfWeek() == day).count())).toList();
+        long slotsOffered = offered.stream().mapToLong(AppointmentSlot::getCapacity).sum();
+        long slotsBooked = offered.stream().mapToLong(AppointmentSlot::getBookedCount).sum();
+        // Check-in applies to approved online bookings once the visit has ended or the patient has arrived.
+        List<Appointment> checkInDue = visits.stream().filter(visit -> "ONLINE".equals(visit.getBookingSource())
+                && visit.getAttendanceQrIssuedAt() != null && (visit.getAttendanceCheckedInAt() != null
+                || "COMPLETED".equals(visit.getStatus()) || "NO_SHOW".equals(visit.getStatus()))).toList();
+
         return new AnalyticsDashboardResponse(from, to, visits.size(), completed, noShow, cancelled,
-                upcoming, revenue, outstanding, completionRate, trend, Instant.now());
+                upcoming, revenue, outstanding, completionRate, trend, Instant.now(),
+                hourly, topKeys(hourly, AnalyticsDashboardResponse.HourlyDemand::appointments, AnalyticsDashboardResponse.HourlyDemand::hour),
+                weekdays, topKeys(weekdays, AnalyticsDashboardResponse.WeekdayDemand::appointments, AnalyticsDashboardResponse.WeekdayDemand::day),
+                slotsOffered, slotsBooked, percent(slotsBooked, slotsOffered),
+                percent(noShow, completed + noShow), percent(cancelled, visits.size()),
+                checkInDue.stream().filter(visit -> visit.getAttendanceCheckedInAt() != null).count(), checkInDue.size(),
+                visits.stream().filter(visit -> "ONLINE".equals(visit.getBookingSource())).count(),
+                visits.stream().filter(visit -> "WALK_IN".equals(visit.getBookingSource())).count(),
+                averageMinutes(visits.stream().map(visit -> minutesBetween(visit.getArrivalTime(), visit.getConsultationStartedAt()))),
+                averageMinutes(visits.stream().map(visit -> minutesBetween(visit.getConsultationStartedAt(), visit.getConsultationCompletedAt()))),
+                doctorWorkload(demand), topDiagnoses(treatments.findByClinicIdAndVisitDateBetween(clinic.getId(), from, to)));
+    }
+
+    /** Every hour from the first to the last with an appointment or a slot, so quiet hours still show as gaps. */
+    private static List<AnalyticsDashboardResponse.HourlyDemand> hourlyDemand(List<Appointment> demand, List<AppointmentSlot> offered) {
+        Map<Integer, Long> booked = demand.stream().collect(Collectors.groupingBy(visit -> visit.getStartTime().getHour(), Collectors.counting()));
+        Map<Integer, Long> noShows = demand.stream().filter(visit -> "NO_SHOW".equals(visit.getStatus()))
+                .collect(Collectors.groupingBy(visit -> visit.getStartTime().getHour(), Collectors.counting()));
+        Map<Integer, Long> capacity = offered.stream().collect(Collectors.groupingBy(slot -> slot.getStartTime().getHour(),
+                Collectors.summingLong(AppointmentSlot::getCapacity)));
+        List<Integer> hours = Stream.concat(booked.keySet().stream(), capacity.keySet().stream()).sorted().toList();
+        if (hours.isEmpty()) return List.of();
+        return IntStream.rangeClosed(hours.get(0), hours.get(hours.size() - 1))
+                .mapToObj(hour -> new AnalyticsDashboardResponse.HourlyDemand(hour, booked.getOrDefault(hour, 0L),
+                        noShows.getOrDefault(hour, 0L), capacity.getOrDefault(hour, 0L))).toList();
+    }
+
+    /** The keys sharing the highest count, or nothing when no appointment was counted. */
+    private static <T, K> List<K> topKeys(Collection<T> items, Function<T, Long> count, Function<T, K> key) {
+        long highest = items.stream().mapToLong(count::apply).max().orElse(0);
+        return highest == 0 ? List.of() : items.stream().filter(item -> count.apply(item) == highest).map(key).toList();
+    }
+
+    private static int percent(long part, long whole) {
+        return whole == 0 ? 0 : (int) Math.round(part * 100.0 / whole);
+    }
+
+    private static Long minutesBetween(Instant start, Instant end) {
+        if (start == null || end == null || end.isBefore(start)) return null;
+        return Duration.between(start, end).toMinutes();
+    }
+
+    private static Integer averageMinutes(Stream<Long> minutes) {
+        OptionalDouble average = minutes.filter(value -> value != null).mapToLong(Long::longValue).average();
+        return average.isPresent() ? (int) Math.round(average.getAsDouble()) : null;
+    }
+
+    private static List<AnalyticsDashboardResponse.DoctorWorkload> doctorWorkload(List<Appointment> demand) {
+        return demand.stream().collect(Collectors.groupingBy(Appointment::getDoctorName)).entrySet().stream()
+                .map(entry -> new AnalyticsDashboardResponse.DoctorWorkload(entry.getKey(), entry.getValue().size(),
+                        entry.getValue().stream().filter(visit -> "COMPLETED".equals(visit.getStatus())).count(),
+                        entry.getValue().stream().filter(visit -> "NO_SHOW".equals(visit.getStatus())).count()))
+                .sorted(Comparator.comparingLong(AnalyticsDashboardResponse.DoctorWorkload::appointments).reversed()
+                        .thenComparing(AnalyticsDashboardResponse.DoctorWorkload::doctorName)).toList();
+    }
+
+    /** Diagnoses are free text, so spelling that differs only by case or spacing is counted together. */
+    private static List<AnalyticsDashboardResponse.DiagnosisCount> topDiagnoses(List<Treatment> visits) {
+        Map<String, String> labels = new LinkedHashMap<>();
+        Map<String, Long> counts = new LinkedHashMap<>();
+        for (Treatment visit : visits) {
+            String label = visit.getDiagnosis() == null ? "" : visit.getDiagnosis().trim().replaceAll("\\s+", " ");
+            if (label.isEmpty()) continue;
+            String key = label.toLowerCase(Locale.ROOT);
+            labels.putIfAbsent(key, label);
+            counts.merge(key, 1L, Long::sum);
+        }
+        return counts.entrySet().stream()
+                .map(entry -> new AnalyticsDashboardResponse.DiagnosisCount(labels.get(entry.getKey()), entry.getValue()))
+                .sorted(Comparator.comparingLong(AnalyticsDashboardResponse.DiagnosisCount::count).reversed()
+                        .thenComparing(AnalyticsDashboardResponse.DiagnosisCount::diagnosis))
+                .limit(TOP_DIAGNOSES).toList();
     }
 }
