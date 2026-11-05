@@ -7,7 +7,9 @@ import static org.mockito.Mockito.*;
 import com.careLink.backend.dto.AttendanceQrResponse;
 import com.careLink.backend.dto.PatientBookingRequest;
 import com.careLink.backend.dto.PatientBookingResponse;
+import com.careLink.backend.dto.PatientRescheduleRequest;
 import com.careLink.backend.entity.*;
+import com.careLink.backend.exception.ApiException;
 import com.careLink.backend.repository.*;
 import com.careLink.backend.security.ClinicPrincipal;
 import java.time.Instant;
@@ -28,8 +30,13 @@ class PatientBookingServiceTest {
     AiConsultationRepository consultations = mock(AiConsultationRepository.class);
     AttendanceQrService attendanceQr = mock(AttendanceQrService.class);
     ClinicScheduleService schedule = mock(ClinicScheduleService.class);
+    AppointmentReminderRepository reminders = mock(AppointmentReminderRepository.class);
+    ClinicStaffRepository staff = mock(ClinicStaffRepository.class);
+    DoctorProfileRepository doctorProfiles = mock(DoctorProfileRepository.class);
+    List<ClinicStaff> listedDoctors = new java.util.ArrayList<>();
+    List<DoctorProfile> listedProfiles = new java.util.ArrayList<>();
     PatientBookingService service = new PatientBookingService(slots, appointments, patientRecords, clinicPatients,
-            consultations, attendanceQr, schedule);
+            consultations, attendanceQr, schedule, reminders, staff, doctorProfiles);
     ClinicPrincipal principal = new ClinicPrincipal("patient-uid", "patient@example.com");
     PatientRecord patientRecord = mock(PatientRecord.class);
     AppUser appUser = mock(AppUser.class);
@@ -37,6 +44,8 @@ class PatientBookingServiceTest {
     @BeforeEach
     void activePatient() {
         when(schedule.allows(any(AppointmentSlot.class))).thenReturn(true);
+        when(staff.findListedDoctors()).thenReturn(listedDoctors);
+        when(doctorProfiles.findByUserIdIn(any())).thenReturn(listedProfiles);
         when(patientRecords.findByAppUserFirebaseUid("patient-uid")).thenReturn(Optional.of(patientRecord));
         when(patientRecord.getId()).thenReturn(21L);
         when(patientRecord.getIcNumber()).thenReturn("900101-14-1001");
@@ -48,19 +57,27 @@ class PatientBookingServiceTest {
     }
 
     @Test
-    void listsOnlyClinicsReturnedByAvailablePublishedSlots() {
+    void listsEveryDoctorWithQualificationsAndPutsBookableDoctorsFirst() {
         Clinic clinic = verifiedClinic();
         LocalDate date = LocalDate.now().plusDays(2);
-        AppointmentSlot slot = new AppointmentSlot(clinic, date, LocalTime.of(9, 0), LocalTime.of(9, 30),
-                "Dr. Clinic", 2, "General consultation", true);
-        when(slots.findAvailableForPatients(any(), any(), any(), any())).thenReturn(List.of(slot));
+        ClinicStaff busy = doctor(clinic, "Paediatrics", false);
+        ClinicStaff open = doctor(clinic, "Dermatology", true);
+        when(slots.findAvailableForPatients(any(), any(), any(), any())).thenReturn(List.of(
+                slot(open, date, 9), slot(open, date, 10)));
 
-        var result = service.clinics(principal, date, date.plusDays(7), null);
+        var result = service.doctors(principal, date, date.plusDays(7), null);
 
-        assertEquals(1, result.size());
-        assertEquals(clinic.getId(), result.getFirst().id());
-        assertEquals("Clinic-created", result.getFirst().name());
-        assertEquals(1, result.getFirst().availableSlotCount());
+        assertEquals(List.of(open.getId(), busy.getId()), result.stream().map(doctor -> doctor.id()).toList());
+        assertEquals(2, result.getFirst().availableSlotCount());
+        assertEquals("Dermatology", result.getFirst().speciality());
+        assertEquals("MBBS", result.getFirst().qualification());
+        assertTrue(result.getFirst().mmcVerified());
+        assertEquals(LocalTime.of(9, 0), result.getFirst().nextAvailableTime());
+        assertEquals(clinic.getId(), result.getFirst().clinic().id());
+        assertEquals(0, result.getLast().availableSlotCount());
+        assertNull(result.getLast().nextAvailableDate());
+        assertNull(result.getLast().qualification());
+        assertFalse(result.getLast().mmcVerified());
     }
 
     @Test
@@ -104,6 +121,65 @@ class PatientBookingServiceTest {
         assertEquals("CANCELLED", result.status());
         assertEquals("CANCELLED", appointment.getStatus());
         assertEquals(0, slot.getBookedCount());
+    }
+
+    @Test
+    void approvedAppointmentMovedToANewTimeGoesBackToClinicReviewAndClearsItsReminders() {
+        Clinic clinic = verifiedClinic();
+        LocalDate date = LocalDate.now().plusDays(2);
+        AppointmentSlot oldSlot = new AppointmentSlot(clinic, date, LocalTime.of(9, 0), LocalTime.of(9, 30),
+                "Dr. Clinic", 1, "General consultation", true);
+        AppointmentSlot newSlot = new AppointmentSlot(clinic, date.plusDays(1), LocalTime.of(10, 0), LocalTime.of(10, 30),
+                "Dr. Clinic", 1, "General consultation", true);
+        oldSlot.book();
+        Appointment appointment = new Appointment(clinic, mock(ClinicPatient.class), oldSlot, "Dr. Clinic", date,
+                oldSlot.getStartTime(), oldSlot.getEndTime(), "ONLINE", "Persistent cough", 1, null);
+        appointment.approve(mock(AppUser.class));
+        when(appointments.findPatientAppointmentForUpdate(appointment.getId(), "patient-uid"))
+                .thenReturn(Optional.of(appointment));
+        when(slots.findByIdForBooking(oldSlot.getId())).thenReturn(Optional.of(oldSlot));
+        when(slots.findByIdForBooking(newSlot.getId())).thenReturn(Optional.of(newSlot));
+        when(attendanceQr.patientQr(appointment)).thenReturn(new AttendanceQrResponse("PENDING_APPROVAL", null,
+                Instant.now(), Instant.now().plusSeconds(3600), null, "Pending"));
+
+        var result = service.reschedule(principal, appointment.getId(), new PatientRescheduleRequest(newSlot.getId()));
+
+        assertEquals("PENDING_REVIEW", result.status());
+        assertEquals(newSlot.getDate(), result.date());
+        assertNull(appointment.getAttendanceQrIssuedAt());
+        assertNull(appointment.getReviewedAt());
+        assertEquals(0, oldSlot.getBookedCount());
+        assertEquals(1, newSlot.getBookedCount());
+        verify(reminders).deleteByAppointmentId(appointment.getId());
+    }
+
+    @Test
+    void checkedInCancelledAndStartedAppointmentsCannotBeRescheduled() {
+        Clinic clinic = verifiedClinic();
+        AppointmentSlot oldSlot = new AppointmentSlot(clinic, LocalDate.now().plusDays(2), LocalTime.of(9, 0),
+                LocalTime.of(9, 30), "Dr. Clinic", 1, "General consultation", true);
+        UUID target = UUID.randomUUID();
+
+        Appointment checkedIn = new Appointment(clinic, mock(ClinicPatient.class), oldSlot, "Dr. Clinic", oldSlot.getDate(),
+                oldSlot.getStartTime(), oldSlot.getEndTime(), "ONLINE", "Cough", 1, null);
+        checkedIn.approve(mock(AppUser.class));
+        checkedIn.checkIn(mock(AppUser.class), Instant.now());
+        Appointment cancelled = new Appointment(clinic, mock(ClinicPatient.class), oldSlot, "Dr. Clinic", oldSlot.getDate(),
+                oldSlot.getStartTime(), oldSlot.getEndTime(), "ONLINE", "Cough", 2, null);
+        cancelled.cancel();
+        AppointmentSlot pastSlot = new AppointmentSlot(clinic, LocalDate.now().minusDays(1), LocalTime.of(9, 0),
+                LocalTime.of(9, 30), "Dr. Clinic", 1, "General consultation", true);
+        Appointment started = new Appointment(clinic, mock(ClinicPatient.class), pastSlot, "Dr. Clinic", pastSlot.getDate(),
+                pastSlot.getStartTime(), pastSlot.getEndTime(), "ONLINE", "Cough", 3, null);
+
+        for (Appointment appointment : List.of(checkedIn, cancelled, started)) {
+            when(appointments.findPatientAppointmentForUpdate(appointment.getId(), "patient-uid"))
+                    .thenReturn(Optional.of(appointment));
+            ApiException refused = assertThrows(ApiException.class,
+                    () -> service.reschedule(principal, appointment.getId(), new PatientRescheduleRequest(target)));
+            assertEquals(409, refused.getStatus().value());
+        }
+        verify(slots, never()).findByIdForBooking(target);
     }
 
     @Test
@@ -173,15 +249,15 @@ class PatientBookingServiceTest {
     }
 
     @Test
-    void triageSpecialtyClinicsAreRecommendedBeforeEarlierGeneralClinics() {
+    void triageSpecialtyDoctorsAreRecommendedBeforeEarlierGeneralDoctors() {
         LocalDate date = LocalDate.now().plusDays(2);
-        Clinic general = verifiedClinic("General Practice");
-        Clinic skin = verifiedClinic("General Practice", "Dermatology");
+        ClinicStaff general = doctor(verifiedClinic(), "General Practice", true);
+        ClinicStaff skin = doctor(verifiedClinic(), "Dermatology", true);
         when(slots.findAvailableForPatients(any(), any(), any(), any())).thenReturn(List.of(
                 slot(general, date, 9), slot(skin, date, 15)));
         completedTriage(7L, "ROUTINE", "Dermatology");
 
-        var result = service.clinics(principal, date, date.plusDays(7), 7L);
+        var result = service.doctors(principal, date, date.plusDays(7), 7L);
 
         assertEquals(skin.getId(), result.getFirst().id());
         assertEquals("Dermatology", result.getFirst().recommendedFor());
@@ -189,15 +265,35 @@ class PatientBookingServiceTest {
     }
 
     @Test
-    void generalPracticeIsRecommendedWhenNoClinicOffersTheTriageSpecialty() {
+    void triageSpecialtiesAreTranslatedToTheDoctorSpecialtyNames() {
         LocalDate date = LocalDate.now().plusDays(2);
-        Clinic general = verifiedClinic("General Practice");
-        Clinic vaccines = verifiedClinic("Vaccination");
+        ClinicStaff general = doctor(verifiedClinic(), "General Practice", true);
+        ClinicStaff gynaecologist = doctor(verifiedClinic(), "Obstetrics & Gynaecology", true);
+        ClinicStaff family = doctor(verifiedClinic(), "Family Medicine", true);
         when(slots.findAvailableForPatients(any(), any(), any(), any())).thenReturn(List.of(
-                slot(vaccines, date, 9), slot(general, date, 10)));
-        completedTriage(7L, "ROUTINE", "Cardiology");
+                slot(general, date, 9), slot(gynaecologist, date, 10), slot(family, date, 11)));
 
-        var result = service.clinics(principal, date, date.plusDays(7), 7L);
+        completedTriage(7L, "ROUTINE", "Women's Health");
+        var womens = service.doctors(principal, date, date.plusDays(7), 7L);
+        assertEquals(gynaecologist.getId(), womens.getFirst().id());
+        assertEquals(1, womens.stream().filter(doctor -> doctor.recommendedFor() != null).count());
+
+        completedTriage(8L, "ROUTINE", "General Practitioner");
+        var older = service.doctors(principal, date, date.plusDays(7), 8L);
+        assertEquals("General Practice", older.getFirst().recommendedFor());
+        assertEquals(2, older.stream().filter(doctor -> doctor.recommendedFor() != null).count());
+    }
+
+    @Test
+    void generalPracticeIsRecommendedWhenNoDoctorTreatsTheTriageSpecialty() {
+        LocalDate date = LocalDate.now().plusDays(2);
+        ClinicStaff general = doctor(verifiedClinic(), "General Practice", true);
+        ClinicStaff skin = doctor(verifiedClinic(), "Dermatology", true);
+        when(slots.findAvailableForPatients(any(), any(), any(), any())).thenReturn(List.of(
+                slot(skin, date, 9), slot(general, date, 10)));
+        completedTriage(7L, "ROUTINE", "ENT");
+
+        var result = service.doctors(principal, date, date.plusDays(7), 7L);
 
         assertEquals(general.getId(), result.getFirst().id());
         assertEquals("General Practice", result.getFirst().recommendedFor());
@@ -205,17 +301,57 @@ class PatientBookingServiceTest {
     }
 
     @Test
-    void atMostFiveClinicsAreRecommended() {
+    void atMostFiveDoctorsWithOpenSlotsAreRecommended() {
         LocalDate date = LocalDate.now().plusDays(2);
         List<AppointmentSlot> available = new java.util.ArrayList<>();
-        for (int hour = 8; hour < 15; hour++) available.add(slot(verifiedClinic("ENT"), date, hour));
+        for (int hour = 8; hour < 15; hour++) available.add(slot(doctor(verifiedClinic(), "Cardiology", true), date, hour));
+        ClinicStaff fullyBooked = doctor(verifiedClinic(), "Cardiology", true);
         when(slots.findAvailableForPatients(any(), any(), any(), any())).thenReturn(available);
-        completedTriage(7L, "URGENT", "ENT");
+        completedTriage(7L, "URGENT", "Cardiology");
 
-        var result = service.clinics(principal, date, date.plusDays(7), 7L);
+        var result = service.doctors(principal, date, date.plusDays(7), 7L);
 
-        assertEquals(7, result.size());
-        assertEquals(5, result.stream().filter(clinic -> clinic.recommendedFor() != null).count());
+        assertEquals(8, result.size());
+        assertEquals(5, result.stream().filter(doctor -> doctor.recommendedFor() != null).count());
+        assertEquals(fullyBooked.getId(), result.getLast().id());
+    }
+
+    @Test
+    void verifiedDoctorsRankAboveAnEarlierUnverifiedDoctor() {
+        LocalDate date = LocalDate.now().plusDays(2);
+        ClinicStaff unverified = doctor(verifiedClinic(), "Cardiology", false);
+        ClinicStaff verified = doctor(verifiedClinic(), "Cardiology", true);
+        when(slots.findAvailableForPatients(any(), any(), any(), any())).thenReturn(List.of(
+                slot(unverified, date, 9), slot(verified, date, 15)));
+
+        var result = service.doctors(principal, date, date.plusDays(7), null);
+
+        assertEquals(verified.getId(), result.getFirst().id());
+    }
+
+    @Test
+    void rescheduleToADifferentDoctorIsRefusedAndKeepsTheBooking() {
+        Clinic clinic = verifiedClinic();
+        LocalDate date = LocalDate.now().plusDays(2);
+        AppointmentSlot oldSlot = new AppointmentSlot(clinic, date, LocalTime.of(9, 0), LocalTime.of(9, 30),
+                "Dr. Clinic", 1, "General consultation", true);
+        AppointmentSlot otherDoctor = new AppointmentSlot(clinic, date, LocalTime.of(10, 0), LocalTime.of(10, 30),
+                "Dr. Other", 1, "General consultation", true);
+        oldSlot.book();
+        Appointment appointment = new Appointment(clinic, mock(ClinicPatient.class), oldSlot, "Dr. Clinic", date,
+                oldSlot.getStartTime(), oldSlot.getEndTime(), "ONLINE", "Cough", 1, null);
+        when(appointments.findPatientAppointmentForUpdate(appointment.getId(), "patient-uid"))
+                .thenReturn(Optional.of(appointment));
+        when(slots.findByIdForBooking(oldSlot.getId())).thenReturn(Optional.of(oldSlot));
+        when(slots.findByIdForBooking(otherDoctor.getId())).thenReturn(Optional.of(otherDoctor));
+
+        ApiException refused = assertThrows(ApiException.class, () -> service.reschedule(principal,
+                appointment.getId(), new PatientRescheduleRequest(otherDoctor.getId())));
+
+        assertEquals("Choose a new time with the same doctor.", refused.getMessage());
+        assertEquals(oldSlot, appointment.getSlot());
+        assertEquals(1, oldSlot.getBookedCount());
+        assertEquals(0, otherDoctor.getBookedCount());
     }
 
     @Test
@@ -320,6 +456,26 @@ class PatientBookingServiceTest {
         var captor = org.mockito.ArgumentCaptor.forClass(Appointment.class);
         verify(appointments).save(captor.capture());
         return captor.getValue();
+    }
+
+    private ClinicStaff doctor(Clinic clinic, String speciality, boolean verified) {
+        AppUser user = mock(AppUser.class);
+        when(user.getId()).thenReturn(UUID.randomUUID());
+        when(user.getFullName()).thenReturn("Dr. " + speciality);
+        ClinicStaff doctor = new ClinicStaff(user, clinic, "DOCTOR");
+        DoctorProfile profile = new DoctorProfile(user, "MMC-" + UUID.randomUUID(), speciality);
+        if (verified) {
+            ReflectionTestUtils.setField(profile, "mmcVerificationStatus", "VERIFIED");
+            ReflectionTestUtils.setField(profile, "mmcQualification", "MBBS");
+        }
+        listedDoctors.add(doctor);
+        listedProfiles.add(profile);
+        return doctor;
+    }
+
+    private AppointmentSlot slot(ClinicStaff doctor, LocalDate date, int hour) {
+        return new AppointmentSlot(doctor.getClinic(), doctor, date, LocalTime.of(hour, 0), LocalTime.of(hour, 30),
+                "Dr. Listed", 1, "General consultation", true);
     }
 
     private Clinic verifiedClinic() {

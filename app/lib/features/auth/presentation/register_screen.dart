@@ -5,6 +5,7 @@ import 'package:patient_app/core/theme/theme.dart';
 import 'package:patient_app/core/widgets/carelink_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../domain/patient_input_rules.dart';
 import 'auth_provider.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -46,9 +47,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final auth = context.read<AuthProvider>();
     final details = {
       for (final entry in _controllers.entries)
-        entry.key: entry.key == 'password'
-            ? entry.value.text
-            : entry.value.text.trim(),
+        entry.key: switch (entry.key) {
+          'password' => entry.value.text,
+          'fullName' => tidyName(entry.value.text),
+          _ => entry.value.text.trim(),
+        },
     };
     final message = await auth.register(details);
     if (!mounted || message == null) return;
@@ -74,13 +77,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
         !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(value.trim())) {
       return 'Enter a valid email';
     }
-    if (key == 'identityNumber' &&
-        !RegExp(r'^\d{6}-\d{2}-\d{4}$').hasMatch(value.trim())) {
-      return 'Use IC format YYMMDD-SS-NNNN';
-    }
-    if (key == 'phone' && value.trim().length < 5) {
-      return 'Enter a valid phone number';
-    }
+    if (key == 'fullName') return nameError(value);
+    if (key == 'identityNumber') return icError(value);
+    if (key == 'phone') return phoneError(value);
     if (key == 'password' &&
         !RegExp(r'^(?=.*[A-Za-z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$')
             .hasMatch(value)) {
@@ -195,11 +194,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               'fullName',
                               'Full name',
                               'John Doe',
-                              'As shown on MyKad or passport.',
+                              'As shown on MyKad, in English letters.',
                             ),
                             _field(
                               'identityNumber',
-                              'IC number / passport',
+                              'IC number',
                               '901212-14-5678',
                               'Used to match clinic records securely.',
                               maxLength: 14,

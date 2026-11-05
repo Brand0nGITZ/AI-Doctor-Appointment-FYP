@@ -80,6 +80,7 @@ class CareLinkTextField extends StatelessWidget {
           decoration: InputDecoration(
             hintText: hintText,
             helperText: supportingText,
+            errorMaxLines: 2,
             suffixIcon: suffixIcon,
             counterText: '',
             constraints: const BoxConstraints(minHeight: 52),

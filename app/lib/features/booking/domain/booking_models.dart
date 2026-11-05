@@ -39,10 +39,6 @@ class ClinicOption {
     required this.specialities,
     required this.description,
     required this.operatingHours,
-    required this.nextAvailableDate,
-    required this.nextAvailableTime,
-    required this.availableSlotCount,
-    this.recommendedFor,
   });
 
   final String id;
@@ -55,12 +51,6 @@ class ClinicOption {
   final List<String> specialities;
   final String? description;
   final String operatingHours;
-  final DateTime nextAvailableDate;
-  final String nextAvailableTime;
-  final int availableSlotCount;
-
-  /// The triage specialty this clinic matched, when it is a recommendation.
-  final String? recommendedFor;
 
   String get fullAddress => [
         address,
@@ -84,13 +74,9 @@ class ClinicOption {
             .toList(),
         description: json['description'] as String?,
         operatingHours: json['operatingHours'] as String,
-        nextAvailableDate: DateTime.parse(json['nextAvailableDate'] as String),
-        nextAvailableTime: json['nextAvailableTime'] as String,
-        availableSlotCount: json['availableSlotCount'] as int,
-        recommendedFor: json['recommendedFor'] as String?,
       );
 
-  static final sample = ClinicOption(
+  static const sample = ClinicOption(
     id: 'sample-clinic',
     name: 'Clinic',
     phone: '+60120000000',
@@ -98,11 +84,63 @@ class ClinicOption {
     city: 'Kuala Lumpur',
     state: 'Kuala Lumpur',
     postcode: '50000',
-    specialities: const ['General consultation'],
+    specialities: ['General consultation'],
     description: 'Primary care clinic',
     operatingHours: 'Contact clinic for opening hours',
-    nextAvailableDate: DateTime(2026, 9, 7),
-    nextAvailableTime: '09:00:00',
+  );
+}
+
+class DoctorListing {
+  const DoctorListing({
+    required this.id,
+    required this.name,
+    required this.speciality,
+    required this.mmcVerified,
+    required this.clinic,
+    required this.availableSlotCount,
+    this.qualification,
+    this.nextAvailableDate,
+    this.nextAvailableTime,
+    this.recommendedFor,
+  });
+
+  final String id;
+  final String name;
+  final String speciality;
+
+  /// Only set for doctors verified against the MMC register.
+  final String? qualification;
+  final bool mmcVerified;
+  final ClinicOption clinic;
+  final int availableSlotCount;
+  final DateTime? nextAvailableDate;
+  final String? nextAvailableTime;
+
+  /// The triage specialty this doctor matched, when it is a recommendation.
+  final String? recommendedFor;
+
+  bool get bookable => availableSlotCount > 0;
+
+  factory DoctorListing.fromJson(Map<String, dynamic> json) => DoctorListing(
+        id: json['id'] as String,
+        name: json['name'] as String,
+        speciality: json['speciality'] as String,
+        qualification: json['qualification'] as String?,
+        mmcVerified: json['mmcVerified'] as bool,
+        clinic: ClinicOption.fromJson(json['clinic'] as Map<String, dynamic>),
+        availableSlotCount: json['availableSlotCount'] as int,
+        nextAvailableDate:
+            DateTime.tryParse(json['nextAvailableDate'] as String? ?? ''),
+        nextAvailableTime: json['nextAvailableTime'] as String?,
+        recommendedFor: json['recommendedFor'] as String?,
+      );
+
+  static const sample = DoctorListing(
+    id: 'sample-doctor',
+    name: 'Doctor',
+    speciality: 'General Practice',
+    mmcVerified: false,
+    clinic: ClinicOption.sample,
     availableSlotCount: 1,
   );
 }
@@ -117,10 +155,12 @@ class AppointmentSlotOption {
     required this.doctorName,
     required this.appointmentType,
     required this.remainingCapacity,
+    this.doctorId,
   });
 
   final String id;
   final String clinicId;
+  final String? doctorId;
   final DateTime date;
   final String startTime;
   final String endTime;
@@ -132,6 +172,7 @@ class AppointmentSlotOption {
       AppointmentSlotOption(
         id: json['id'] as String,
         clinicId: json['clinicId'] as String,
+        doctorId: json['doctorId'] as String?,
         date: DateTime.parse(json['date'] as String),
         startTime: json['startTime'] as String,
         endTime: json['endTime'] as String,

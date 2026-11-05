@@ -122,7 +122,7 @@ public class AppointmentReminderService {
         return ZonedDateTime.of(appointment.getDate(), appointment.getStartTime(), zoneOf(appointment.getClinic())).toInstant();
     }
 
-    private static ZoneId zoneOf(Clinic clinic) {
+    static ZoneId zoneOf(Clinic clinic) {
         String zone = clinic.getTimezone();
         return ZoneId.of(zone == null || zone.isBlank() ? "Asia/Kuala_Lumpur" : zone);
     }

@@ -16,7 +16,7 @@ export function ClinicLayout({ children }: { children: ReactNode }) {
   const { profile, logout } = useAuth()
   return <div className="clinic-shell">
     <aside className="clinic-sidebar">
-      <Link className="brand dark clinic-logo" to="/clinic/dashboard"><span className="brand-mark">+</span><span>CareLink</span></Link>
+      <Link className="brand dark clinic-logo" to="/clinic/dashboard"><span className="brand-mark" /><span>CareLink</span></Link>
       <nav className="clinic-nav" aria-label="Clinic navigation">
         {navItems.map(item => item.enabled
           ? <NavLink key={item.label} to={item.to} className={({ isActive }) => isActive ? 'active' : ''}>

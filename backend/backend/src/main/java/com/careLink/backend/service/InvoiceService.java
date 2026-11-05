@@ -27,13 +27,15 @@ public class InvoiceService {
             "This treatment has been paid, so it can no longer be changed.";
 
     private final InvoiceRepository invoices;
+    private final MedicationReminderService medicationReminders;
     private final ClinicAccessService access;
     private final StripeCheckoutGateway stripe;
     private final ObjectMapper json;
 
     public InvoiceService(InvoiceRepository invoices, ClinicAccessService access, StripeCheckoutGateway stripe,
-                          ObjectMapper json) {
+                          ObjectMapper json, MedicationReminderService medicationReminders) {
         this.invoices = invoices; this.access = access; this.stripe = stripe; this.json = json;
+        this.medicationReminders = medicationReminders;
     }
 
     // ---- Treatment lifecycle (called inside TreatmentService transactions) ----
@@ -110,6 +112,7 @@ public class InvoiceService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Invoice was not found."));
         if (invoice.isPaid()) throw new ApiException(HttpStatus.CONFLICT, "This invoice has already been paid.");
         invoice.markPaidAtCounter(admin.getUser(), Instant.now());
+        medicationReminders.scheduleFor(invoice);
         return InvoiceResponse.from(invoice);
     }
 
@@ -154,6 +157,7 @@ public class InvoiceService {
         }
         invoice.markPaidByStripe(session.path("id").asText(), session.path("payment_intent").asText(null),
                 Instant.now());
+        medicationReminders.scheduleFor(invoice);
     }
 
     private static UUID parseUuid(String value) {

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:patient_app/core/theme/theme.dart';
 import 'package:patient_app/core/widgets/carelink_ui.dart';
+import 'package:patient_app/features/medication/data/medication_service.dart';
 import 'package:provider/provider.dart';
 
 import '../../auth/presentation/auth_provider.dart';
@@ -215,7 +216,7 @@ class HomeScreen extends StatelessWidget {
                       const SizedBox(width: 12),
                       Expanded(
                         child: _QuickAction(
-                          title: 'Book a clinic',
+                          title: 'Book a doctor',
                           subtitle: 'Find a doctor',
                           color: const Color(0xFFDBEAFE),
                           onTap: () => context.push('/book'),
@@ -246,6 +247,7 @@ class HomeScreen extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 14),
+                  const TodaysMedicineCard(),
                   const CareLinkSectionTitle('Upcoming appointment'),
                   const SizedBox(height: 8),
                   const UpcomingAppointmentCard(),
@@ -254,6 +256,97 @@ class HomeScreen extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Today's medicine at a glance. Hidden unless a course is active, so patients
+/// who dismiss a notification can still reach Mark as taken.
+class TodaysMedicineCard extends StatefulWidget {
+  const TodaysMedicineCard({super.key, this.service});
+
+  final MedicationService? service;
+
+  @override
+  State<TodaysMedicineCard> createState() => _TodaysMedicineCardState();
+}
+
+class _TodaysMedicineCardState extends State<TodaysMedicineCard> {
+  late final MedicationService _service =
+      widget.service ?? MedicationService();
+  Timer? _timer;
+  MedicationSchedule? _schedule;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _timer = Timer.periodic(const Duration(seconds: 15), (_) => _load());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final schedule = await _service.today();
+      if (mounted) setState(() => _schedule = schedule);
+    } catch (_) {
+      // The card is optional, so a failed refresh just leaves it as it was.
+    }
+  }
+
+  Future<void> _open() async {
+    await context.push('/reminders/medicine');
+    if (mounted) await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final schedule = _schedule;
+    if (schedule == null || !schedule.active) return const SizedBox.shrink();
+    final due = schedule.due;
+    final next = schedule.nextDoseLabel;
+    final taken = schedule.doses.where((dose) => dose.isTaken).length;
+    // List only what the title is about, so the names match it.
+    final names = (due.isNotEmpty
+            ? due.map((dose) => dose.medicationName)
+            : next != null
+                ? schedule.nextDoseMedicines
+                : schedule.doses
+                    .map((dose) => dose.medicationName)
+                    .followedBy(
+                        schedule.asNeeded.map((item) => item.medicationName)))
+        .toSet()
+        .join(', ');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const CareLinkSectionTitle('Today’s medicine'),
+          const SizedBox(height: 8),
+          CareLinkInfoCard(
+            icon: Icons.medication_outlined,
+            height: 88,
+            title: due.isNotEmpty
+                ? due.length == 1
+                    ? '1 medicine due now'
+                    : '${due.length} medicines due now'
+                : next != null
+                    ? 'Next dose: $next'
+                    : 'Take when needed',
+            subtitle: names,
+            meta: schedule.doses.isEmpty
+                ? 'No set times'
+                : '$taken of ${schedule.doses.length} doses taken today',
+            onTap: _open,
+          ),
+        ],
       ),
     );
   }

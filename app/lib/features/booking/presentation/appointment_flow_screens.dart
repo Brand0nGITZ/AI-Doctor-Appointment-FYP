@@ -11,97 +11,16 @@ import 'package:patient_app/features/booking/domain/booking_models.dart';
 import 'package:patient_app/features/chatbot/data/chatbot_service.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
-class ClinicProfileScreen extends StatelessWidget {
-  ClinicProfileScreen({super.key, ClinicOption? clinic, this.triageSessionId})
-      : clinic = clinic ?? ClinicOption.sample;
-
-  final ClinicOption clinic;
-  final int? triageSessionId;
-
-  @override
-  Widget build(BuildContext context) {
-    return _BookingPage(
-      title: 'Clinic details',
-      children: [
-        Container(
-          padding: const EdgeInsets.all(18),
-          decoration: _cardDecoration(radius: 18),
-          child: Column(
-            children: [
-              Container(
-                width: 68,
-                height: 68,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFE8F8F6),
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: const Icon(Icons.local_hospital_outlined,
-                    color: AppTheme.brandText, size: 32),
-              ),
-              const SizedBox(height: 10),
-              Text(clinic.name, style: _heading20, textAlign: TextAlign.center),
-              const SizedBox(height: 5),
-              Text(clinic.specialtyLabel,
-                  style: _body14, textAlign: TextAlign.center),
-              const SizedBox(height: 8),
-              const CareLinkStatusBadge(label: 'Verified clinic'),
-            ],
-          ),
-        ),
-        const SizedBox(height: 13),
-        CareLinkInfoCard(
-          icon: Icons.location_on_outlined,
-          title: clinic.fullAddress,
-          subtitle: clinic.phone,
-          meta: clinic.operatingHours,
-        ),
-        if (clinic.description?.trim().isNotEmpty ?? false) ...[
-          const SizedBox(height: 13),
-          const CareLinkSectionTitle('About'),
-          const SizedBox(height: 6),
-          Text(clinic.description!, style: _body14),
-        ],
-        const SizedBox(height: 13),
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: const Color(0xFFE8F8F6),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Text(
-            '${clinic.availableSlotCount} slot${clinic.availableSlotCount == 1 ? '' : 's'} currently available. Next: ${_dateLabel(clinic.nextAvailableDate)} at ${_timeLabel(clinic.nextAvailableTime)}.',
-            style: _body14Medium,
-          ),
-        ),
-        const SizedBox(height: 13),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: CareLinkPrimaryButton(
-            label: 'Choose appointment time',
-            onPressed: () => context.push(
-              triageSessionId == null
-                  ? '/book/time'
-                  : '/book/time?triageSessionId=$triageSessionId',
-              extra: clinic,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 class AppointmentTimeScreen extends StatefulWidget {
-  AppointmentTimeScreen({
+  const AppointmentTimeScreen({
     super.key,
-    ClinicOption? clinic,
+    this.doctor = DoctorListing.sample,
     this.service,
     this.triageSessionId,
     this.chatbotService,
-  }) : clinic = clinic ?? ClinicOption.sample;
+  });
 
-  final ClinicOption clinic;
+  final DoctorListing doctor;
   final BookingService? service;
 
   /// When set, the visit reason comes from this completed symptom assessment
@@ -135,7 +54,7 @@ class _AppointmentTimeScreenState extends State<AppointmentTimeScreen> {
   }
 
   void _loadSlots() {
-    _slots = _service.slots(widget.clinic.id);
+    _slots = _service.doctorSlots(widget.doctor.id);
   }
 
   @override
@@ -157,7 +76,7 @@ class _AppointmentTimeScreenState extends State<AppointmentTimeScreen> {
     setState(() => _booking = true);
     try {
       final appointment = await _service.book(
-        clinic: widget.clinic,
+        clinic: widget.doctor.clinic,
         slot: _selectedSlot!,
         reason: reason,
         triageSessionId: widget.triageSessionId,
@@ -186,10 +105,11 @@ class _AppointmentTimeScreenState extends State<AppointmentTimeScreen> {
       title: 'Select appointment time',
       children: [
         CareLinkInfoCard(
-          icon: Icons.local_hospital_outlined,
-          title: widget.clinic.name,
-          subtitle: widget.clinic.specialtyLabel,
-          meta: widget.clinic.fullAddress,
+          icon: Icons.person_outline_rounded,
+          title: widget.doctor.name,
+          subtitle: widget.doctor.speciality,
+          meta:
+              '${widget.doctor.clinic.name} • ${widget.doctor.clinic.fullAddress}',
         ),
         const SizedBox(height: 16),
         FutureBuilder<List<AppointmentSlotOption>>(
@@ -211,7 +131,7 @@ class _AppointmentTimeScreenState extends State<AppointmentTimeScreen> {
             if (slots.isEmpty) {
               return const _SlotMessage(
                 message:
-                    'This clinic has no available slots right now. Clinic staff may publish more later.',
+                    'This doctor has no available times right now. Clinic staff may publish more later.',
               );
             }
             final dates = <DateTime>[];
@@ -299,7 +219,7 @@ class _AppointmentTimeScreenState extends State<AppointmentTimeScreen> {
                 if (_selectedSlot != null) ...[
                   const SizedBox(height: 12),
                   Text(
-                    '${_selectedSlot!.appointmentType} with ${_selectedSlot!.doctorName} • ${_selectedSlot!.remainingCapacity} place${_selectedSlot!.remainingCapacity == 1 ? '' : 's'} left',
+                    '${_selectedSlot!.appointmentType} • ${_selectedSlot!.remainingCapacity} place${_selectedSlot!.remainingCapacity == 1 ? '' : 's'} left',
                     style: _body14,
                   ),
                 ],
@@ -668,6 +588,14 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
           )
         else ...[
           if (appointment.upcoming && appointment.checkedInAt == null) ...[
+            CareLinkSecondaryButton(
+              label: 'Reschedule appointment',
+              onPressed: () => context.push(
+                '/appointments/reschedule',
+                extra: appointment,
+              ),
+            ),
+            const SizedBox(height: 13),
             CareLinkDestructiveButton(
               label: 'Cancel appointment',
               onPressed: () => context.push(
@@ -695,7 +623,11 @@ class _MyAppointmentsScreenState extends State<MyAppointmentsScreen> {
   late final BookingService _service = widget.service ?? BookingService();
   late Future<List<AppointmentDraft>> _appointments = _service.appointments();
 
-  void _reload() => setState(() => _appointments = _service.appointments());
+  void _reload() {
+    setState(() {
+      _appointments = _service.appointments();
+    });
+  }
 
   Future<void> _open(AppointmentDraft appointment) async {
     await context.push('/appointments/details', extra: appointment);
@@ -983,8 +915,6 @@ bool _sameDay(DateTime left, DateTime right) =>
     left.day == right.day;
 String _weekday(DateTime date) => _weekdays[date.weekday - 1];
 String _month(DateTime date) => _months[date.month - 1];
-String _dateLabel(DateTime date) =>
-    '${_weekday(date)}, ${date.day} ${_month(date)}';
 
 String _timeLabel(String value) {
   final parts = value.split(':');

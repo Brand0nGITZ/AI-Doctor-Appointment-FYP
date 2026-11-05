@@ -66,6 +66,13 @@ public class Appointment {
     public void startConsultation() {
         requireStatus("WAITING"); this.status = "IN_CONSULTATION"; consultationStartedAt = Instant.now(); updatedAt = consultationStartedAt;
     }
+    /** The clinic approved the old time, so the new one needs its own review and the old attendance QR stops working. */
+    public void moveTo(AppointmentSlot newSlot, int newQueueNumber) {
+        slot = newSlot; doctorStaff = newSlot.getDoctorStaff(); doctorName = newSlot.getDoctorName();
+        date = newSlot.getDate(); startTime = newSlot.getStartTime(); endTime = newSlot.getEndTime();
+        queueNumber = newQueueNumber; status = "PENDING_REVIEW"; reviewReason = null; reviewedAt = null;
+        reviewedBy = null; attendanceQrIssuedAt = null; updatedAt = Instant.now();
+    }
     public void complete() { this.status = "COMPLETED"; this.consultationCompletedAt = Instant.now(); this.updatedAt = Instant.now(); }
     public void cancel() { this.status = "CANCELLED"; this.updatedAt = Instant.now(); }
     public void cancel(AppUser reviewer, String reason) {

@@ -112,21 +112,12 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
           },
         ),
         GoRoute(
-          path: '/book/clinic',
-          builder: (context, state) => state.extra is ClinicOption
-              ? ClinicProfileScreen(
-                  clinic: state.extra! as ClinicOption,
-                  triageSessionId: _triageSessionId(state),
-                )
-              : BookingScreen(triageSessionId: _triageSessionId(state)),
-        ),
-        GoRoute(
           path: '/book/time',
           builder: (context, state) {
             final extra = state.extra;
-            return extra is ClinicOption
+            return extra is DoctorListing
                 ? AppointmentTimeScreen(
-                    clinic: extra,
+                    doctor: extra,
                     triageSessionId: _triageSessionId(state),
                   )
                 : BookingScreen(triageSessionId: _triageSessionId(state));
@@ -152,6 +143,14 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
               AppointmentDetailsScreen(appointmentId: appointmentId),
             _ => const AppointmentDetailsScreen(),
           },
+        ),
+        GoRoute(
+          path: '/appointments/reschedule',
+          builder: (context, state) => RescheduleAppointmentScreen(
+            appointment: state.extra is AppointmentDraft
+                ? state.extra! as AppointmentDraft
+                : AppointmentDraft.sample,
+          ),
         ),
         GoRoute(
           path: '/appointments/cancel',

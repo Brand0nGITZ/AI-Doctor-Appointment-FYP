@@ -36,17 +36,24 @@ public class PatientNotificationService {
 
     @Transactional(readOnly = true)
     public ReminderPreferenceResponse preferences(ClinicPrincipal principal) {
-        return new ReminderPreferenceResponse(requirePatient(principal).isAppointmentRemindersEnabled());
+        return response(requirePatient(principal));
     }
 
     @Transactional
     public ReminderPreferenceResponse updatePreferences(ClinicPrincipal principal, ReminderPreferenceRequest request) {
         PatientRecord patient = requirePatient(principal);
-        patient.setAppointmentRemindersEnabled(request.appointmentReminders());
-        return new ReminderPreferenceResponse(patient.isAppointmentRemindersEnabled());
+        if (request.appointmentReminders() == null && request.medicationReminders() == null)
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a reminder setting to change.");
+        if (request.appointmentReminders() != null) patient.setAppointmentRemindersEnabled(request.appointmentReminders());
+        if (request.medicationReminders() != null) patient.setMedicationRemindersEnabled(request.medicationReminders());
+        return response(patient);
     }
 
-    private PatientRecord requirePatient(ClinicPrincipal principal) {
+    private static ReminderPreferenceResponse response(PatientRecord patient) {
+        return new ReminderPreferenceResponse(patient.isAppointmentRemindersEnabled(), patient.isMedicationRemindersEnabled());
+    }
+
+    PatientRecord requirePatient(ClinicPrincipal principal) {
         if (principal == null) throw new ApiException(HttpStatus.UNAUTHORIZED, "A valid Firebase ID token is required.");
         PatientRecord patient = patients.findByAppUserFirebaseUid(principal.uid())
                 .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "A registered patient account is required."));

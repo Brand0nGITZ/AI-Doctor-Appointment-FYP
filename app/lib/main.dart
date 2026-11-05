@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:patient_app/core/routing/router.dart';
 import 'package:patient_app/core/services/push_notification_service.dart';
 import 'package:patient_app/core/theme/theme.dart';
+import 'package:patient_app/core/widgets/foreground_alert.dart';
 import 'package:patient_app/features/auth/presentation/auth_provider.dart';
 import 'package:go_router/go_router.dart';
 import 'firebase_options.dart';
@@ -26,7 +27,7 @@ class _MyAppState extends State<MyApp> {
   late final AuthProvider _auth;
   late final GoRouter _router;
   final _push = PushNotificationService();
-  final _messenger = GlobalKey<ScaffoldMessengerState>();
+  final _alerts = ForegroundAlertController();
   bool _pushStarted = false;
 
   @override
@@ -42,6 +43,7 @@ class _MyAppState extends State<MyApp> {
   void dispose() {
     _auth.removeListener(_syncPush);
     _push.stopListening();
+    _alerts.dispose();
     _router.dispose();
     _auth.dispose();
     super.dispose();
@@ -70,20 +72,22 @@ class _MyAppState extends State<MyApp> {
   void _showForegroundReminder(RemoteMessage message) {
     final title = message.notification?.title;
     if (title == null) return;
-    _messenger.currentState?.showSnackBar(SnackBar(
-      content: Text('$title\n${message.notification?.body ?? ''}'),
-      duration: const Duration(seconds: 8),
-      // A snack bar with an action otherwise stays until dismissed.
-      persist: false,
-      action: AppointmentReminderDetails.fromData(message.data) == null &&
-              appointmentUpdateId(message.data) == null
-          ? null
-          : SnackBarAction(
-              label: 'View', onPressed: () => _openReminder(message)),
+    final opensAppointment =
+        AppointmentReminderDetails.fromData(message.data) != null ||
+            appointmentUpdateId(message.data) != null ||
+            isMedicationReminder(message.data);
+    _alerts.show(ForegroundAlert(
+      title: title,
+      body: message.notification?.body ?? '',
+      onView: opensAppointment ? () => _openReminder(message) : null,
     ));
   }
 
   void _openReminder(RemoteMessage message) {
+    if (isMedicationReminder(message.data)) {
+      _router.push('/reminders/medicine');
+      return;
+    }
     final appointmentId = appointmentUpdateId(message.data);
     if (appointmentId != null) {
       _router.push('/appointments/details', extra: appointmentId);
@@ -104,7 +108,8 @@ class _MyAppState extends State<MyApp> {
         debugShowCheckedModeBanner: false,
         theme: AppTheme.lightTheme,
         routerConfig: _router,
-        scaffoldMessengerKey: _messenger,
+        builder: (context, child) =>
+            ForegroundAlertHost(controller: _alerts, child: child!),
       ),
     );
   }

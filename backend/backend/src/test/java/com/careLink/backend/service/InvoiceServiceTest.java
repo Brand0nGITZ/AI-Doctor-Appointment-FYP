@@ -31,7 +31,8 @@ class InvoiceServiceTest {
     ClinicAccessService access = mock(ClinicAccessService.class);
     StripeCheckoutGateway realStripe = new StripeCheckoutGateway("", WEBHOOK_SECRET);
     StripeCheckoutGateway stripe = spy(realStripe);
-    InvoiceService service = new InvoiceService(invoices, access, stripe, JsonMapper.builder().build());
+    MedicationReminderService medicationReminders = mock(MedicationReminderService.class);
+    InvoiceService service = new InvoiceService(invoices, access, stripe, JsonMapper.builder().build(), medicationReminders);
     ClinicPrincipal patient = new ClinicPrincipal("patient-uid", "patient@example.com");
     ClinicPrincipal adminPrincipal = new ClinicPrincipal("admin-uid", "admin@example.com");
     Clinic clinic = new Clinic("Clinic", "REG-INV", "+6012", "clinic@example.com", "Address", "City", "State", "50000",
@@ -99,6 +100,7 @@ class InvoiceServiceTest {
         assertEquals("STRIPE", invoice.getPaymentMethod());
         assertEquals("pi_123", invoice.getStripePaymentIntentId());
         assertNull(invoice.getPaidBy());
+        verify(medicationReminders).scheduleFor(invoice);
     }
 
     @Test
@@ -110,6 +112,7 @@ class InvoiceServiceTest {
         assertDoesNotThrow(() -> service.handleStripeEvent(payload, sign(payload)));
 
         assertEquals(firstPaidAt, invoice.getPaidAt());
+        verify(medicationReminders, times(1)).scheduleFor(invoice);
     }
 
     @Test
@@ -199,6 +202,7 @@ class InvoiceServiceTest {
         assertEquals("Admin Tan", response.paidByName());
         assertEquals(409, assertThrows(ApiException.class,
                 () -> service.markPaidAtCounter(adminPrincipal, invoice.getId())).getStatus().value());
+        verify(medicationReminders, times(1)).scheduleFor(invoice);
     }
 
     @Test

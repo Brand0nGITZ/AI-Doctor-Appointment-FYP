@@ -1,9 +1,11 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:patient_app/core/services/push_notification_service.dart';
 import 'package:patient_app/core/theme/theme.dart';
 import 'package:patient_app/core/widgets/carelink_ui.dart';
+import 'package:patient_app/features/medication/data/medication_service.dart';
 
 class AppointmentReminderScreen extends StatefulWidget {
   const AppointmentReminderScreen({super.key, this.details, this.service});
@@ -109,6 +111,10 @@ class _AppointmentReminderScreenState extends State<AppointmentReminderScreen> {
           ],
         ),
         _ToggleCard(
+          label: 'Appointment reminders',
+          detail: _enabled
+              ? '1 day and 1 hour before each visit'
+              : 'Push notifications turned off',
           value: _enabled,
           onChanged: _saving ? null : _setEnabled,
         ),
@@ -162,91 +168,227 @@ String _longDate(DateTime date) {
 }
 
 class MedicineReminderScreen extends StatefulWidget {
-  const MedicineReminderScreen({super.key});
+  const MedicineReminderScreen({super.key, this.service});
+
+  final MedicationService? service;
 
   @override
   State<MedicineReminderScreen> createState() => _MedicineReminderScreenState();
 }
 
 class _MedicineReminderScreenState extends State<MedicineReminderScreen> {
-  bool _taken = false;
+  late final MedicationService _service =
+      widget.service ?? MedicationService();
+  MedicationSchedule? _schedule;
+  bool _loadFailed = false;
+  bool _busy = false;
+  String? _notice;
 
   @override
-  Widget build(BuildContext context) => _ReminderPage(
-        title: 'Medicine reminder',
-        activeIndex: 0,
-        children: [
-          _Hero(
-            eyebrow: _taken ? 'TAKEN • 8:00 PM' : 'DUE NOW • 8:00 PM',
-            title: _taken
-                ? 'Dose recorded successfully'
-                : 'Time to take your medicine',
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loadFailed = false);
+    try {
+      final schedule = await _service.today();
+      if (mounted) setState(() => _schedule = schedule);
+    } catch (_) {
+      if (mounted) setState(() => _loadFailed = true);
+    }
+  }
+
+  /// Runs a change on the server. The server's reply is the new schedule.
+  Future<void> _update(
+    Future<MedicationSchedule> Function() change,
+    String Function(MedicationSchedule schedule) success,
+  ) async {
+    setState(() {
+      _busy = true;
+      _notice = null;
+    });
+    try {
+      final schedule = await change();
+      if (!mounted) return;
+      setState(() {
+        _schedule = schedule;
+        _notice = success(schedule);
+      });
+    } catch (error) {
+      if (mounted) setState(() => _notice = _problem(error));
+      await _load();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _problem(Object error) {
+    if (error is DioException) {
+      final data = error.response?.data;
+      if (data is Map && data['message'] is String) {
+        return data['message'] as String;
+      }
+    }
+    return 'Could not save that. Please try again.';
+  }
+
+  Future<void> _setEnabled(bool value) async {
+    final schedule = _schedule;
+    if (schedule == null) return;
+    setState(() => _busy = true);
+    try {
+      final saved = await _service.setReminders(value);
+      if (!mounted) return;
+      setState(() => _schedule = MedicationSchedule(
+            doses: schedule.doses,
+            asNeeded: schedule.asNeeded,
+            nextDoseLabel: schedule.nextDoseLabel,
+            remindersEnabled: saved,
+          ));
+    } catch (_) {
+      if (mounted) {
+        setState(() => _notice = 'Could not update reminders. Please try again.');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final schedule = _schedule;
+    return _ReminderPage(
+      title: 'Medicine reminder',
+      activeIndex: 0,
+      children: schedule == null
+          ? [
+              _Card(children: [
+                _Line(
+                  _loadFailed
+                      ? 'Could not load your medicine'
+                      : 'Loading your medicine...',
+                  14,
+                ),
+                if (_loadFailed)
+                  TextButton(onPressed: _load, child: const Text('Try again')),
+              ]),
+            ]
+          : _content(schedule),
+    );
+  }
+
+  List<Widget> _content(MedicationSchedule schedule) {
+    if (!schedule.active) {
+      return const [
+        _Hero(
+          eyebrow: 'NO ACTIVE COURSE',
+          title: 'No medicine to take',
+          subtitle: 'Reminders start after you pay for a treatment.',
+        ),
+      ];
+    }
+    final due = schedule.due;
+    final next = schedule.nextDoseLabel;
+    return [
+      _Hero(
+        eyebrow: due.isNotEmpty
+            ? 'DUE NOW • ${due.first.timeLabel}'
+            : next != null
+                ? 'NEXT DOSE • ${next.toUpperCase()}'
+                : 'TODAY',
+        title: due.isNotEmpty
+            ? 'Time to take your medicine'
+            : 'You’re up to date',
+      ),
+      if (_notice != null) _Line(_notice!, 13, strong: true, centered: true),
+      if (schedule.doses.isNotEmpty) ...[
+        const _SectionTitle('Today’s schedule'),
+        for (final dose in schedule.doses)
+          _DoseCard(
+            dose: dose,
+            onTaken: dose.isDue && !_busy
+                ? () => _update(
+                      () => _service.markTaken(dose.id),
+                      (_) => '${dose.medicationName} marked as taken.',
+                    )
+                : null,
           ),
-          const _Card(
-            children: [
-              _Line('Amoxicillin', 18, heading: true),
-              _Line(
-                '500 mg • 1 capsule',
-                14,
-                strong: true,
-                color: AppTheme.brandText,
-              ),
-              _Line('Take after food with a full glass of water.', 13),
-              _Line(
-                'Prescribed by Dr. Sarah Tan • 5-day course',
-                11,
-                muted: true,
-              ),
-            ],
-          ),
-          const _SectionTitle('Today’s schedule'),
-          Row(
-            children: [
-              const Expanded(child: _Dose('8 AM', 'Taken', true)),
-              const SizedBox(width: 8),
-              const Expanded(child: _Dose('2 PM', 'Taken', true)),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _Dose('8 PM', _taken ? 'Taken' : 'Due now', _taken),
-              ),
-            ],
-          ),
-          const _Warning(
-            title: 'Medicine safety',
-            body:
-                'If you miss a dose, do not double the next dose. Follow your prescription instructions.',
-          ),
-          CareLinkPrimaryButton(
-            label: _taken ? 'Dose marked as taken' : 'Mark as taken',
-            onPressed: _taken
-                ? null
-                : () {
-                    setState(() => _taken = true);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('8:00 PM dose marked as taken.'),
-                      ),
-                    );
-                  },
-          ),
-          CareLinkSecondaryButton(
-            label: 'Snooze for 10 minutes',
-            onPressed: _taken
-                ? null
-                : () => ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Reminder snoozed for 10 minutes.'),
-                      ),
-                    ),
-          ),
-          const _Line(
-            'Next dose: Tomorrow at 8:00 AM',
-            11,
-            muted: true,
-            centered: true,
-          ),
-        ],
-      );
+      ],
+      if (due.isNotEmpty)
+        CareLinkSecondaryButton(
+          label: 'Snooze for 10 minutes',
+          onPressed: _busy
+              ? null
+              : () => _update(
+                    _service.snooze,
+                    (_) => 'We’ll remind you again in 10 minutes.',
+                  ),
+        ),
+      if (schedule.asNeeded.isNotEmpty) ...[
+        const _SectionTitle('Take when needed'),
+        for (final medicine in schedule.asNeeded)
+          _Card(children: [
+            _Line(medicine.medicationName, 15, heading: true),
+            _Line(medicine.dosage, 13),
+            _Line('Prescribed by ${medicine.doctorName}', 11, muted: true),
+          ]),
+      ],
+      const _Warning(
+        title: 'Medicine safety',
+        body:
+            'If you miss a dose, do not double the next dose. Follow your prescription instructions.',
+      ),
+      _ToggleCard(
+        label: 'Medicine reminders',
+        detail: schedule.remindersEnabled
+            ? 'A notification at each dose time'
+            : 'Push notifications turned off',
+        value: schedule.remindersEnabled,
+        onChanged: _busy ? null : _setEnabled,
+      ),
+      if (next != null)
+        _Line('Next dose: $next', 11, muted: true, centered: true),
+    ];
+  }
+}
+
+class _DoseCard extends StatelessWidget {
+  const _DoseCard({required this.dose, required this.onTaken});
+  final MedicationDose dose;
+  final VoidCallback? onTaken;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, color) = dose.isTaken
+        ? ('Taken', const Color(0xFF16A34A))
+        : dose.isMissed
+            ? ('Missed', const Color(0xFFDC2626))
+            : dose.isDue
+                ? ('Due now', const Color(0xFFB45309))
+                : ('Upcoming', AppTheme.textMuted);
+    return _Card(
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: _Line(dose.medicationName, 15, heading: true)),
+            const SizedBox(width: 8),
+            _Line(label, 12, strong: true, color: color),
+          ],
+        ),
+        _Line(dose.instruction, 13, strong: true, color: AppTheme.brandText),
+        _Line(
+          '${dose.timeLabel} • Dose ${dose.doseNumber} of ${dose.totalDoses}',
+          12,
+          muted: true,
+        ),
+        if (dose.isDue)
+          CareLinkPrimaryButton(label: 'Mark as taken', onPressed: onTaken),
+      ],
+    );
+  }
 }
 
 class _ReminderPage extends StatelessWidget {
@@ -391,7 +533,14 @@ class _Check extends StatelessWidget {
 }
 
 class _ToggleCard extends StatelessWidget {
-  const _ToggleCard({required this.value, required this.onChanged});
+  const _ToggleCard({
+    required this.label,
+    required this.detail,
+    required this.value,
+    required this.onChanged,
+  });
+  final String label;
+  final String detail;
   final bool value;
   final ValueChanged<bool>? onChanged;
 
@@ -411,14 +560,8 @@ class _ToggleCard extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const _Line('Appointment reminders', 13, strong: true),
-                  _Line(
-                    value
-                        ? '1 day and 1 hour before each visit'
-                        : 'Push notifications turned off',
-                    11,
-                    muted: true,
-                  ),
+                  _Line(label, 13, strong: true),
+                  _Line(detail, 11, muted: true),
                 ],
               ),
             ),
@@ -441,33 +584,6 @@ class _SectionTitle extends StatelessWidget {
           fontWeight: FontWeight.w600,
         ),
       );
-}
-
-class _Dose extends StatelessWidget {
-  const _Dose(this.time, this.status, this.taken);
-  final String time;
-  final String status;
-  final bool taken;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = taken ? const Color(0xFF16A34A) : const Color(0xFFB45309);
-    return Container(
-      height: 68,
-      decoration: BoxDecoration(
-        color: taken ? const Color(0xFFECFDF5) : const Color(0xFFFFFBEB),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          _Line(time, 13, strong: true, color: color, centered: true),
-          const SizedBox(height: 4),
-          _Line(status, 11, color: color, centered: true),
-        ],
-      ),
-    );
-  }
 }
 
 class _Warning extends StatelessWidget {

@@ -18,22 +18,21 @@ class BookingService {
 
   /// With [triageSessionId], clinics matching that assessment's suggested
   /// care are returned first and marked as recommended.
-  Future<List<ClinicOption>> clinics({int? triageSessionId}) async {
+  Future<List<DoctorListing>> doctors({int? triageSessionId}) async {
     final response = await _dio.get<List<dynamic>>(
-      '/api/v1/patient-booking/clinics',
-      queryParameters: {
-        if (triageSessionId != null) 'triageSessionId': triageSessionId,
-      },
+      '/api/v1/patient-booking/doctors',
+      queryParameters:
+          triageSessionId == null ? null : {'triageSessionId': triageSessionId},
       options: await _options(),
     );
     return (response.data ?? const [])
-        .map((value) => ClinicOption.fromJson(value as Map<String, dynamic>))
+        .map((value) => DoctorListing.fromJson(value as Map<String, dynamic>))
         .toList();
   }
 
-  Future<List<AppointmentSlotOption>> slots(String clinicId) async {
+  Future<List<AppointmentSlotOption>> doctorSlots(String doctorId) async {
     final response = await _dio.get<List<dynamic>>(
-      '/api/v1/patient-booking/clinics/$clinicId/slots',
+      '/api/v1/patient-booking/doctors/$doctorId/slots',
       options: await _options(),
     );
     return (response.data ?? const [])
@@ -69,8 +68,8 @@ class BookingService {
         fee: 0,
         registrationNumber: '',
       ),
-      dateLabel: _dateLabel(DateTime.parse(data['date'] as String)),
-      timeLabel: _timeLabel(data['startTime'] as String),
+      dateLabel: appointmentDateLabel(DateTime.parse(data['date'] as String)),
+      timeLabel: appointmentTimeLabel(data['startTime'] as String),
       reason: data['visitReason'] as String,
       reference: data['reference'] as String,
       appointmentId: data['appointmentId'] as String,
@@ -110,8 +109,8 @@ class BookingService {
         fee: current.doctor.fee,
         registrationNumber: current.doctor.registrationNumber,
       ),
-      dateLabel: _dateLabel(DateTime.parse(data['date'] as String)),
-      timeLabel: _timeLabel(data['startTime'] as String),
+      dateLabel: appointmentDateLabel(DateTime.parse(data['date'] as String)),
+      timeLabel: appointmentTimeLabel(data['startTime'] as String),
       reason: data['visitReason'] as String,
       reference: data['reference'] as String,
       appointmentId: appointmentId,
@@ -169,13 +168,11 @@ class BookingService {
       specialities: [data['appointmentType'] as String],
       description: null,
       operatingHours: '',
-      nextAvailableDate: date,
-      nextAvailableTime: data['startTime'] as String,
-      availableSlotCount: 0,
     );
     final slot = AppointmentSlotOption(
       id: data['slotId'] as String? ?? 'walk-in-${data['appointmentId']}',
       clinicId: data['clinicId'] as String,
+      doctorId: data['doctorId'] as String?,
       date: date,
       startTime: data['startTime'] as String,
       endTime: data['endTime'] as String,
@@ -186,7 +183,7 @@ class BookingService {
     return AppointmentDraft(
       doctor: DoctorOption(name: data['doctorName'] as String, specialty: data['appointmentType'] as String,
         yearsExperience: 0, matchPercent: 0, distanceKm: 0, fee: 0, registrationNumber: ''),
-      dateLabel: _dateLabel(date), timeLabel: _timeLabel(data['startTime'] as String),
+      dateLabel: appointmentDateLabel(date), timeLabel: appointmentTimeLabel(data['startTime'] as String),
       reason: data['visitReason'] as String, reference: data['reference'] as String,
       appointmentId: data['appointmentId'] as String, status: data['status'] as String,
       attendanceQrPayload: attendance?['payload'] as String?,
@@ -205,6 +202,18 @@ class BookingService {
       '/api/v1/patient-booking/appointments/$appointmentId/cancel',
       options: await _options(),
     );
+  }
+
+  Future<AppointmentDraft> reschedule({
+    required String appointmentId,
+    required String slotId,
+  }) async {
+    final response = await _dio.patch<Map<String, dynamic>>(
+      '/api/v1/patient-booking/appointments/$appointmentId/reschedule',
+      data: {'slotId': slotId},
+      options: await _options(),
+    );
+    return _appointmentFrom(response.data!);
   }
 
   Future<Options> _options() async {
@@ -235,10 +244,10 @@ const _months = [
 ];
 const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-String _dateLabel(DateTime date) =>
+String appointmentDateLabel(DateTime date) =>
     '${_weekdays[date.weekday - 1]}, ${date.day} ${_months[date.month - 1]}';
 
-String _timeLabel(String value) {
+String appointmentTimeLabel(String value) {
   final parts = value.split(':');
   final hour = int.parse(parts[0]);
   final minute = parts[1];

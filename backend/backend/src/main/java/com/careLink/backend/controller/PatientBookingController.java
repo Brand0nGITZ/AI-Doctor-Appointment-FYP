@@ -18,20 +18,20 @@ public class PatientBookingController {
 
     public PatientBookingController(PatientBookingService service) { this.service = service; }
 
-    @GetMapping("/clinics")
-    List<PatientClinicResponse> clinics(@AuthenticationPrincipal ClinicPrincipal principal,
+    @GetMapping("/doctors")
+    List<PatientDoctorResponse> doctors(@AuthenticationPrincipal ClinicPrincipal principal,
                                         @RequestParam(required = false) LocalDate from,
                                         @RequestParam(required = false) LocalDate to,
                                         @RequestParam(required = false) Long triageSessionId) {
-        return service.clinics(principal, from, to, triageSessionId);
+        return service.doctors(principal, from, to, triageSessionId);
     }
 
-    @GetMapping("/clinics/{clinicId}/slots")
+    @GetMapping("/doctors/{doctorId}/slots")
     List<PatientSlotResponse> slots(@AuthenticationPrincipal ClinicPrincipal principal,
-                                    @PathVariable UUID clinicId,
+                                    @PathVariable UUID doctorId,
                                     @RequestParam(required = false) LocalDate from,
                                     @RequestParam(required = false) LocalDate to) {
-        return service.slots(principal, clinicId, from, to);
+        return service.slots(principal, doctorId, from, to);
     }
 
     @PostMapping("/appointments")
@@ -49,6 +49,13 @@ public class PatientBookingController {
     PatientBookingResponse cancel(@AuthenticationPrincipal ClinicPrincipal principal,
                                   @PathVariable UUID appointmentId) {
         return service.cancel(principal, appointmentId);
+    }
+
+    @PatchMapping("/appointments/{appointmentId}/reschedule")
+    PatientBookingResponse reschedule(@AuthenticationPrincipal ClinicPrincipal principal,
+                                      @PathVariable UUID appointmentId,
+                                      @Valid @RequestBody PatientRescheduleRequest request) {
+        return service.reschedule(principal, appointmentId, request);
     }
 
     @GetMapping("/appointments/{appointmentId}")

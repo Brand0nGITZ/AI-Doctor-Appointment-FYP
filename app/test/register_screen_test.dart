@@ -51,7 +51,7 @@ void main() {
 
     for (final label in [
       'Full name *',
-      'IC number / passport *',
+      'IC number *',
       'Phone number *',
       'Email address *',
       'Password *',

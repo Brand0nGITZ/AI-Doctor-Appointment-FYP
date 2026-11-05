@@ -1,9 +1,12 @@
 package com.careLink.backend.service;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 
 import com.careLink.backend.dto.PatientBookingRequest;
 import com.careLink.backend.dto.PatientBookingResponse;
+import com.careLink.backend.dto.PatientRescheduleRequest;
 import com.careLink.backend.entity.*;
 import com.careLink.backend.exception.ApiException;
 import com.careLink.backend.repository.*;
@@ -30,6 +33,8 @@ class PatientBookingClashIntegrationTest {
     @Autowired PatientRecordRepository patients;
     @Autowired ClinicRepository clinics;
     @Autowired AppointmentSlotRepository slots;
+    @Autowired ClinicStaffRepository staff;
+    @Autowired DoctorProfileRepository doctorProfiles;
     @MockitoBean ClinicScheduleService schedule;
 
     @Test
@@ -68,6 +73,87 @@ class PatientBookingClashIntegrationTest {
             pool.shutdownNow();
         }
     }
+
+    @Test
+    void rescheduleMovesTheBookingAndReleasesTheOldSlot() {
+        BookedVisit visit = booked(10);
+        AppointmentSlot target = slot(visit.clinic(), 11, 0, 11, 30);
+
+        PatientBookingResponse moved = service.reschedule(visit.patient(), visit.bookingId(),
+                new PatientRescheduleRequest(target.getId()));
+
+        assertEquals(target.getId(), moved.slotId());
+        assertEquals(LocalTime.of(11, 0), moved.startTime());
+        assertEquals("PENDING_REVIEW", moved.status());
+        assertEquals(0, slots.findById(visit.slot().getId()).orElseThrow().getBookedCount());
+        assertEquals(1, slots.findById(target.getId()).orElseThrow().getBookedCount());
+    }
+
+    @Test
+    void refusedRescheduleKeepsTheOriginalBooking() {
+        BookedVisit visit = booked(12);
+        AppointmentSlot taken = slot(visit.clinic(), 13, 0, 13, 30);
+        book(patient(), taken);
+
+        ApiException refused = assertThrows(ApiException.class, () -> service.reschedule(visit.patient(),
+                visit.bookingId(), new PatientRescheduleRequest(taken.getId())));
+
+        assertEquals(409, refused.getStatus().value());
+        assertEquals(visit.slot().getId(), service.appointment(visit.patient(), visit.bookingId()).slotId());
+        assertEquals(1, slots.findById(visit.slot().getId()).orElseThrow().getBookedCount());
+        assertEquals(1, slots.findById(taken.getId()).orElseThrow().getBookedCount());
+    }
+
+    @Test
+    void rescheduleCanOverlapTheOldTimeButNotAnotherBookingOrClinic() {
+        BookedVisit visit = booked(15);
+        AppointmentSlot otherClinic = slot(clinic(), 15, 15, 15, 45);
+        AppointmentSlot overlapsOwnTime = slot(visit.clinic(), 15, 15, 15, 45);
+
+        ApiException wrongClinic = assertThrows(ApiException.class, () -> service.reschedule(visit.patient(),
+                visit.bookingId(), new PatientRescheduleRequest(otherClinic.getId())));
+        assertEquals("Choose a new time at the same clinic.", wrongClinic.getMessage());
+        assertDoesNotThrow(() -> service.reschedule(visit.patient(), visit.bookingId(),
+                new PatientRescheduleRequest(overlapsOwnTime.getId())));
+
+        book(visit.patient(), slot(clinic(), 16, 0, 16, 30));
+        AppointmentSlot clash = slot(visit.clinic(), 16, 15, 16, 45);
+        ApiException refused = assertThrows(ApiException.class, () -> service.reschedule(visit.patient(),
+                visit.bookingId(), new PatientRescheduleRequest(clash.getId())));
+        assertEquals("You already have an appointment during the selected time.", refused.getMessage());
+    }
+
+    @Test
+    void doctorListAndDoctorSlotsUseTheRealQueries() {
+        when(schedule.allows(any(AppointmentSlot.class))).thenReturn(true);
+        Clinic clinic = clinic();
+        String id = UUID.randomUUID().toString();
+        AppUser user = users.save(new AppUser(id, id + "@example.com", "Dr. Listed", "+6012"));
+        ClinicStaff doctor = staff.save(new ClinicStaff(user, clinic, "DOCTOR"));
+        doctorProfiles.save(new DoctorProfile(user, "MMC-" + id, "Cardiology"));
+        AppointmentSlot own = slots.save(new AppointmentSlot(clinic, doctor, DATE, LocalTime.of(8, 0), LocalTime.of(8, 30),
+                "Dr. Listed", 1, "General consultation", true));
+        slot(clinic, 8, 0, 8, 30);
+        ClinicPrincipal patient = patient();
+
+        var listed = service.doctors(patient, DATE, DATE, null).stream()
+                .filter(row -> row.id().equals(doctor.getId())).findFirst().orElseThrow();
+        var open = service.slots(patient, doctor.getId(), DATE, DATE);
+
+        assertEquals("Cardiology", listed.speciality());
+        assertEquals(1, listed.availableSlotCount());
+        assertEquals(List.of(own.getId()), open.stream().map(slot -> slot.id()).toList());
+        assertEquals(doctor.getId(), open.getFirst().doctorId());
+    }
+
+    private BookedVisit booked(int hour) {
+        ClinicPrincipal patient = patient();
+        Clinic clinic = clinic();
+        AppointmentSlot original = slot(clinic, hour, 0, hour, 30);
+        return new BookedVisit(patient, clinic, original, book(patient, original).appointmentId());
+    }
+
+    private record BookedVisit(ClinicPrincipal patient, Clinic clinic, AppointmentSlot slot, UUID bookingId) {}
 
     private boolean attempt(CountDownLatch start, ClinicPrincipal patient, AppointmentSlot slot) throws InterruptedException {
         start.await();

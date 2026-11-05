@@ -64,6 +64,13 @@ class _LoginScreenState extends State<LoginScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      Image.asset(
+                        'assets/branding/carelink_logo.png',
+                        width: 76,
+                        height: 76,
+                        semanticLabel: 'CareLink logo',
+                      ),
+                      const SizedBox(height: 14),
                       Text(
                         'CareLink AI',
                         textAlign: TextAlign.center,
