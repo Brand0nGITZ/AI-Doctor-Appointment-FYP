@@ -52,7 +52,7 @@ public class MedicalDocumentValidator {
         int requiredGroups = "Medical certificate".equals(category) ? 3 : 2;
 
         if (!hasDate || !hasIssuer || matchedGroups < requiredGroups) {
-            return ValidationResult.rejected("The OCR text does not match the selected category. Use a demo document with a date, clinic or provider, and the expected medical sections.");
+            return ValidationResult.rejected("This file could not be confirmed as a medical report. Upload a clear report showing a date, the clinic or provider, and its results.");
         }
         return new ValidationResult(true, "Structurally accepted for this proof of concept. This is not real-world credential verification.");
     }

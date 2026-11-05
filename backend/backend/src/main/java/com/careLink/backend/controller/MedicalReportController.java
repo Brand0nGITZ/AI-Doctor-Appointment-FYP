@@ -44,6 +44,12 @@ public class MedicalReportController {
         return service.update(principal, id, request);
     }
 
+    @PatchMapping("/{id}/values")
+    public MedicalReportResponse updateValues(@AuthenticationPrincipal ClinicPrincipal principal,
+            @PathVariable UUID id, @Valid @RequestBody MedicalReportValuesUpdateRequest request) {
+        return service.updateValues(principal, id, request);
+    }
+
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@AuthenticationPrincipal ClinicPrincipal principal, @PathVariable UUID id) {

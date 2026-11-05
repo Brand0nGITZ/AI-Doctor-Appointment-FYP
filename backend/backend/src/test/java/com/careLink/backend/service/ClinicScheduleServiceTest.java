@@ -59,4 +59,67 @@ class ClinicScheduleServiceTest {
         assertTrue(error.getMessage().contains("booked appointment slot"));
         verify(exceptions, never()).save(any());
     }
+
+    /** A service whose clock reads 22:00 today in the clinic's zone, with the given slots on that day. */
+    private ClinicScheduleService at2200(LocalDate today, AppointmentSlot... daySlots) {
+        when(access.verifiedAdminClinic(principal)).thenReturn(clinic);
+        when(slots.findByClinicIdAndDateBetweenOrderByDateAscStartTimeAsc(clinic.getId(), today, today))
+                .thenReturn(List.of(daySlots));
+        when(exceptions.save(any())).thenAnswer(call -> call.getArgument(0));
+        ZoneId zone = ZoneId.of("Asia/Kuala_Lumpur");
+        return new ClinicScheduleService(exceptions, slots, access,
+                Clock.fixed(today.atTime(22, 0).atZone(zone).toInstant(), zone));
+    }
+
+    private AppointmentSlot booked(LocalDate date, LocalTime start, LocalTime end) {
+        AppointmentSlot slot = new AppointmentSlot(clinic, date, start, end, "Dr. Lee", 1, "Consultation", true);
+        slot.book();
+        return slot;
+    }
+
+    @Test
+    void finishedBookingsTodayDoNotBlockNewHours() {
+        LocalDate today = LocalDate.of(2026, 11, 5);
+        var service = at2200(today, booked(today, LocalTime.of(3, 15), LocalTime.of(3, 30)));
+
+        var saved = service.save(principal, today,
+                new ClinicScheduleExceptionRequest(true, LocalTime.of(9, 0), LocalTime.of(23, 59), null));
+
+        assertEquals(LocalTime.of(23, 59), saved.endTime());
+        verify(exceptions).save(any());
+    }
+
+    @Test
+    void finishedBookingsTodayDoNotStopTheRestOfTheDayClosing() {
+        LocalDate today = LocalDate.of(2026, 11, 5);
+        var service = at2200(today, booked(today, LocalTime.of(3, 15), LocalTime.of(3, 30)));
+
+        service.save(principal, today, new ClinicScheduleExceptionRequest(false, null, null, "Closed early"));
+
+        verify(exceptions).save(any());
+    }
+
+    @Test
+    void upcomingBookingsStillBlockAndAreNamedInTheError() {
+        LocalDate today = LocalDate.of(2026, 11, 5);
+        var service = at2200(today, booked(today, LocalTime.of(3, 15), LocalTime.of(3, 30)),
+                booked(today, LocalTime.of(22, 30), LocalTime.of(23, 0)));
+
+        ApiException error = assertThrows(ApiException.class, () -> service.save(principal, today,
+                new ClinicScheduleExceptionRequest(true, LocalTime.of(9, 0), LocalTime.of(22, 0), null)));
+
+        assertEquals(409, error.getStatus().value());
+        assertTrue(error.getMessage().contains("22:30–23:00"));
+        assertFalse(error.getMessage().contains("03:15"));
+        verify(exceptions, never()).save(any());
+    }
+
+    @Test
+    void aBookingStillInProgressCountsAsUpcoming() {
+        LocalDate today = LocalDate.of(2026, 11, 5);
+        var service = at2200(today, booked(today, LocalTime.of(21, 45), LocalTime.of(22, 15)));
+
+        assertThrows(ApiException.class, () -> service.save(principal, today,
+                new ClinicScheduleExceptionRequest(false, null, null, null)));
+    }
 }

@@ -7,6 +7,7 @@ import com.careLink.backend.repository.*;
 import com.careLink.backend.security.ClinicPrincipal;
 import java.time.*;
 import java.util.*;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,10 +18,17 @@ public class ClinicScheduleService {
     private final ClinicScheduleExceptionRepository exceptions;
     private final AppointmentSlotRepository slots;
     private final ClinicAccessService access;
+    private final Clock clock;
 
+    @Autowired
     public ClinicScheduleService(ClinicScheduleExceptionRepository exceptions, AppointmentSlotRepository slots,
                                  ClinicAccessService access) {
-        this.exceptions = exceptions; this.slots = slots; this.access = access;
+        this(exceptions, slots, access, Clock.system(CLINIC_ZONE));
+    }
+
+    ClinicScheduleService(ClinicScheduleExceptionRepository exceptions, AppointmentSlotRepository slots,
+                          ClinicAccessService access, Clock clock) {
+        this.exceptions = exceptions; this.slots = slots; this.access = access; this.clock = clock;
     }
 
     @Transactional(readOnly = true)
@@ -35,17 +43,25 @@ public class ClinicScheduleService {
     public ClinicScheduleExceptionResponse save(ClinicPrincipal principal, LocalDate date,
                                                 ClinicScheduleExceptionRequest request) {
         Clinic clinic = access.verifiedAdminClinic(principal);
-        if (date.isBefore(LocalDate.now(CLINIC_ZONE))) throw new ApiException(HttpStatus.BAD_REQUEST, "Past schedules are read-only.");
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (date.isBefore(now.toLocalDate())) throw new ApiException(HttpStatus.BAD_REQUEST, "Past schedules are read-only.");
         if (request.open() && (request.startTime() == null || request.endTime() == null || !request.endTime().isAfter(request.startTime())))
             throw new ApiException(HttpStatus.BAD_REQUEST, "Choose valid opening and closing times.");
         List<AppointmentSlot> daySlots = slots.findByClinicIdAndDateBetweenOrderByDateAscStartTimeAsc(clinic.getId(), date, date);
-        List<AppointmentSlot> booked = daySlots.stream().filter(slot -> slot.getBookedCount() > 0).toList();
+        // Appointments that have already finished today cannot be affected by new hours.
+        List<AppointmentSlot> booked = daySlots.stream()
+                .filter(slot -> slot.getBookedCount() > 0 && LocalDateTime.of(date, slot.getEndTime()).isAfter(now))
+                .toList();
         if (!request.open() && !booked.isEmpty())
             throw new ApiException(HttpStatus.CONFLICT, "This clinic cannot close on that date because " + booked.size()
                     + " booked appointment slot" + (booked.size() == 1 ? " exists." : "s exist."));
-        if (request.open() && booked.stream().anyMatch(slot -> slot.getStartTime().isBefore(request.startTime())
-                || slot.getEndTime().isAfter(request.endTime())))
-            throw new ApiException(HttpStatus.CONFLICT, "The new hours exclude one or more booked slots. Keep hours that include every booking.");
+        if (request.open()) {
+            List<String> excluded = booked.stream()
+                    .filter(slot -> slot.getStartTime().isBefore(request.startTime()) || slot.getEndTime().isAfter(request.endTime()))
+                    .map(slot -> slot.getStartTime() + "–" + slot.getEndTime()).toList();
+            if (!excluded.isEmpty()) throw new ApiException(HttpStatus.CONFLICT, "The new hours exclude booked appointment"
+                    + (excluded.size() == 1 ? " " : "s ") + String.join(", ", excluded) + ". Keep hours that include every upcoming booking.");
+        }
         ClinicScheduleException value = exceptions.findByClinicIdAndDate(clinic.getId(), date)
                 .orElseGet(() -> new ClinicScheduleException(clinic, date, request.open(), request.startTime(), request.endTime(), request.note()));
         value.update(request.open(), request.startTime(), request.endTime(), request.note());

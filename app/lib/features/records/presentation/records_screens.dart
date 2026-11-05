@@ -11,7 +11,9 @@ import 'package:patient_app/features/records/domain/medical_record.dart';
 import 'package:patient_app/features/records/data/medical_records_service.dart';
 
 class MedicalRecordsScreen extends StatefulWidget {
-  const MedicalRecordsScreen({super.key});
+  const MedicalRecordsScreen({super.key, this.service});
+
+  final MedicalRecordsService? service;
 
   @override
   State<MedicalRecordsScreen> createState() => _MedicalRecordsScreenState();
@@ -19,8 +21,9 @@ class MedicalRecordsScreen extends StatefulWidget {
 
 class _MedicalRecordsScreenState extends State<MedicalRecordsScreen> {
   final _searchController = TextEditingController();
-  final _service = MedicalRecordsService();
-  String _filter = 'All';
+  late final _service = widget.service ?? MedicalRecordsService();
+  Timer? _pollTimer;
+  int _latestLoad = 0;
   List<MedicalRecord> _records = const [];
   bool _loading = true;
   String? _error;
@@ -28,39 +31,66 @@ class _MedicalRecordsScreenState extends State<MedicalRecordsScreen> {
   @override
   void initState() {
     super.initState();
+    MedicalRecordsService.revision.addListener(_load);
     _load();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  /// Only the newest request may update the list, so a slow older response
+  /// cannot bring back a report that has since been deleted.
+  Future<void> _load({bool background = false}) async {
+    final load = ++_latestLoad;
+    _pollTimer?.cancel();
+    if (!background) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final records = await _service.list();
-      if (mounted) setState(() => _records = records);
+      if (!mounted || load != _latestLoad) return;
+      setState(() {
+        _records = records;
+        _error = null;
+        _loading = false;
+      });
+      if (records.any((record) => record.status == 'PROCESSING')) {
+        _pollAgain();
+      }
     } catch (error) {
-      if (mounted) setState(() => _error = apiError(error));
-    } finally {
-      if (mounted) setState(() => _loading = false);
+      if (!mounted || load != _latestLoad) return;
+      setState(() {
+        if (!background) _error = apiError(error);
+        _loading = false;
+      });
+      if (background) _pollAgain();
     }
+  }
+
+  void _pollAgain() {
+    _pollTimer =
+        Timer(const Duration(seconds: 3), () => _load(background: true));
   }
 
   @override
   void dispose() {
+    MedicalRecordsService.revision.removeListener(_load);
+    _pollTimer?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
+  List<MedicalRecord> get _activeRecords => _records
+      .where((record) => !MedicalRecordsService.isRemoved(record.id))
+      .toList();
+
   List<MedicalRecord> get _visibleRecords {
     final query = _searchController.text.trim().toLowerCase();
-    return _records.where((record) {
-      final matchesFilter = _filter == 'All' || record.category == _filter;
-      final matchesQuery = query.isEmpty ||
+    return _activeRecords.where((record) {
+      return query.isEmpty ||
           record.title.toLowerCase().contains(query) ||
           record.provider.toLowerCase().contains(query) ||
           record.date.toLowerCase().contains(query);
-      return matchesFilter && matchesQuery;
     }).toList();
   }
 
@@ -122,36 +152,7 @@ class _MedicalRecordsScreenState extends State<MedicalRecordsScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 6),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        'All',
-                        'Lab results',
-                        'Imaging',
-                        'Prescriptions'
-                      ]
-                          .map((filter) => Padding(
-                                padding: const EdgeInsets.only(right: 18),
-                                child: InkWell(
-                                  onTap: () => setState(() => _filter = filter),
-                                  child: Text(
-                                    filter,
-                                    style: GoogleFonts.inter(
-                                      color: AppTheme.brandText,
-                                      fontSize: 12,
-                                      fontWeight: _filter == filter
-                                          ? FontWeight.w700
-                                          : FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                              ))
-                          .toList(),
-                    ),
-                  ),
-                  const SizedBox(height: 11),
+                  const SizedBox(height: 14),
                   Container(
                     constraints: const BoxConstraints(minHeight: 88),
                     padding: const EdgeInsets.all(14),
@@ -175,7 +176,7 @@ class _MedicalRecordsScreenState extends State<MedicalRecordsScreen> {
                   const SizedBox(height: 11),
                   const CareLinkSectionTitle('Recent records'),
                   const SizedBox(height: 6),
-                  if (_loading)
+                  if (_loading && _activeRecords.isEmpty)
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 32),
                       child: Center(child: CircularProgressIndicator()),
@@ -208,20 +209,22 @@ class _MedicalRecordsScreenState extends State<MedicalRecordsScreen> {
                         subtitle: record.provider,
                         meta: record.metadata,
                         onTap: () => context.push(
-                          '/records/details',
+                          record.status == 'PROCESSING'
+                              ? '/records/uploaded'
+                              : '/records/details',
                           extra: record,
                         ),
                       ),
                       const SizedBox(height: 11),
                     ],
-                  if (_records.length >= 2) ...[
+                  if (_activeRecords.length >= 2) ...[
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 8),
                       child: CareLinkSecondaryButton(
                         label: 'Compare medical reports',
                         onPressed: () => context.push(
                           '/records/compare',
-                          extra: _records,
+                          extra: _activeRecords,
                         ),
                       ),
                     ),
@@ -445,18 +448,22 @@ class ReportUploadedScreen extends StatefulWidget {
   const ReportUploadedScreen({
     super.key,
     this.record = MedicalRecord.completeBloodCount,
+    this.service,
   });
 
   final MedicalRecord record;
+  final MedicalRecordsService? service;
 
   @override
   State<ReportUploadedScreen> createState() => _ReportUploadedScreenState();
 }
 
 class _ReportUploadedScreenState extends State<ReportUploadedScreen> {
-  final _service = MedicalRecordsService();
+  late final _service = widget.service ?? MedicalRecordsService();
   Timer? _pollTimer;
+  final Map<String, TextEditingController> _valueControllers = {};
   late MedicalRecord _record;
+  bool _saving = false;
 
   MedicalRecord get record => _record;
 
@@ -464,28 +471,99 @@ class _ReportUploadedScreenState extends State<ReportUploadedScreen> {
   void initState() {
     super.initState();
     _record = widget.record;
+    _syncEditors(_record);
     if (_record.status == 'PROCESSING' && _record.id.isNotEmpty) {
-      _pollTimer =
-          Timer.periodic(const Duration(seconds: 2), (_) => _refresh());
       WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());
     }
   }
 
+  /// Polls one request at a time. Overlapping requests could finish out of
+  /// order and put a finished report back into its processing state.
   Future<void> _refresh() async {
     try {
       final latest = await _service.get(_record.id);
       if (!mounted) return;
+      _syncEditors(latest);
       setState(() => _record = latest);
-      if (latest.status != 'PROCESSING') _pollTimer?.cancel();
-    } catch (_) {
-      // Keep polling through brief network interruptions.
+      if (latest.status == 'PROCESSING') _pollAgain();
+    } catch (error) {
+      if (!mounted) return;
+      if (MedicalRecordsService.isNotFound(error)) {
+        _leaveRemovedReport();
+      } else {
+        // Keep polling through brief network interruptions.
+        _pollAgain();
+      }
     }
+  }
+
+  void _pollAgain() {
+    _pollTimer = Timer(const Duration(seconds: 2), _refresh);
+  }
+
+  void _leaveRemovedReport() {
+    MedicalRecordsService.markRemoved(_record.id);
+    context.go('/records');
   }
 
   @override
   void dispose() {
     _pollTimer?.cancel();
+    for (final controller in _valueControllers.values) {
+      controller.dispose();
+    }
     super.dispose();
+  }
+
+  void _syncEditors(MedicalRecord record) {
+    for (final value in record.extractedValues) {
+      if (value.isEditable) {
+        _valueControllers.putIfAbsent(
+          value.comparisonKey,
+          () => TextEditingController(text: value.value),
+        );
+      }
+    }
+  }
+
+  Future<void> _save() async {
+    final changes = <String, String>{};
+    for (final value in record.extractedValues) {
+      final controller = _valueControllers[value.comparisonKey];
+      final corrected = controller?.text.trim();
+      if (corrected != null && corrected != value.value) {
+        if (!value.acceptsCorrection(corrected)) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(value.isNumericResult
+                ? 'Enter a number for ${value.name}.'
+                : 'Enter the result for ${value.name} as printed.'),
+          ));
+          return;
+        }
+        changes[value.name] = corrected;
+      }
+    }
+    if (changes.isEmpty) {
+      if (mounted) context.pushReplacement('/records/details', extra: record);
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      final updated = await _service.updateValues(record.id, changes);
+      if (!mounted) return;
+      setState(() => _record = updated);
+      context.pushReplacement('/records/details', extra: updated);
+    } catch (error) {
+      if (!mounted) return;
+      if (MedicalRecordsService.isNotFound(error)) {
+        _leaveRemovedReport();
+      } else {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(apiError(error))));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   @override
@@ -566,77 +644,98 @@ class _ReportUploadedScreenState extends State<ReportUploadedScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('Extracted results', style: _body14Medium),
-              Text('${record.extractedValues.length} indicators',
-                  style: _label12),
+              Expanded(child: Text('Extracted results', style: _body14Medium)),
+              Flexible(
+                child: Text('${record.extractedValues.length} indicators',
+                    textAlign: TextAlign.right, style: _label12),
+              ),
             ],
           ),
-          ...record.extractedValues.map((value) => Container(
-                padding: const EdgeInsets.all(16),
-                decoration: _cardDecoration(),
-                child: Row(
-                  children: [
-                    Expanded(
+          ...record.extractedValues.map((value) {
+            final editable = value.isEditable;
+            return Container(
+              padding: const EdgeInsets.all(16),
+              decoration: editable
+                  ? BoxDecoration(
+                      color: const Color(0xFFFFFBEB),
+                      border: Border.all(color: const Color(0xFFF59E0B)),
+                      borderRadius: BorderRadius.circular(14),
+                    )
+                  : _cardDecoration(),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(value.name, style: _body14Medium),
+                        if (value.confidence != null) ...[
+                          const SizedBox(height: 4),
+                          Text('${value.confidence}% confidence',
+                              style: _label12.copyWith(
+                                color: value.confidence! < 80
+                                    ? const Color(0xFFC2410C)
+                                    : AppTheme.textMuted,
+                              )),
+                        ],
+                        if (value.manuallyEdited)
+                          Text('✓ Edited by patient',
+                              style: _label12.copyWith(
+                                color: AppTheme.brandText,
+                                fontWeight: FontWeight.w700,
+                              )),
+                        if (value.referenceRange != null) ...[
+                          const SizedBox(height: 4),
+                          Text('Reference ${value.referenceRange}',
+                              style: _label12),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (editable)
+                    SizedBox(
+                      width: 112,
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          Text(value.name, style: _body14Medium),
-                          if (value.confidence != null) ...[
+                          TextField(
+                            controller: _valueControllers[value.comparisonKey],
+                            keyboardType: value.isNumericResult
+                                ? const TextInputType.numberWithOptions(
+                                    decimal: true)
+                                : TextInputType.text,
+                            textAlign: TextAlign.right,
+                            decoration: const InputDecoration(
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                          if (value.unit != null) ...[
                             const SizedBox(height: 4),
-                            Text('${value.confidence}% confidence',
-                                style: _label12.copyWith(
-                                  color: value.confidence! < 80
-                                      ? const Color(0xFFC2410C)
-                                      : AppTheme.textMuted,
-                                )),
-                          ],
-                          if (value.referenceRange != null) ...[
-                            const SizedBox(height: 4),
-                            Text('Reference ${value.referenceRange}',
-                                style: _label12),
+                            Text(value.unit!, style: _label12),
                           ],
                         ],
                       ),
-                    ),
-                    Text(value.displayValue, style: _body14Medium),
-                    if (value.flag != null) ...[
-                      const SizedBox(width: 8),
-                      _IndicatorBadge(flag: value.flag!),
-                    ],
+                    )
+                  else
+                    _ResultText(value.displayValue),
+                  if (value.flag != null) ...[
+                    const SizedBox(width: 8),
+                    _IndicatorBadge(flag: value.flag!),
                   ],
-                ),
-              )),
+                ],
+              ),
+            );
+          }),
         ],
-        if (record.status != 'PROCESSING')
-          Container(
-            constraints: const BoxConstraints(minHeight: 174),
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: const Color(0xFFE8F8F6),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('What happens next', style: _body14Medium),
-                const SizedBox(height: 8),
-                Text(
-                  '• OCR extracts readable text from the document\n'
-                  '• Laboratory values are shown as unverified results\n'
-                  '• The original file remains in private storage\n\n'
-                  'CareLink does not diagnose from uploaded reports. Always compare OCR results with the original.',
-                  style: _body14,
-                ),
-              ],
-            ),
-          ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8),
           child: record.isReady
               ? CareLinkPrimaryButton(
-                  label: 'Confirm and save report',
-                  onPressed: () =>
-                      context.push('/records/details', extra: record),
+                  label: _saving
+                      ? 'Saving corrections…'
+                      : 'Confirm and save report',
+                  onPressed: _saving ? null : _save,
                 )
               : CareLinkSecondaryButton(
                   label: 'Back to medical records',
@@ -652,10 +751,12 @@ class MedicalReportDetailsScreen extends StatelessWidget {
   const MedicalReportDetailsScreen({
     super.key,
     this.record = MedicalRecord.completeBloodCount,
+    this.service,
   });
 
   final MedicalRecord record;
-  MedicalRecordsService get _service => MedicalRecordsService();
+  final MedicalRecordsService? service;
+  MedicalRecordsService get _service => service ?? MedicalRecordsService();
 
   Future<void> _delete(BuildContext context) async {
     final confirmed = await showDialog<bool>(
@@ -721,6 +822,10 @@ class MedicalReportDetailsScreen extends StatelessWidget {
           meta: record.metadata,
         ),
         const SizedBox(height: 12),
+        if (record.status == 'FAILED' && record.errorMessage != null) ...[
+          Text(record.errorMessage!, style: _body14),
+          const SizedBox(height: 12),
+        ],
         if (record.extractedValues.isNotEmpty) ...[
           Container(
             width: double.infinity,
@@ -754,14 +859,18 @@ class MedicalReportDetailsScreen extends StatelessWidget {
                                         ? const Color(0xFFC2410C)
                                         : AppTheme.textMuted,
                                   )),
+                            if (value.manuallyEdited)
+                              Text('✓ Edited by patient',
+                                  style: _label12.copyWith(
+                                    color: AppTheme.brandText,
+                                    fontWeight: FontWeight.w700,
+                                  )),
                             if (value.referenceRange != null)
                               Text('Reference: ${value.referenceRange}',
                                   style: _label12),
                           ],
                         )),
-                        Text(
-                            '${value.value}${value.unit == null ? '' : ' ${value.unit}'}',
-                            style: _body14Medium),
+                        _ResultText(value.displayValue),
                         if (value.flag != null) ...[
                           const SizedBox(width: 8),
                           CareLinkStatusBadge(
@@ -781,36 +890,31 @@ class MedicalReportDetailsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 12),
         ],
-        Container(
-          constraints: const BoxConstraints(minHeight: 270),
-          padding: const EdgeInsets.all(18),
-          decoration: _cardDecoration(),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('EXTRACTED REPORT TEXT', style: _body14Medium),
-              const SizedBox(height: 10),
-              Text(
-                record.extractedText?.trim().isNotEmpty == true
-                    ? record.extractedText!
-                    : record.errorMessage ??
-                        'OCR processing has not completed yet.',
-                style: _label12,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'OCR text may contain mistakes. Verify it against the original report and consult a qualified clinician.',
-                style: _label12.copyWith(color: AppTheme.textMuted),
-              ),
-            ],
+        if (record.isReady &&
+            record.extractedValues.any((value) => value.isEditable)) ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: CareLinkSecondaryButton(
+              label: 'Review or correct values',
+              onPressed: () =>
+                  context.pushReplacement('/records/uploaded', extra: record),
+            ),
           ),
-        ),
-        const SizedBox(height: 12),
+          const SizedBox(height: 12),
+        ],
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8),
           child: CareLinkDestructiveButton(
             label: 'Delete from CareLink',
             onPressed: () => _delete(context),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: CareLinkSecondaryButton(
+            label: 'Return to medical reports',
+            onPressed: () => context.go('/records'),
           ),
         ),
       ],
@@ -1066,11 +1170,15 @@ class _ComparisonValueCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final current = row.current.numericValue;
     final previous = row.previous.numericValue;
-    final change =
-        current == null || previous == null ? null : current - previous;
+    // Values in different units cannot be subtracted meaningfully.
+    final change = current == null ||
+            previous == null ||
+            row.current.unit != row.previous.unit
+        ? null
+        : current - previous;
     final changeText = change == null
         ? '—'
-        : '${change >= 0 ? '+' : ''}${change.toStringAsFixed(1)}';
+        : '${change >= 0 ? '+' : ''}${change.toStringAsFixed(2)}';
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: _cardDecoration(),
@@ -1078,13 +1186,9 @@ class _ComparisonValueCard extends StatelessWidget {
         Expanded(child: Text(row.name, style: _body14Medium)),
         Expanded(child: Text(row.previous.displayValue, style: _label12)),
         Expanded(child: Text(row.current.displayValue, style: _body14Medium)),
-        Text(changeText,
-            style: _body14Medium.copyWith(
-                color: change == null || change == 0
-                    ? AppTheme.textLight
-                    : change > 0
-                        ? const Color(0xFFDC2626)
-                        : const Color(0xFF16A34A))),
+        // A neutral colour: whether a change is good depends on the test and
+        // the patient, which is for a clinician to judge.
+        Text(changeText, style: _body14Medium),
       ]),
     );
   }
@@ -1107,6 +1211,18 @@ class _ComparisonMessage extends StatelessWidget {
           const SizedBox(height: 6),
           Text(message, style: _label12),
         ]),
+      );
+}
+
+/// A result at the row's end. Long values wrap instead of squeezing the name.
+class _ResultText extends StatelessWidget {
+  const _ResultText(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 120),
+        child: Text(text, textAlign: TextAlign.right, style: _body14Medium),
       );
 }
 

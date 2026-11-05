@@ -10,6 +10,12 @@ import java.util.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
@@ -19,13 +25,15 @@ public class MedicalReportService {
     private final PatientRecordRepository patients;
     private final MedicalReportStorageService storage;
     private final MedicalReportProcessingService processing;
+    private final JsonMapper json;
 
     public MedicalReportService(MedicalReportRepository reports, PatientRecordRepository patients,
-            MedicalReportStorageService storage, MedicalReportProcessingService processing) {
+            MedicalReportStorageService storage, MedicalReportProcessingService processing, JsonMapper json) {
         this.reports = reports;
         this.patients = patients;
         this.storage = storage;
         this.processing = processing;
+        this.json = json;
     }
 
     @Transactional(readOnly = true)
@@ -40,6 +48,7 @@ public class MedicalReportService {
         return MedicalReportResponse.from(owned(principal, id));
     }
 
+    @Transactional
     public MedicalReportResponse upload(ClinicPrincipal principal, MultipartFile file, String title,
             String provider, LocalDate reportDate, String category, boolean consentToProcess) {
         PatientRecord patient = requirePatient(principal);
@@ -57,7 +66,7 @@ public class MedicalReportService {
         validateMetadata(initialTitle, initialProvider, initialDate, initialCategory);
         MedicalReport report = reports.save(new MedicalReport(patient, initialTitle, initialProvider, initialDate, initialCategory,
                 originalName, contentType, file.getSize(), path));
-        processing.process(report.getId(), title, provider, reportDate, category);
+        processAfterCommit(report.getId(), title, provider, reportDate, category);
         return MedicalReportResponse.from(report);
     }
 
@@ -66,6 +75,42 @@ public class MedicalReportService {
         MedicalReport report = owned(principal, id);
         report.updateMetadata(request.title(), request.provider(), request.reportDate(), request.category());
         return MedicalReportResponse.from(report);
+    }
+
+    @Transactional
+    public MedicalReportResponse updateValues(ClinicPrincipal principal, UUID id,
+            MedicalReportValuesUpdateRequest request) {
+        MedicalReport report = owned(principal, id);
+        if (!"READY".equals(report.getProcessingStatus()) || report.getExtractedData() == null)
+            throw new ApiException(HttpStatus.CONFLICT, "OCR values are not ready to review.");
+        try {
+            ObjectNode root = (ObjectNode) json.readTree(report.getExtractedData());
+            ArrayNode values = (ArrayNode) root.path("values");
+            for (MedicalReportValueUpdateRequest edit : request.values()) {
+                ObjectNode value = findValue(values, edit.name());
+                if (value == null)
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "The selected OCR indicator was not found.");
+                int confidence = value.path("confidence").asInt(100);
+                boolean manuallyEdited = value.path("manuallyEdited").asBoolean(false);
+                if (confidence >= 80 && !manuallyEdited)
+                    throw new ApiException(HttpStatus.BAD_REQUEST,
+                            "Only low-confidence OCR indicators can be corrected manually.");
+                boolean numericResult = isNumericResult(value.path("value").asText());
+                if (numericResult != isNumericResult(edit.value()))
+                    throw new ApiException(HttpStatus.BAD_REQUEST, numericResult
+                            ? "Enter a number for " + value.path("name").asText() + "."
+                            : "Enter the result as printed for " + value.path("name").asText() + ".");
+                value.put("value", edit.value());
+                value.put("manuallyEdited", true);
+                updateFlag(value);
+            }
+            report.updateExtractedData(json.writeValueAsString(root));
+            return MedicalReportResponse.from(report);
+        } catch (ApiException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "OCR values could not be updated.");
+        }
     }
 
     @Transactional
@@ -109,6 +154,38 @@ public class MedicalReportService {
 
     private String valueOr(String value, String fallback) {
         return value == null || value.isBlank() ? fallback : value.trim();
+    }
+
+    private ObjectNode findValue(ArrayNode values, String name) {
+        for (JsonNode value : values)
+            if (name.equalsIgnoreCase(value.path("name").asText()) && value instanceof ObjectNode object)
+                return object;
+        return null;
+    }
+
+    private void updateFlag(ObjectNode value) {
+        String flag = LabResultFlag.evaluate(value.path("value").asText(), value.path("referenceRange").asText(null));
+        if (flag == null) value.remove("flag");
+        else value.put("flag", flag);
+    }
+
+    private boolean isNumericResult(String value) {
+        return value.matches("[<>]?\\d+(?:\\.\\d+)?");
+    }
+
+    private void processAfterCommit(UUID reportId, String title, String provider,
+            LocalDate reportDate, String category) {
+        Runnable task = () -> processing.process(reportId, title, provider, reportDate, category);
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            task.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                task.run();
+            }
+        });
     }
 
 }

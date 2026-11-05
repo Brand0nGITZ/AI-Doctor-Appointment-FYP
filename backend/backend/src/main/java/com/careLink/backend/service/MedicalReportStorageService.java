@@ -7,6 +7,7 @@ import java.util.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -50,9 +51,20 @@ public class MedicalReportStorageService {
             client.delete().uri(projectUrl + "/storage/v1/object/" + bucket + "/" + encode(path))
                     .header("apikey", key).header(HttpHeaders.AUTHORIZATION, "Bearer " + key)
                     .retrieve().toBodilessEntity();
+        } catch (HttpClientErrorException exception) {
+            // The file is already gone, so the record must still be deletable.
+            if (!isMissingObject(exception))
+                throw new ApiException(HttpStatus.BAD_GATEWAY, "Medical report file could not be deleted.");
         } catch (Exception exception) {
             throw new ApiException(HttpStatus.BAD_GATEWAY, "Medical report file could not be deleted.");
         }
+    }
+
+    /** Supabase Storage can report a missing object as HTTP 400 with a not_found body. */
+    static boolean isMissingObject(HttpClientErrorException exception) {
+        if (exception.getStatusCode().value() == 404) return true;
+        String body = exception.getResponseBodyAsString().toLowerCase(Locale.ROOT);
+        return exception.getStatusCode().value() == 400 && (body.contains("not_found") || body.contains("not found"));
     }
 
     public byte[] download(String path) {

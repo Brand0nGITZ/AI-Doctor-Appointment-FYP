@@ -4,7 +4,10 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import com.careLink.backend.entity.AppUser;
+import com.careLink.backend.entity.MedicalReport;
 import com.careLink.backend.entity.PatientRecord;
+import com.careLink.backend.dto.MedicalReportValueUpdateRequest;
+import com.careLink.backend.dto.MedicalReportValuesUpdateRequest;
 import com.careLink.backend.exception.ApiException;
 import com.careLink.backend.repository.MedicalReportRepository;
 import com.careLink.backend.repository.PatientRecordRepository;
@@ -13,14 +16,16 @@ import java.time.LocalDate;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockMultipartFile;
+import tools.jackson.databind.json.JsonMapper;
 
 class MedicalReportServiceTest {
     private final MedicalReportRepository reports = mock(MedicalReportRepository.class);
     private final PatientRecordRepository patients = mock(PatientRecordRepository.class);
     private final MedicalReportStorageService storage = mock(MedicalReportStorageService.class);
     private final MedicalReportProcessingService processing = mock(MedicalReportProcessingService.class);
+    private final JsonMapper json = JsonMapper.builder().build();
     private final MedicalReportService service = new MedicalReportService(
-            reports, patients, storage, processing);
+            reports, patients, storage, processing, json);
     private final ClinicPrincipal principal = new ClinicPrincipal("patient-uid", "patient@example.com");
 
     @Test
@@ -78,6 +83,76 @@ class MedicalReportServiceTest {
 
         assertEquals(400, exception.getStatus().value());
         verifyNoInteractions(storage, reports, processing);
+    }
+
+    @Test
+    void patientCanCorrectOnlyLowConfidenceValueAndAuditMarkerIsStored() throws Exception {
+        PatientRecord patient = activePatient();
+        MedicalReport report = new MedicalReport(patient, "Blood test", "CareLink Clinic", LocalDate.now(),
+                "Lab results", "report.png", "image/png", 100, "patients/p/report.png");
+        report.complete("Haemoglobin 12.8", """
+                {"values":[
+                  {"name":"Haemoglobin","value":"12.8","unit":"g/dL","referenceRange":"11.5-15.5","confidence":72},
+                  {"name":"Platelets","value":"274","confidence":97}
+                ]}
+                """);
+        when(patients.findByAppUserFirebaseUid(principal.uid())).thenReturn(Optional.of(patient));
+        when(reports.findByIdAndPatientId(report.getId(), patient.getId())).thenReturn(Optional.of(report));
+
+        var response = service.updateValues(principal, report.getId(), new MedicalReportValuesUpdateRequest(
+                java.util.List.of(new MedicalReportValueUpdateRequest("Haemoglobin", "13.1"))));
+
+        var saved = json.readTree(response.extractedData()).path("values").get(0);
+        assertEquals("13.1", saved.path("value").asText());
+        assertTrue(saved.path("manuallyEdited").asBoolean());
+        assertEquals("NORMAL", saved.path("flag").asText());
+
+        ApiException error = assertThrows(ApiException.class,
+                () -> service.updateValues(principal, report.getId(), new MedicalReportValuesUpdateRequest(
+                        java.util.List.of(new MedicalReportValueUpdateRequest("Platelets", "280")))));
+        assertEquals(400, error.getStatus().value());
+    }
+
+    @Test
+    void correctionReEvaluatesOneSidedRangesAndReplacesTheOldFlag() throws Exception {
+        PatientRecord patient = activePatient();
+        MedicalReport report = new MedicalReport(patient, "Lipids", "CareLink Clinic", LocalDate.now(),
+                "Lab results", "report.png", "image/png", 100, "patients/p/report.png");
+        report.complete("text", """
+                {"values":[
+                  {"name":"Total cholesterol","value":"5.82","referenceRange":"<5.20","confidence":61,"flag":"HIGH"},
+                  {"name":"Hep. Bs Ag","value":"Non-Reactive","confidence":40},
+                  {"name":"Glucose","value":"5.6","confidence":70,"flag":"NORMAL"},
+                  {"name":"Unscored","value":"1.0"}
+                ]}
+                """);
+        when(patients.findByAppUserFirebaseUid(principal.uid())).thenReturn(Optional.of(patient));
+        when(reports.findByIdAndPatientId(report.getId(), patient.getId())).thenReturn(Optional.of(report));
+
+        var response = service.updateValues(principal, report.getId(), new MedicalReportValuesUpdateRequest(java.util.List.of(
+                new MedicalReportValueUpdateRequest("Total cholesterol", "4.82"),
+                new MedicalReportValueUpdateRequest("Hep. Bs Ag", "Reactive"),
+                new MedicalReportValueUpdateRequest("Glucose", "5.7"))));
+
+        var values = json.readTree(response.extractedData()).path("values");
+        assertEquals("NORMAL", values.get(0).path("flag").asText());
+        assertTrue(values.get(0).path("manuallyEdited").asBoolean());
+        assertEquals("Reactive", values.get(1).path("value").asText());
+        assertFalse(values.get(2).has("flag"), "a flag that cannot be re-evaluated must not stay on the edited value");
+
+        ApiException wrongType = assertThrows(ApiException.class, () -> service.updateValues(principal, report.getId(),
+                new MedicalReportValuesUpdateRequest(java.util.List.of(
+                        new MedicalReportValueUpdateRequest("Glucose", "Positive")))));
+        assertEquals(400, wrongType.getStatus().value());
+
+        ApiException unscored = assertThrows(ApiException.class, () -> service.updateValues(principal, report.getId(),
+                new MedicalReportValuesUpdateRequest(java.util.List.of(
+                        new MedicalReportValueUpdateRequest("Unscored", "2.0")))));
+        assertEquals(400, unscored.getStatus().value());
+
+        var editedAgain = service.updateValues(principal, report.getId(), new MedicalReportValuesUpdateRequest(
+                java.util.List.of(new MedicalReportValueUpdateRequest("Total cholesterol", "6.10"))));
+        assertEquals("HIGH", json.readTree(editedAgain.extractedData()).path("values").get(0).path("flag").asText());
     }
 
     private PatientRecord activePatient() {

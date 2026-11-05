@@ -69,6 +69,11 @@ public class MedicalReport {
         updatedAt = Instant.now();
     }
 
+    public void updateExtractedData(String data) {
+        extractedData = data;
+        updatedAt = Instant.now();
+    }
+
     public void complete(String title, String provider, LocalDate reportDate, String category,
             String text, String data) {
         updateMetadata(title, provider, reportDate, category);

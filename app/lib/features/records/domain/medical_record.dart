@@ -8,6 +8,7 @@ class ExtractedMedicalValue {
     this.referenceRange,
     this.flag,
     this.confidence,
+    this.manuallyEdited = false,
   });
 
   final String name;
@@ -16,8 +17,19 @@ class ExtractedMedicalValue {
   final String? referenceRange;
   final String? flag;
   final int? confidence;
+  final bool manuallyEdited;
+
+  static final _numericResult = RegExp(r'^[<>]?\d+(?:\.\d+)?$');
+  static final _textResult = RegExp(r'^[A-Za-z][A-Za-z .-]{0,39}$');
 
   String get displayValue => '$value${unit == null ? '' : ' $unit'}';
+
+  /// Only low-confidence OCR results can be corrected, and a patient can
+  /// revisit a correction they already made.
+  bool get isEditable => (confidence ?? 100) < 80 || manuallyEdited;
+  bool get isNumericResult => _numericResult.hasMatch(value);
+  bool acceptsCorrection(String corrected) =>
+      (isNumericResult ? _numericResult : _textResult).hasMatch(corrected);
   String get comparisonKey =>
       name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
   double? get numericValue =>
@@ -31,6 +43,7 @@ class ExtractedMedicalValue {
         referenceRange: json['referenceRange'] as String?,
         flag: json['flag'] as String?,
         confidence: (json['confidence'] as num?)?.round(),
+        manuallyEdited: json['manuallyEdited'] as bool? ?? false,
       );
 }
 

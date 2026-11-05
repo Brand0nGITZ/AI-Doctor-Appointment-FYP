@@ -44,4 +44,97 @@ void main() {
 
     expect(apiError(error), contains('taking longer than expected'));
   });
+
+  test('manual OCR corrections are sent to the value review endpoint',
+      () async {
+    final dio = Dio(BaseOptions(baseUrl: 'http://localhost'));
+    RequestOptions? capturedRequest;
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+      capturedRequest = options;
+      handler.resolve(Response(
+        requestOptions: options,
+        statusCode: 200,
+        data: {
+          'id': 'report-id',
+          'title': 'Full blood count',
+          'provider': 'Demo clinic',
+          'reportDate': '2026-11-05',
+          'originalFilename': 'report.png',
+          'fileSize': 100,
+          'category': 'Lab results',
+          'status': 'READY',
+          'extractedData':
+              '{"values":[{"name":"Haemoglobin","value":"13.1","confidence":72,"manuallyEdited":true}]}',
+        },
+      ));
+    }));
+    final service = MedicalRecordsService(
+        dio: dio, tokenProvider: () async => 'test-token');
+
+    final record =
+        await service.updateValues('report-id', {'Haemoglobin': '13.1'});
+
+    expect(capturedRequest?.path, '/api/v1/records/report-id/values');
+    expect(capturedRequest?.data['values'].first['value'], '13.1');
+    expect(record.extractedValues.single.manuallyEdited, isTrue);
+  });
+
+  test('deleting an already removed report still refreshes the local list',
+      () async {
+    final dio = Dio(BaseOptions(baseUrl: 'http://localhost'));
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+      handler.reject(DioException(
+        requestOptions: options,
+        response: Response(requestOptions: options, statusCode: 404),
+        type: DioExceptionType.badResponse,
+      ));
+    }));
+    final service = MedicalRecordsService(
+        dio: dio, tokenProvider: () async => 'test-token');
+    final previousRevision = MedicalRecordsService.revision.value;
+
+    await service.delete('already-deleted');
+
+    expect(MedicalRecordsService.revision.value, previousRevision + 1);
+    expect(MedicalRecordsService.isRemoved('already-deleted'), isTrue);
+  });
+
+  test('a list response cannot bring a deleted report back', () async {
+    final dio = Dio(BaseOptions(baseUrl: 'http://localhost'));
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+      if (options.method == 'DELETE') {
+        handler.resolve(Response(requestOptions: options, statusCode: 204));
+        return;
+      }
+      handler.resolve(Response(requestOptions: options, statusCode: 200, data: [
+        {'id': 'deleted-report', 'status': 'READY'},
+        {'id': 'kept-report', 'status': 'READY'},
+      ]));
+    }));
+    final service = MedicalRecordsService(
+        dio: dio, tokenProvider: () async => 'test-token');
+
+    await service.delete('deleted-report');
+
+    expect((await service.list()).map((record) => record.id), ['kept-report']);
+  });
+
+  test('a report whose deletion failed stays visible and reports the error',
+      () async {
+    final dio = Dio(BaseOptions(baseUrl: 'http://localhost'));
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+      handler.reject(DioException(
+        requestOptions: options,
+        response: Response(requestOptions: options, statusCode: 502),
+        type: DioExceptionType.badResponse,
+      ));
+    }));
+    final service = MedicalRecordsService(
+        dio: dio, tokenProvider: () async => 'test-token');
+
+    await expectLater(
+        service.delete('kept-report'), throwsA(isA<DioException>()));
+
+    expect(MedicalRecordsService.isRemoved('kept-report'), isFalse);
+  });
 }

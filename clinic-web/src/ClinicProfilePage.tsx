@@ -51,6 +51,7 @@ export function ClinicProfilePage() {
   const [exceptions, setExceptions] = useState<ClinicScheduleException[]>([])
   const [exceptionForm, setExceptionForm] = useState({ date: '', open: false, startTime: '09:00', endTime: '18:00', note: '' })
   const [exceptionBusy, setExceptionBusy] = useState(false)
+  const [exceptionResult, setExceptionResult] = useState<{ text: string; ok: boolean } | null>(null)
 
   useEffect(() => {
     if (!profile) return
@@ -110,26 +111,26 @@ export function ClinicProfilePage() {
 
   async function saveException() {
     if (!exceptionForm.date) return
-    setExceptionBusy(true); setMessage(''); setSaved(false)
+    setExceptionBusy(true); setExceptionResult(null)
     try {
       const payload = { open: exceptionForm.open, startTime: exceptionForm.open ? exceptionForm.startTime : null,
         endTime: exceptionForm.open ? exceptionForm.endTime : null, note: exceptionForm.note }
       const response = await api.put<ClinicScheduleException>(`/api/clinic-schedule-exceptions/${exceptionForm.date}`, payload)
       setExceptions(current => [...current.filter(item => item.date !== response.data.date), response.data].sort((a, b) => a.date.localeCompare(b.date)))
       setExceptionForm({ date: '', open: false, startTime: '09:00', endTime: '18:00', note: '' })
-      setSaved(true); setMessage('Special operating date saved.')
+      setExceptionResult({ text: 'Special operating date saved.', ok: true })
     } catch (caught) {
-      setMessage(axios.isAxiosError<ApiErrorBody>(caught) ? caught.response?.data?.message || 'Special date could not be saved.' : 'Special date could not be saved.')
+      setExceptionResult({ text: axios.isAxiosError<ApiErrorBody>(caught) ? caught.response?.data?.message || 'Special date could not be saved.' : 'Special date could not be saved.', ok: false })
     } finally { setExceptionBusy(false) }
   }
 
   async function removeException(date: string) {
-    setExceptionBusy(true); setMessage(''); setSaved(false)
+    setExceptionBusy(true); setExceptionResult(null)
     try {
       await api.delete(`/api/clinic-schedule-exceptions/${date}`)
-      setExceptions(current => current.filter(item => item.date !== date)); setSaved(true); setMessage('Regular weekly hours restored for that date.')
+      setExceptions(current => current.filter(item => item.date !== date)); setExceptionResult({ text: 'Regular weekly hours restored for that date.', ok: true })
     } catch (caught) {
-      setMessage(axios.isAxiosError<ApiErrorBody>(caught) ? caught.response?.data?.message || 'Special date could not be removed.' : 'Special date could not be removed.')
+      setExceptionResult({ text: axios.isAxiosError<ApiErrorBody>(caught) ? caught.response?.data?.message || 'Special date could not be removed.' : 'Special date could not be removed.', ok: false })
     } finally { setExceptionBusy(false) }
   }
 
@@ -150,7 +151,7 @@ export function ClinicProfilePage() {
           <label className="field wide"><span>Clinic description</span><textarea value={form.description} maxLength={2000} onChange={event => update('description', event.target.value)} placeholder="Describe your clinic, care approach and facilities." /></label></div>
       </section>
       <section className="profile-card"><div className="card-heading"><div><span className="eyebrow">Holiday & one-off changes</span><h2>Special operating dates</h2></div></div>
-        <p className="profile-note">Override the regular weekly hours for a public holiday or another specific date. A date with booked slots cannot be closed.</p>
+        <p className="profile-note">Override the regular weekly hours for a public holiday or another specific date. New hours must include every upcoming booking. These are saved with the Save special date button, separately from the clinic profile.</p>
         <div className="schedule-exception-form">
           <label className="field"><span>Date</span><input type="date" min={localIsoDate()} value={exceptionForm.date} onChange={event => setExceptionForm({ ...exceptionForm, date: event.target.value })} /></label>
           <label className="availability-toggle schedule-open-toggle"><span><strong>Open with specific hours</strong><small>Overrides the normal weekday schedule.</small></span><input type="checkbox" checked={exceptionForm.open} onChange={event => setExceptionForm({ ...exceptionForm, open: event.target.checked })} /></label>
@@ -158,6 +159,7 @@ export function ClinicProfilePage() {
           <label className="field wide"><span>Reason or note</span><input maxLength={200} value={exceptionForm.note} onChange={event => setExceptionForm({ ...exceptionForm, note: event.target.value })} placeholder="e.g. Hari Raya public holiday" /></label>
           <button className="secondary" type="button" disabled={exceptionBusy || !exceptionForm.date} onClick={() => void saveException()}>{exceptionBusy ? 'Saving…' : 'Save special date'}</button>
         </div>
+        {exceptionResult ? <div className={`alert ${exceptionResult.ok ? 'success' : 'error'}`} role="status">{exceptionResult.text}</div> : null}
         <div className="schedule-exception-list">{exceptions.length === 0 ? <p>No special dates configured.</p> : exceptions.map(item => <article key={item.date}><div><strong>{new Intl.DateTimeFormat('en-MY', { dateStyle: 'medium' }).format(new Date(`${item.date}T00:00:00`))}</strong><span>{item.open ? `Open ${item.startTime?.slice(0, 5)}–${item.endTime?.slice(0, 5)}` : 'Closed all day'}{item.note ? ` · ${item.note}` : ''}</span></div><button className="schedule-restore-button" type="button" disabled={exceptionBusy} onClick={() => void removeException(item.date)}>Restore regular hours</button></article>)}</div>
       </section>
 

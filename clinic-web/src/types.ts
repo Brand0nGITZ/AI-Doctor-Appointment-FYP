@@ -107,7 +107,7 @@ export interface TreatmentInput {
 }
 
 export interface ExtractedMedicalValue {
-  name: string; value: string; unit?: string; referenceRange?: string; flag?: string;
+  name: string; value: string; unit?: string; referenceRange?: string; flag?: string; confidence?: number; manuallyEdited?: boolean;
 }
 
 export interface DoctorMedicalReport {

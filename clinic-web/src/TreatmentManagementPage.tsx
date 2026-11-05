@@ -2,8 +2,10 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import axios from 'axios'
 import { api } from './api'
+import { ConsultationMedicalReports } from './ConsultationMedicalReports'
 import { DoctorLayout } from './DoctorLayout'
-import type { ApiErrorBody, DoctorMedicalReport, ExtractedMedicalValue, MedicationOption, Treatment, TreatmentCatalog, TreatmentInput } from './types'
+import { openFileInNewTab } from './openFileInNewTab'
+import type { ApiErrorBody, DoctorMedicalReport, MedicationOption, Treatment, TreatmentCatalog, TreatmentInput } from './types'
 
 const money = new Intl.NumberFormat('en-MY', { style: 'currency', currency: 'MYR' })
 
@@ -21,42 +23,6 @@ function consultationForm(catalog: TreatmentCatalog): TreatmentInput {
     doctorName: patient.doctorName, visitDate: patient.appointmentDate, diagnosis: '', clinicalNotes: '', consultationFee: 50,
     prescriptions: medication ? [{ medicationCode: medication.code, dosage: medication.dosages[0], quantity: 1 }] : [],
   }
-}
-
-function extractedValues(report: DoctorMedicalReport): ExtractedMedicalValue[] {
-  if (!report.extractedData) return []
-  try {
-    const parsed = JSON.parse(report.extractedData) as { values?: ExtractedMedicalValue[] }
-    return Array.isArray(parsed.values) ? parsed.values : []
-  } catch { return [] }
-}
-
-function displaySize(bytes: number) {
-  return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.ceil(bytes / 1024))} KB`
-}
-
-function MedicalReportsPanel({ reports, reportError, openingReport, onOpen }: {
-  reports: DoctorMedicalReport[]
-  reportError: string
-  openingReport: string
-  onOpen: (report: DoctorMedicalReport) => void
-}) {
-  return <section className="consultation-card patient-medical-reports consultation-reports-card">
-    <div className="card-heading"><div><span className="eyebrow">Patient uploads</span><h2>Medical reports</h2></div><strong>{reports.length} report{reports.length === 1 ? '' : 's'}</strong></div>
-    <p className="report-access-note">Available only to you while this consultation is active. Clinic administrators cannot view these files.</p>
-    {reportError ? <div className="alert error">{reportError}</div> : null}
-    {!reportError && reports.length === 0 ? <div className="report-empty"><strong>No uploaded medical reports</strong><span>This patient has not shared a report through the mobile app.</span></div> : null}
-    <div className="consultation-reports">{reports.map(report => {
-      const values = extractedValues(report)
-      return <article className="consultation-report" key={report.id}>
-        <div className="report-title"><div><strong>{report.title}</strong><span>{report.provider} · {report.reportDate} · {report.category} · {displaySize(report.fileSize)}</span></div><button type="button" className="secondary compact-button" disabled={openingReport === report.id} onClick={() => onOpen(report)}>{openingReport === report.id ? 'Opening…' : 'Open original'}</button></div>
-        {report.status === 'PROCESSING' ? <p className="report-processing">OCR processing is still in progress.</p> : null}
-        {report.status === 'FAILED' ? <p className="report-failed">{report.errorMessage || 'OCR processing failed. The original file is still available.'}</p> : null}
-        {values.length ? <div className="medical-values">{values.map((value, index) => <div key={`${value.name}-${index}`}><span>{value.name}</span><strong>{value.value} {value.unit || ''}</strong><small>{value.referenceRange ? `Reference ${value.referenceRange}` : 'No reference range'}</small>{value.flag ? <em className={`value-flag ${value.flag.toLowerCase()}`}>{value.flag}</em> : null}</div>)}</div> : null}
-        {report.extractedText ? <details><summary>View extracted OCR text</summary><pre>{report.extractedText}</pre></details> : null}
-      </article>
-    })}</div>
-  </section>
 }
 
 export function TreatmentManagementPage() {
@@ -147,10 +113,7 @@ export function TreatmentManagementPage() {
     setOpeningReport(report.id); setReportError('')
     try {
       const response = await api.get<Blob>(`/api/doctor-consultations/${appointmentId}/medical-reports/${report.id}/file`, { responseType: 'blob' })
-      const url = URL.createObjectURL(response.data)
-      const opened = window.open(url, '_blank', 'noopener,noreferrer')
-      if (!opened) setReportError('Allow pop-ups to open the original medical report.')
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+      if (!openFileInNewTab(response.data)) setReportError('Allow pop-ups to open the original medical report.')
     } catch (caught) {
       const detail = axios.isAxiosError<ApiErrorBody>(caught) ? caught.response?.data?.message : undefined
       setReportError(detail || 'The report could not be opened.')
@@ -202,7 +165,7 @@ export function TreatmentManagementPage() {
         })}</div>
       </section>
 
-      <MedicalReportsPanel reports={reports} reportError={reportError} openingReport={openingReport} onOpen={report => void openReport(report)} />
+      <ConsultationMedicalReports reports={reports} reportError={reportError} openingReport={openingReport} onOpen={report => void openReport(report)} />
 
       <aside className="consultation-card price-card"><span className="eyebrow">Treatment summary</span><h2>Final treatment price</h2>
         <label><span>Consultation fee (RM)</span><input type="number" min="0" max="99999.99" step="0.01" required value={form.consultationFee} onChange={event => setForm({ ...form, consultationFee: Number(event.target.value) })} /></label>

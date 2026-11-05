@@ -34,20 +34,60 @@ def warm_model() -> None:
     model()
 
 
+def _aligned(payload: dict[str, object]) -> tuple[list[str], list[float], list[object]]:
+    """Drop blank recognitions while keeping each text paired with its own score and box.
+
+    PaddleOCR returns parallel lists, and blanks are common on text the recognition
+    model cannot read (e.g. the Chinese column of a bilingual report).
+    """
+    raw_texts = payload.get("rec_texts") or []
+    raw_scores = payload.get("rec_scores") or []
+    raw_boxes = next((candidate for candidate in (payload.get(key) for key in ("rec_polys", "rec_boxes", "dt_polys"))
+                      if candidate is not None and len(candidate) == len(raw_texts)), [])
+    texts: list[str] = []
+    scores: list[float] = []
+    boxes: list[object] = []
+    for index, value in enumerate(raw_texts):
+        text = str(value).strip()
+        if not text:
+            continue
+        texts.append(text)
+        scores.append(float(raw_scores[index]) if index < len(raw_scores) else 0.0)
+        boxes.append(raw_boxes[index] if index < len(raw_boxes) else None)
+    return texts, scores, boxes
+
+
+def _page_slope(boxes: list[object]) -> float:
+    """Estimate how far a photographed page is rotated from the top edges of wide text lines."""
+    slopes: list[float] = []
+    for box in boxes:
+        if not isinstance(box, (list, tuple)) or len(box) < 4 or not isinstance(box[0], (list, tuple)):
+            continue
+        (left_x, left_y), (right_x, right_y) = box[0][:2], box[1][:2]
+        width = float(right_x) - float(left_x)
+        height = max(float(point[1]) for point in box) - min(float(point[1]) for point in box)
+        if width >= 40 and width >= height * 2:
+            slopes.append((float(right_y) - float(left_y)) / width)
+    slope = median(slopes) if slopes else 0.0
+    return slope if abs(slope) <= 0.15 else 0.0
+
+
 def _rows(texts: list[str], scores: list[float], boxes: list[object]) -> list[dict[str, object]]:
+    slope = _page_slope(boxes)
     cells: list[dict[str, object]] = []
     for index, text in enumerate(texts):
-        if index >= len(boxes):
-            continue
-        box = boxes[index]
+        box = boxes[index] if index < len(boxes) else None
         if not isinstance(box, (list, tuple)) or len(box) < 4:
             continue
         if isinstance(box[0], (list, tuple)):
-            xs = [float(point[0]) for point in box]
-            ys = [float(point[1]) for point in box]
-            left, top, right, bottom = min(xs), min(ys), max(xs), max(ys)
+            points = [(float(point[0]), float(point[1])) for point in box]
         else:
-            left, top, right, bottom = map(float, box[:4])
+            x1, y1, x2, y2 = map(float, box[:4])
+            points = [(x1, y1), (x2, y1), (x2, y2), (x1, y2)]
+        # Undo page rotation so rows and table columns line up in a tilted photo.
+        xs = [x + slope * y for x, y in points]
+        ys = [y - slope * x for x, y in points]
+        left, top, right, bottom = min(xs), min(ys), max(xs), max(ys)
         cells.append({
             "text": text,
             "confidence": scores[index] if index < len(scores) else 0.0,
@@ -110,9 +150,7 @@ async def extract(file: UploadFile = File(...)) -> dict[str, object]:
         for page_number, result in enumerate(model().predict(temporary_path), start=1):
             document = result.json
             payload = document.get("res", document)
-            texts = [str(value).strip() for value in payload.get("rec_texts", []) if str(value).strip()]
-            scores = [float(value) for value in payload.get("rec_scores", [])]
-            boxes = payload.get("rec_boxes") or payload.get("dt_polys") or []
+            texts, scores, boxes = _aligned(payload)
             rows = _rows(texts, scores, boxes)
             all_text.extend(str(row["text"]) for row in rows)
             pages.append({"page": page_number, "lines": texts, "confidence": scores, "rows": rows})

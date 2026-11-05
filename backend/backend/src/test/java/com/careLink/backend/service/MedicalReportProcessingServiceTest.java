@@ -1,6 +1,7 @@
 package com.careLink.backend.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.*;
 
 import com.careLink.backend.entity.MedicalReport;
@@ -9,6 +10,8 @@ import com.careLink.backend.repository.MedicalReportRepository;
 import java.time.LocalDate;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 class MedicalReportProcessingServiceTest {
     private final MedicalReportRepository reports = mock(MedicalReportRepository.class);
@@ -17,7 +20,8 @@ class MedicalReportProcessingServiceTest {
     private final MedicalDocumentValidator validator = mock(MedicalDocumentValidator.class);
     private final MedicalDataExtractor extractor = mock(MedicalDataExtractor.class);
     private final MedicalReportProcessingService service = new MedicalReportProcessingService(
-            reports, storage, ocr, validator, extractor);
+            reports, storage, ocr, validator, extractor,
+            new TransactionTemplate(mock(PlatformTransactionManager.class)));
 
     @Test
     void completesBackgroundOcrAndInfersReportMetadata() {
@@ -54,5 +58,65 @@ class MedicalReportProcessingServiceTest {
         service.process(report.getId(), null, null, null, null);
 
         assertEquals("FAILED", report.getProcessingStatus());
+    }
+
+    private MedicalReport processingReport() {
+        return new MedicalReport(mock(PatientRecord.class), "report", "Detecting clinic or laboratory…",
+                LocalDate.of(2026, 11, 5), "Other", "report.png", "image/png", 1200, "patients/p/report.png");
+    }
+
+    @Test
+    void takesProviderFromAnOcrCellInsteadOfAMergedContactRow() {
+        MedicalReport report = processingReport();
+        String text = "Fax No.03-58893639 H/P:016-3110933 Laboratories\n"
+                + "Email: klinik@example.com LABORATORY REPORT\nKLINIK MEDIVIRON (BANDAR PUTERI) IC No / Passport\n"
+                + "GMVPF: GENERAL SCREENING PACKAGE MEDIVIRON: FEMALE\nGlucose 5.6";
+        when(reports.findById(report.getId())).thenReturn(Optional.of(report));
+        when(storage.download(report.getObjectPath())).thenReturn(new byte[] {1});
+        when(ocr.extract(any(), any(), any())).thenReturn(new OcrProcessor.Result(text, "{}"));
+        when(validator.validate(any(), any())).thenReturn(new MedicalDocumentValidator.ValidationResult(true, "ok"));
+        when(extractor.extract(any(), any(), any())).thenReturn("{\"values\":[]}");
+        when(extractor.cellTexts("{}")).thenReturn(java.util.List.of(
+                "Fax No.03-58893639 H/P:016-3110933", "Laboratories", "Email: klinik@example.com",
+                "LABORATORY REPORT", "KLINIK MEDIVIRON (BANDAR PUTERI)", "IC No / Passport"));
+
+        service.process(report.getId(), null, null, null, "Lab results");
+
+        assertEquals("KLINIK MEDIVIRON (BANDAR PUTERI)", report.getProvider());
+        assertEquals("General Screening Package Mediviron: Female", report.getTitle());
+    }
+
+    @Test
+    void doesNotTouchAReportDeletedWhileOcrWasRunning() {
+        MedicalReport report = processingReport();
+        when(reports.findById(report.getId())).thenReturn(Optional.of(report), Optional.empty());
+        when(storage.download(report.getObjectPath())).thenReturn(new byte[] {1});
+        when(ocr.extract(any(), any(), any())).thenReturn(new OcrProcessor.Result("text", "{}"));
+        when(validator.validate(any(), any())).thenReturn(new MedicalDocumentValidator.ValidationResult(true, "ok"));
+
+        service.process(report.getId(), null, null, null, null);
+
+        assertEquals("PROCESSING", report.getProcessingStatus());
+        assertNull(report.getExtractedData());
+        verify(reports, never()).save(any());
+    }
+
+    @Test
+    void failedReportDoesNotKeepThePlaceholderProvider() {
+        MedicalReport report = processingReport();
+        when(reports.findById(report.getId())).thenReturn(Optional.of(report));
+        when(storage.download(report.getObjectPath())).thenThrow(new IllegalStateException("offline"));
+
+        service.process(report.getId(), null, null, null, null);
+
+        assertEquals("Provider not detected", report.getProvider());
+    }
+
+    @Test
+    void reportsInterruptedByARestartStopProcessing() {
+        service.failInterruptedReports();
+
+        verify(reports).failUnfinished(anyString(), eq("Detecting clinic or laboratory…"),
+                eq("Provider not detected"), any());
     }
 }

@@ -196,18 +196,16 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
         ),
         GoRoute(
           path: '/records/uploaded',
+          redirect: _requireRecord,
           builder: (context, state) => ReportUploadedScreen(
-            record: state.extra is MedicalRecord
-                ? state.extra! as MedicalRecord
-                : MedicalRecord.completeBloodCount,
+            record: state.extra! as MedicalRecord,
           ),
         ),
         GoRoute(
           path: '/records/details',
+          redirect: _requireRecord,
           builder: (context, state) => MedicalReportDetailsScreen(
-            record: state.extra is MedicalRecord
-                ? state.extra! as MedicalRecord
-                : MedicalRecord.completeBloodCount,
+            record: state.extra! as MedicalRecord,
           ),
         ),
         GoRoute(
@@ -228,6 +226,10 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
         ),
       ],
     );
+
+/// These pages need a real report: never show placeholder results to a patient.
+String? _requireRecord(BuildContext context, GoRouterState state) =>
+    state.extra is MedicalRecord ? null : '/records';
 
 int? _triageSessionId(GoRouterState state) =>
     int.tryParse(state.uri.queryParameters['triageSessionId'] ?? '');
