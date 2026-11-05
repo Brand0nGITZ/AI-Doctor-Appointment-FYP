@@ -80,6 +80,7 @@ class CareLinkTextField extends StatelessWidget {
           decoration: InputDecoration(
             hintText: hintText,
             helperText: supportingText,
+            errorMaxLines: 2,
             suffixIcon: suffixIcon,
             counterText: '',
             constraints: const BoxConstraints(minHeight: 52),
@@ -276,16 +277,20 @@ class CareLinkStatusBadge extends StatelessWidget {
     required this.label,
     this.backgroundColor = const Color(0xFFECFDF5),
     this.foregroundColor = const Color(0xFF16A34A),
+    this.height = 28,
+    this.fontSize = 12,
   });
 
   final String label;
   final Color backgroundColor;
   final Color foregroundColor;
+  final double height;
+  final double fontSize;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 28,
+      height: height,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
         color: backgroundColor,
@@ -296,7 +301,7 @@ class CareLinkStatusBadge extends StatelessWidget {
         label,
         style: GoogleFonts.inter(
           color: foregroundColor,
-          fontSize: 12,
+          fontSize: fontSize,
           fontWeight: FontWeight.w600,
         ),
       ),
@@ -310,17 +315,19 @@ class CareLinkInfoCard extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.meta,
-    required this.icon,
+    this.icon,
     this.onTap,
     this.height = 124,
+    this.badge,
   });
 
   final String title;
   final String subtitle;
   final String meta;
-  final IconData icon;
+  final IconData? icon;
   final VoidCallback? onTap;
   final double height;
+  final Widget? badge;
 
   @override
   Widget build(BuildContext context) {
@@ -339,29 +346,42 @@ class CareLinkInfoCard extends StatelessWidget {
             padding: const EdgeInsets.all(16),
             child: Row(
               children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFE8F8F6),
-                    borderRadius: BorderRadius.circular(12),
+                if (icon != null) ...[
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE8F8F6),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(icon, size: 22, color: AppTheme.brandText),
                   ),
-                  alignment: Alignment.center,
-                  child: Icon(icon, size: 22, color: AppTheme.brandText),
-                ),
-                const SizedBox(width: 14),
+                  const SizedBox(width: 14),
+                ],
                 Expanded(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        title,
-                        style: GoogleFonts.inter(
-                          color: AppTheme.textDark,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              title,
+                              style: GoogleFonts.inter(
+                                color: AppTheme.textDark,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          if (badge != null) ...[
+                            const SizedBox(width: 8),
+                            badge!,
+                          ],
+                        ],
                       ),
                       const SizedBox(height: 5),
                       Text(

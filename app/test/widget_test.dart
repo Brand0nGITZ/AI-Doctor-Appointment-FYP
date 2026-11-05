@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:patient_app/features/auth/data/auth_service.dart';
+import 'package:patient_app/features/auth/domain/patient_input_rules.dart';
 import 'package:patient_app/features/auth/presentation/auth_provider.dart';
 import 'package:patient_app/features/auth/presentation/register_screen.dart';
 
@@ -38,5 +39,25 @@ void main() {
     expect(
         find.text('Consent is required to create an account.'), findsOneWidget);
     expect(find.text('Check your email'), findsNothing);
+  });
+
+  testWidgets('Registration refuses a bad name, IC date and phone',
+      (tester) async {
+    await tester.pumpWidget(ChangeNotifierProvider(
+      create: (_) => AuthProvider(
+          service: AuthService(dio: Dio(), identity: WidgetTestIdentity())),
+      child: const MaterialApp(home: RegisterScreen()),
+    ));
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), '12345');
+    await tester.enterText(fields.at(1), '999999-99-9999');
+    await tester.enterText(fields.at(2), 'abcde');
+    await tester.ensureVisible(find.text('Create account'));
+    await tester.tap(find.text('Create account'));
+    await tester.pump();
+
+    expect(find.text(nameError('12345')!), findsOneWidget);
+    expect(find.text('Check the birth date in your IC number'), findsOneWidget);
+    expect(find.text(phoneError('abcde')!), findsOneWidget);
   });
 }

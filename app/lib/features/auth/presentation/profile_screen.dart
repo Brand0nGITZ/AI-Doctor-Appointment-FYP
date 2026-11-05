@@ -5,6 +5,7 @@ import 'package:patient_app/core/theme/theme.dart';
 import 'package:patient_app/core/widgets/carelink_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../domain/patient_input_rules.dart';
 import 'auth_provider.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -45,7 +46,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
     final saved = await context.read<AuthProvider>().updateProfile(
-          _name.text.trim(),
+          tidyName(_name.text),
           _phone.text.trim(),
         );
     if (mounted && saved) {
@@ -170,10 +171,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 'As shown on your identity document.',
                             maxLength: 120,
                             textInputAction: TextInputAction.next,
-                            validator: (value) =>
-                                value == null || value.trim().isEmpty
-                                    ? 'Enter your name'
-                                    : null,
+                            validator: nameError,
                           ),
                           CareLinkTextField(
                             controller: _phone,
@@ -184,10 +182,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             keyboardType: TextInputType.phone,
                             textInputAction: TextInputAction.done,
                             onFieldSubmitted: (_) => _save(),
-                            validator: (value) =>
-                                value == null || value.trim().length < 5
-                                    ? 'Enter a valid phone number'
-                                    : null,
+                            validator: phoneError,
                           ),
                           if (auth.errorMessage != null)
                             Text(

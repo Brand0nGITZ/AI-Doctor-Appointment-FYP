@@ -17,9 +17,24 @@ import org.springframework.transaction.annotation.Transactional;
 public class PatientBookingService {
     private static final ZoneId CLINIC_ZONE = ZoneId.of("Asia/Kuala_Lumpur");
     private static final int MAX_RANGE_DAYS = 93;
-    private static final int MAX_RECOMMENDED_CLINICS = 5;
+    private static final int MAX_RECOMMENDED_DOCTORS = 5;
     private static final String GENERAL_PRACTICE = "General Practice";
+    /** Older triage sessions stored this label before the specialty list was fixed. */
+    private static final String OLD_GENERAL_PRACTICE = "General Practitioner";
     private static final String EMERGENCY_DEPARTMENT = "Emergency Department";
+    /** Triage and clinic staff name some specialties differently, so triage results are translated to doctor specialties. */
+    private static final Map<String, Set<String>> DOCTOR_SPECIALITIES = Map.of(
+            GENERAL_PRACTICE, Set.of(GENERAL_PRACTICE, "Family Medicine"),
+            "Women's Health", Set.of("Obstetrics & Gynaecology"),
+            "Mental Health", Set.of("Psychiatry"),
+            "Chronic Disease Management", Set.of("Internal Medicine", "Family Medicine"),
+            "Vaccination", Set.of(GENERAL_PRACTICE, "Family Medicine"));
+    /** Doctors patients can book first, then MMC-verified doctors, then the soonest opening. */
+    private static final Comparator<DoctorRow> BEST_MATCH = Comparator
+            .comparing((DoctorRow row) -> !row.bookable())
+            .thenComparing(row -> !row.verified())
+            .thenComparing(DoctorRow::nextOpening, Comparator.nullsLast(Comparator.naturalOrder()))
+            .thenComparing(row -> row.doctor().getUser().getFullName());
     private final AppointmentSlotRepository slots;
     private final AppointmentRepository appointments;
     private final PatientRecordRepository patientRecords;
@@ -27,11 +42,21 @@ public class PatientBookingService {
     private final AiConsultationRepository consultations;
     private final AttendanceQrService attendanceQr;
     private final ClinicScheduleService schedule;
+    private final AppointmentReminderRepository reminders;
+    private final ClinicStaffRepository staff;
+    private final DoctorProfileRepository doctorProfiles;
+    /** Next visit first, then past visits with the most recent first. */
+    private static final Comparator<PatientBookingResponse> NEXT_VISIT_FIRST = (a, b) -> {
+        if (!a.upcoming().equals(b.upcoming())) return a.upcoming() ? -1 : 1;
+        int byTime = a.date().atTime(a.startTime()).compareTo(b.date().atTime(b.startTime()));
+        return a.upcoming() ? byTime : -byTime;
+    };
 
     public PatientBookingService(AppointmentSlotRepository slots, AppointmentRepository appointments,
                                  PatientRecordRepository patientRecords, ClinicPatientRepository clinicPatients,
                                  AiConsultationRepository consultations, AttendanceQrService attendanceQr,
-                                 ClinicScheduleService schedule) {
+                                 ClinicScheduleService schedule, AppointmentReminderRepository reminders,
+                                 ClinicStaffRepository staff, DoctorProfileRepository doctorProfiles) {
         this.slots = slots;
         this.appointments = appointments;
         this.patientRecords = patientRecords;
@@ -39,54 +64,66 @@ public class PatientBookingService {
         this.consultations = consultations;
         this.attendanceQr = attendanceQr;
         this.schedule = schedule;
+        this.reminders = reminders;
+        this.staff = staff;
+        this.doctorProfiles = doctorProfiles;
     }
 
     /**
-     * Lists clinics with published slots, earliest availability first. With a completed triage session,
-     * up to five clinics offering the recommended specialty are placed first (report section 4.6.2, FR12);
-     * when none offers it, General Practice clinics are recommended instead (use case 9, A1).
+     * Lists every doctor patients can book, soonest verified doctors first. With a completed triage session, up to
+     * five doctors with open slots who treat the recommended specialty are placed first (report section 4.6.2, FR12);
+     * when none is available, General Practice doctors are recommended instead (use case 9, A1).
      */
     @Transactional(readOnly = true)
-    public List<PatientClinicResponse> clinics(ClinicPrincipal principal, LocalDate from, LocalDate to,
+    public List<PatientDoctorResponse> doctors(ClinicPrincipal principal, LocalDate from, LocalDate to,
                                                Long triageSessionId) {
         requirePatient(principal);
         DateRange range = validRange(from, to);
-        Map<Clinic, List<AppointmentSlot>> byClinic = slots.findAvailableForPatients(
+        Map<UUID, List<AppointmentSlot>> openSlots = slots.findAvailableForPatients(
                         range.from(), range.to(), range.today(), range.now())
-                .stream().filter(schedule::allows)
-                .collect(Collectors.groupingBy(AppointmentSlot::getClinic, LinkedHashMap::new, Collectors.toList()));
-        String specialty = triageSessionId == null ? null : completedTriage(principal, triageSessionId).getSpecialist();
-        if (specialty == null || EMERGENCY_DEPARTMENT.equals(specialty)) {
-            return byClinic.entrySet().stream()
-                    .map(entry -> PatientClinicResponse.from(entry.getKey(), entry.getValue(), null)).toList();
-        }
+                .stream().filter(schedule::allows).filter(slot -> slot.getDoctorStaff() != null)
+                .collect(Collectors.groupingBy(slot -> slot.getDoctorStaff().getId()));
+        List<ClinicStaff> listed = staff.findListedDoctors();
+        Map<UUID, DoctorProfile> profiles = doctorProfiles.findByUserIdIn(
+                        listed.stream().map(doctor -> doctor.getUser().getId()).toList())
+                .stream().collect(Collectors.toMap(profile -> profile.getUser().getId(), profile -> profile));
+        List<DoctorRow> ranked = listed.stream()
+                .filter(doctor -> profiles.containsKey(doctor.getUser().getId()))
+                .map(doctor -> new DoctorRow(doctor, profiles.get(doctor.getUser().getId()),
+                        openSlots.getOrDefault(doctor.getId(), List.of())))
+                .sorted(BEST_MATCH).toList();
 
-        String target = byClinic.keySet().stream().anyMatch(clinic -> offers(clinic, specialty))
-                ? specialty : GENERAL_PRACTICE;
-        List<PatientClinicResponse> recommended = new ArrayList<>();
-        List<PatientClinicResponse> others = new ArrayList<>();
-        byClinic.forEach((clinic, clinicSlots) -> {
-            if (recommended.size() < MAX_RECOMMENDED_CLINICS && offers(clinic, target)) {
-                recommended.add(PatientClinicResponse.from(clinic, clinicSlots, target));
+        String specialty = triageSessionId == null ? null : completedTriage(principal, triageSessionId).getSpecialist();
+        if (specialty == null || EMERGENCY_DEPARTMENT.equals(specialty))
+            return ranked.stream().map(row -> row.response(null)).toList();
+        String wanted = OLD_GENERAL_PRACTICE.equals(specialty) ? GENERAL_PRACTICE : specialty;
+        String target = ranked.stream().anyMatch(row -> row.bookable() && row.treats(wanted)) ? wanted : GENERAL_PRACTICE;
+        List<PatientDoctorResponse> recommended = new ArrayList<>();
+        List<PatientDoctorResponse> others = new ArrayList<>();
+        for (DoctorRow row : ranked) {
+            if (recommended.size() < MAX_RECOMMENDED_DOCTORS && row.bookable() && row.treats(target)) {
+                recommended.add(row.response(target));
             } else {
-                others.add(PatientClinicResponse.from(clinic, clinicSlots, null));
+                others.add(row.response(null));
             }
-        });
+        }
         recommended.addAll(others);
         return recommended;
     }
 
     @Transactional(readOnly = true)
-    public List<PatientSlotResponse> slots(ClinicPrincipal principal, UUID clinicId, LocalDate from, LocalDate to) {
+    public List<PatientSlotResponse> slots(ClinicPrincipal principal, UUID doctorId, LocalDate from, LocalDate to) {
         requirePatient(principal);
         DateRange range = validRange(from, to);
-        return slots.findAvailableForPatientClinic(clinicId, range.from(), range.to(), range.today(), range.now())
+        return slots.findAvailableForPatientDoctor(doctorId, range.from(), range.to(), range.today(), range.now())
                 .stream().filter(schedule::allows).map(PatientSlotResponse::from).toList();
     }
 
     @Transactional
     public PatientBookingResponse book(ClinicPrincipal principal, PatientBookingRequest request) {
         PatientRecord patientRecord = requirePatient(principal);
+        // Two requests for different slots hold different slot locks, so this is what stops them both passing the time-clash check.
+        patientRecords.findByIdForBooking(patientRecord.getId());
         AiConsultation triage = null;
         String visitReason;
         if (request.triageSessionId() != null) {
@@ -112,14 +149,7 @@ public class PatientBookingService {
         AppointmentSlot slot = slots.findByIdForBooking(request.slotId())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "The selected appointment slot was not found."));
         Clinic clinic = slot.getClinic();
-        ZonedDateTime current = ZonedDateTime.now(CLINIC_ZONE);
-        if (!clinic.isActive() || clinic.getVerificationStatus() != VerificationStatus.VERIFIED)
-            throw new ApiException(HttpStatus.CONFLICT, "This clinic is not currently available for booking.");
-        if (!slot.isAvailable() || slot.getBookedCount() >= slot.getCapacity()
-                || slot.getDate().isBefore(current.toLocalDate())
-                || (slot.getDate().equals(current.toLocalDate()) && !slot.getStartTime().isAfter(current.toLocalTime())))
-            throw new ApiException(HttpStatus.CONFLICT, "That appointment slot is no longer available. Choose another time.");
-        schedule.requireAllows(clinic, slot.getDate(), slot.getStartTime(), slot.getEndTime());
+        requireBookable(slot);
 
         AppUser user = patientRecord.getAppUser();
         ClinicPatient clinicPatient = clinicPatients.findByClinicIdAndIcNumber(clinic.getId(), patientRecord.getIcNumber())
@@ -163,20 +193,95 @@ public class PatientBookingService {
         return PatientBookingResponse.from(appointment, appointment.getClinic());
     }
 
+    /** Runs as one transaction, so any refusal or failure leaves the original booking and both slots unchanged. */
+    @Transactional
+    public PatientBookingResponse reschedule(ClinicPrincipal principal, UUID appointmentId, PatientRescheduleRequest request) {
+        PatientRecord patientRecord = requirePatient(principal);
+        patientRecords.findByIdForBooking(patientRecord.getId());
+        Appointment appointment = appointments.findPatientAppointmentForUpdate(appointmentId, principal.uid())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "The appointment was not found."));
+        if (!"ONLINE".equals(appointment.getBookingSource()) || appointment.getSlot() == null)
+            throw new ApiException(HttpStatus.CONFLICT, "Only online appointments can be rescheduled in the patient app.");
+        UUID oldSlotId = appointment.getSlot().getId();
+        // Same request repeated (for example after a dropped connection): the move has already happened.
+        if (oldSlotId.equals(request.slotId())) return detailed(appointment);
+        if (!"WAITING".equals(appointment.getStatus()) && !"PENDING_REVIEW".equals(appointment.getStatus()))
+            throw new ApiException(HttpStatus.CONFLICT, "This appointment can no longer be rescheduled.");
+        if (appointment.getAttendanceCheckedInAt() != null)
+            throw new ApiException(HttpStatus.CONFLICT,
+                    "You have already checked in at the clinic. Please speak to the clinic staff to change your appointment.");
+        if (!appointment.getDate().atTime(appointment.getStartTime()).isAfter(LocalDateTime.now(CLINIC_ZONE)))
+            throw new ApiException(HttpStatus.CONFLICT, "This appointment has already started and can no longer be rescheduled.");
+
+        // Both slots are always locked in the same order, so two patients swapping times cannot deadlock.
+        boolean oldFirst = oldSlotId.compareTo(request.slotId()) < 0;
+        AppointmentSlot first = lockedSlot(oldFirst ? oldSlotId : request.slotId());
+        AppointmentSlot second = lockedSlot(oldFirst ? request.slotId() : oldSlotId);
+        AppointmentSlot oldSlot = oldFirst ? first : second;
+        AppointmentSlot newSlot = oldFirst ? second : first;
+        if (!newSlot.getClinic().getId().equals(appointment.getClinic().getId()))
+            throw new ApiException(HttpStatus.CONFLICT, "Choose a new time at the same clinic.");
+        if (!newSlot.getDoctorName().equalsIgnoreCase(appointment.getDoctorName()))
+            throw new ApiException(HttpStatus.CONFLICT, "Choose a new time with the same doctor.");
+        requireBookable(newSlot);
+        if (appointments.hasOtherPatientRecordOverlap(patientRecord.getId(), appointment.getId(), newSlot.getDate(),
+                newSlot.getStartTime(), newSlot.getEndTime()))
+            throw new ApiException(HttpStatus.CONFLICT, "You already have an appointment during the selected time.");
+
+        int queueNumber = appointments.maxQueueNumber(newSlot.getClinic().getId(), newSlot.getDate()) + 1;
+        newSlot.book();
+        oldSlot.release();
+        appointment.moveTo(newSlot, queueNumber);
+        // Reminders are logged once per appointment, so the old time's entries would block the new time's reminders.
+        reminders.deleteByAppointmentId(appointment.getId());
+        return detailed(appointment);
+    }
+
     @Transactional(readOnly = true)
     public PatientBookingResponse appointment(ClinicPrincipal principal, UUID appointmentId) {
         requirePatient(principal);
         Appointment appointment = appointments.findPatientAppointment(appointmentId, principal.uid())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "The appointment was not found."));
-        return PatientBookingResponse.from(appointment, appointment.getClinic(), attendanceQr.patientQr(appointment));
+        return detailed(appointment);
     }
 
     @Transactional(readOnly = true)
     public List<PatientBookingResponse> appointments(ClinicPrincipal principal) {
         requirePatient(principal);
         return appointments.findByPatientPatientRecordAppUserFirebaseUidOrderByCreatedAtDesc(principal.uid()).stream()
-                .map(appointment -> PatientBookingResponse.from(appointment, appointment.getClinic(), attendanceQr.patientQr(appointment)))
-                .toList();
+                .map(this::detailed).sorted(NEXT_VISIT_FIRST).toList();
+    }
+
+    private PatientBookingResponse detailed(Appointment appointment) {
+        AttendanceQrResponse qr = attendanceQr.patientQr(appointment);
+        return PatientBookingResponse.from(appointment, appointment.getClinic(), qr, isUpcoming(appointment, qr));
+    }
+
+    /** A visit stays upcoming until check-in closes, or until the consultation ends once the patient has checked in. */
+    private static boolean isUpcoming(Appointment appointment, AttendanceQrResponse qr) {
+        return switch (appointment.getStatus()) {
+            case "IN_CONSULTATION" -> true;
+            case "PENDING_REVIEW", "WAITING" -> appointment.getAttendanceCheckedInAt() != null
+                    || !Instant.now().isAfter(qr.validUntil());
+            default -> false;
+        };
+    }
+
+    private AppointmentSlot lockedSlot(UUID slotId) {
+        return slots.findByIdForBooking(slotId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "The selected appointment slot was not found."));
+    }
+
+    private void requireBookable(AppointmentSlot slot) {
+        Clinic clinic = slot.getClinic();
+        ZonedDateTime current = ZonedDateTime.now(CLINIC_ZONE);
+        if (!clinic.isActive() || clinic.getVerificationStatus() != VerificationStatus.VERIFIED)
+            throw new ApiException(HttpStatus.CONFLICT, "This clinic is not currently available for booking.");
+        if (!slot.isAvailable() || slot.getBookedCount() >= slot.getCapacity()
+                || slot.getDate().isBefore(current.toLocalDate())
+                || (slot.getDate().equals(current.toLocalDate()) && !slot.getStartTime().isAfter(current.toLocalTime())))
+            throw new ApiException(HttpStatus.CONFLICT, "That appointment slot is no longer available. Choose another time.");
+        schedule.requireAllows(clinic, slot.getDate(), slot.getStartTime(), slot.getEndTime());
     }
 
     private PatientRecord requirePatient(ClinicPrincipal principal) {
@@ -211,10 +316,6 @@ public class PatientBookingService {
         return reason.length() <= 500 ? reason : reason.substring(0, 497) + "...";
     }
 
-    private static boolean offers(Clinic clinic, String specialty) {
-        return clinic.getSpecialities().stream().anyMatch(value -> value.trim().equalsIgnoreCase(specialty));
-    }
-
     private DateRange validRange(LocalDate from, LocalDate to) {
         ZonedDateTime current = ZonedDateTime.now(CLINIC_ZONE);
         LocalDate effectiveFrom = from == null || from.isBefore(current.toLocalDate()) ? current.toLocalDate() : from;
@@ -229,4 +330,19 @@ public class PatientBookingService {
     }
 
     private record DateRange(LocalDate from, LocalDate to, LocalDate today, LocalTime now) {}
+
+    private record DoctorRow(ClinicStaff doctor, DoctorProfile profile, List<AppointmentSlot> openSlots) {
+        boolean bookable() { return !openSlots.isEmpty(); }
+        boolean verified() { return "VERIFIED".equals(profile.getMmcVerificationStatus()); }
+        LocalDateTime nextOpening() {
+            return bookable() ? openSlots.getFirst().getDate().atTime(openSlots.getFirst().getStartTime()) : null;
+        }
+        boolean treats(String specialty) {
+            return DOCTOR_SPECIALITIES.getOrDefault(specialty, Set.of(specialty)).stream()
+                    .anyMatch(profile.getSpeciality().trim()::equalsIgnoreCase);
+        }
+        PatientDoctorResponse response(String recommendedFor) {
+            return PatientDoctorResponse.from(doctor, profile, openSlots, recommendedFor);
+        }
+    }
 }

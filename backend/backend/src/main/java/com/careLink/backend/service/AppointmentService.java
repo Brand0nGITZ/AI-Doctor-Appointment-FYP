@@ -7,6 +7,7 @@ import com.careLink.backend.repository.*;
 import com.careLink.backend.security.ClinicPrincipal;
 import java.time.*;
 import java.util.*;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,12 +21,13 @@ public class AppointmentService {
     private final ClinicPatientRepository patients;
     private final PatientRecordRepository patientRecords;
     private final ClinicStaffRepository staff;
+    private final ApplicationEventPublisher events;
 
     public AppointmentService(AppointmentRepository appointments, AppointmentSlotRepository slots,
                               ClinicPatientRepository patients, PatientRecordRepository patientRecords,
-                              ClinicStaffRepository staff) {
+                              ClinicStaffRepository staff, ApplicationEventPublisher events) {
         this.appointments = appointments; this.slots = slots; this.patients = patients;
-        this.patientRecords = patientRecords; this.staff = staff;
+        this.patientRecords = patientRecords; this.staff = staff; this.events = events;
     }
 
     @Transactional(readOnly = true)
@@ -129,6 +131,7 @@ public class AppointmentService {
         Appointment appointment = findOwned(appointmentId, admin.getClinic().getId());
         try { appointment.approve(admin.getUser()); }
         catch (IllegalStateException exception) { throw new ApiException(HttpStatus.CONFLICT, exception.getMessage()); }
+        alertPatient(appointment, AppointmentDecisionAlerts.Decision.APPROVED);
         return AppointmentResponse.from(appointment);
     }
 
@@ -139,6 +142,7 @@ public class AppointmentService {
         try { appointment.reject(admin.getUser(), reason); }
         catch (IllegalStateException exception) { throw new ApiException(HttpStatus.CONFLICT, exception.getMessage()); }
         releaseSlot(appointment);
+        alertPatient(appointment, AppointmentDecisionAlerts.Decision.REJECTED);
         return AppointmentResponse.from(appointment);
     }
 
@@ -149,7 +153,12 @@ public class AppointmentService {
         try { appointment.cancel(admin.getUser(), reason); }
         catch (IllegalStateException exception) { throw new ApiException(HttpStatus.CONFLICT, exception.getMessage()); }
         releaseSlot(appointment);
+        alertPatient(appointment, AppointmentDecisionAlerts.Decision.CANCELLED);
         return AppointmentResponse.from(appointment);
+    }
+
+    private void alertPatient(Appointment appointment, AppointmentDecisionAlerts.Decision decision) {
+        AppointmentDecisionAlerts.alertFor(appointment, decision).ifPresent(events::publishEvent);
     }
 
     private Appointment findOwned(UUID appointmentId, UUID clinicId) {

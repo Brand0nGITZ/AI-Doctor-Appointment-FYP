@@ -33,6 +33,7 @@ public class TreatmentPrescription {
 
     public void attachTo(Treatment treatment) { this.treatment = treatment; }
     public UUID getId() { return id; }
+    public Treatment getTreatment() { return treatment; }
     public String getMedicationCode() { return medicationCode; }
     public String getMedicationName() { return medicationName; }
     public String getDosage() { return dosage; }

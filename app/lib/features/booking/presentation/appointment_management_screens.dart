@@ -11,9 +11,11 @@ class RescheduleAppointmentScreen extends StatefulWidget {
   const RescheduleAppointmentScreen({
     super.key,
     this.appointment = AppointmentDraft.sample,
+    this.service,
   });
 
   final AppointmentDraft appointment;
+  final BookingService? service;
 
   @override
   State<RescheduleAppointmentScreen> createState() =>
@@ -22,32 +24,54 @@ class RescheduleAppointmentScreen extends StatefulWidget {
 
 class _RescheduleAppointmentScreenState
     extends State<RescheduleAppointmentScreen> {
-  static const _dates = [
-    ('Fri', '14'),
-    ('Sat', '15'),
-    ('Mon', '17'),
-    ('Tue', '18')
-  ];
-  static const _times = ['10:30 AM', '2:00 PM', '3:30 PM', '4:15 PM'];
-  int _selectedDate = 0;
-  String _selectedTime = '3:30 PM';
+  late final BookingService _service;
+  late Future<List<AppointmentSlotOption>> _slots;
+  DateTime? _selectedDate;
+  AppointmentSlotOption? _selectedSlot;
+  bool _saving = false;
 
-  void _confirm() {
-    final date = _dates[_selectedDate];
-    final updated = AppointmentDraft(
-      doctor: widget.appointment.doctor,
-      dateLabel: '${date.$1}, ${date.$2} Aug',
-      timeLabel: _selectedTime,
-      reason: widget.appointment.reason,
-      reference: widget.appointment.reference,
-      appointmentId: widget.appointment.appointmentId,
-      clinic: widget.appointment.clinic,
-      slot: widget.appointment.slot,
-    );
-    context.go('/appointments/details', extra: updated);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Appointment time updated.')),
-    );
+  @override
+  void initState() {
+    super.initState();
+    _service = widget.service ?? BookingService();
+    _loadSlots();
+  }
+
+  void _loadSlots() {
+    final doctorId = widget.appointment.slot?.doctorId;
+    _slots = doctorId == null
+        ? Future.value(const <AppointmentSlotOption>[])
+        : _service.doctorSlots(doctorId);
+  }
+
+  Future<void> _confirm() async {
+    final appointmentId = widget.appointment.appointmentId;
+    final slot = _selectedSlot;
+    if (appointmentId == null || slot == null) return;
+    setState(() => _saving = true);
+    try {
+      final updated = await _service.reschedule(
+        appointmentId: appointmentId,
+        slotId: slot.id,
+      );
+      if (!mounted) return;
+      context.go('/appointments/details', extra: updated);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Appointment moved. The clinic will review the new time.'),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(apiError(error))),
+      );
+      setState(() {
+        _saving = false;
+        _selectedSlot = null;
+        _loadSlots();
+      });
+    }
   }
 
   @override
@@ -59,50 +83,125 @@ class _RescheduleAppointmentScreenState
           appointment: widget.appointment,
           eyebrow: 'CURRENT APPOINTMENT',
         ),
-        const _SectionHeading('Choose a new date'),
-        Row(
-          children: List.generate(_dates.length, (index) {
-            final selected = _selectedDate == index;
-            return Expanded(
-              child: Padding(
-                padding: EdgeInsets.only(right: index == 3 ? 0 : 8),
-                child: _DateChoice(
-                  weekday: _dates[index].$1,
-                  day: _dates[index].$2,
-                  selected: selected,
-                  onTap: () => setState(() => _selectedDate = index),
-                ),
-              ),
-            );
-          }),
-        ),
-        const _SectionHeading('Available times'),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: _times
-              .map(
-                (time) => _TimeChoice(
-                  label: time,
-                  selected: _selectedTime == time,
-                  onTap: () => setState(() => _selectedTime = time),
-                ),
-              )
-              .toList(),
-        ),
-        const _NoticeCard(
-          title: 'Your current slot is still reserved',
-          body: 'It will only change after you confirm the new time.',
-          background: Color(0xFFFFFBEB),
-          titleColor: Color(0xFFB45309),
-        ),
-        CareLinkPrimaryButton(
-          label: 'Confirm new appointment time',
-          onPressed: _confirm,
+        FutureBuilder<List<AppointmentSlotOption>>(
+          future: _slots,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const Padding(
+                padding: EdgeInsets.symmetric(vertical: 32),
+                child: Center(child: CircularProgressIndicator()),
+              );
+            }
+            if (snapshot.hasError) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _NoticeCard(
+                    title: apiError(snapshot.error!),
+                    background: const Color(0xFFFEF2F2),
+                    titleColor: const Color(0xFFB91C1C),
+                  ),
+                  const SizedBox(height: 12),
+                  CareLinkSecondaryButton(
+                    label: 'Try again',
+                    onPressed: () => setState(_loadSlots),
+                  ),
+                ],
+              );
+            }
+            return _slotChoices(snapshot.data ?? const []);
+          },
         ),
         CareLinkSecondaryButton(
           label: 'Keep current appointment',
           onPressed: () => context.pop(),
+        ),
+      ],
+    );
+  }
+
+  Widget _slotChoices(List<AppointmentSlotOption> allSlots) {
+    final currentSlotId = widget.appointment.slot?.id;
+    final slots = allSlots.where((slot) => slot.id != currentSlotId).toList();
+    if (slots.isEmpty) {
+      return const _NoticeCard(
+        title: 'No other times are available',
+        body: 'This doctor has no other open times right now. '
+            'Your current appointment has not changed.',
+        background: Color(0xFFFFFBEB),
+        titleColor: Color(0xFFB45309),
+      );
+    }
+    final dates = <DateTime>[];
+    for (final slot in slots) {
+      if (!dates.any((date) => DateUtils.isSameDay(date, slot.date))) {
+        dates.add(slot.date);
+      }
+    }
+    final selectedDate = dates.firstWhere(
+      (date) => DateUtils.isSameDay(date, _selectedDate),
+      orElse: () => dates.first,
+    );
+    final daySlots = slots
+        .where((slot) => DateUtils.isSameDay(slot.date, selectedDate))
+        .toList();
+    final selectedSlot = _selectedSlot;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _SectionHeading('Choose a new date'),
+        const SizedBox(height: 12),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: dates.map((date) {
+              final label = appointmentDateLabel(date).split(', ');
+              return Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: SizedBox(
+                  width: 72,
+                  child: _DateChoice(
+                    weekday: label[0],
+                    day: label[1],
+                    selected: DateUtils.isSameDay(date, selectedDate),
+                    onTap: () => setState(() {
+                      _selectedDate = date;
+                      _selectedSlot = null;
+                    }),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ),
+        const SizedBox(height: 12),
+        const _SectionHeading('Available times'),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: daySlots
+              .map(
+                (slot) => _TimeChoice(
+                  label: appointmentTimeLabel(slot.startTime),
+                  selected: selectedSlot?.id == slot.id,
+                  onTap: () => setState(() => _selectedSlot = slot),
+                ),
+              )
+              .toList(),
+        ),
+        const SizedBox(height: 12),
+        const _NoticeCard(
+          title: 'Your current slot is still reserved',
+          body: 'It only changes when you confirm. The clinic then reviews '
+              'the new time, and your attendance QR returns once it is approved.',
+          background: Color(0xFFFFFBEB),
+          titleColor: Color(0xFFB45309),
+        ),
+        const SizedBox(height: 12),
+        CareLinkPrimaryButton(
+          label: _saving ? 'Saving...' : 'Confirm new appointment time',
+          onPressed: _saving || selectedSlot == null ? null : _confirm,
         ),
       ],
     );
@@ -347,12 +446,15 @@ class _DateChoice extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 2),
-              Text(
-                day,
-                style: GoogleFonts.inter(
-                  color: selected ? AppTheme.brandText : AppTheme.textDark,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  day,
+                  style: GoogleFonts.inter(
+                    color: selected ? AppTheme.brandText : AppTheme.textDark,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],
@@ -497,7 +599,7 @@ void _navigateFromBottomBar(BuildContext context, int index) {
     case 1:
       context.go('/records');
     case 2:
-      context.go('/appointments/details');
+      context.go('/appointments');
     case 3:
       context.go('/profile');
   }

@@ -18,6 +18,7 @@ public class PatientRecord {
     @Column(name = "known_allergies") private String knownAllergies;
     @Column(name = "account_status", nullable = false) private String accountStatus;
     @Column(name = "appointment_reminders_enabled", nullable = false) private boolean appointmentRemindersEnabled = true;
+    @Column(name = "medication_reminders_enabled", nullable = false) private boolean medicationRemindersEnabled = true;
     @Column(name = "created_at", nullable = false) private Instant createdAt;
     @Column(name = "updated_at", nullable = false) private Instant updatedAt;
     @OneToOne(fetch = FetchType.LAZY)
@@ -52,6 +53,8 @@ public class PatientRecord {
     public String getKnownAllergies() { return knownAllergies; }
     public String getAccountStatus() { return accountStatus; }
     public AppUser getAppUser() { return appUser; }
+    public boolean isMedicationRemindersEnabled() { return medicationRemindersEnabled; }
+    public void setMedicationRemindersEnabled(boolean enabled) { this.medicationRemindersEnabled = enabled; }
     public boolean isAppointmentRemindersEnabled() { return appointmentRemindersEnabled; }
     public void setAppointmentRemindersEnabled(boolean enabled) {
         this.appointmentRemindersEnabled = enabled;

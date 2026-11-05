@@ -49,6 +49,9 @@ public class SupabaseGateway {
                     "Too many attempts. Please wait before trying again.");
             if (status == 401 || status == 403) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,
                     "The backend database credential is invalid.");
+            if (status == 409 && exception.getResponseBodyAsString().contains("ic_number"))
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "This IC number is already registered. Try logging in.");
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
                     "Database request failed. Check the Supabase migration, Auth configuration and service status.");
         } catch (RestClientException exception) {

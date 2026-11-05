@@ -68,6 +68,17 @@ public interface AppointmentRepository extends JpaRepository<Appointment, UUID> 
                                     @Param("date") LocalDate date, @Param("startTime") LocalTime startTime,
                                     @Param("endTime") LocalTime endTime);
 
+    /** The same check when moving a booking, ignoring the booking being moved. */
+    @Query("""
+            select count(a) > 0 from Appointment a
+            where a.patient.patientRecord.id = :patientRecordId and a.id <> :appointmentId and a.date = :date
+              and a.status not in ('CANCELLED', 'REJECTED') and a.startTime < :endTime and a.endTime > :startTime
+            """)
+    boolean hasOtherPatientRecordOverlap(@Param("patientRecordId") Long patientRecordId,
+                                         @Param("appointmentId") UUID appointmentId,
+                                         @Param("date") LocalDate date, @Param("startTime") LocalTime startTime,
+                                         @Param("endTime") LocalTime endTime);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select a from Appointment a

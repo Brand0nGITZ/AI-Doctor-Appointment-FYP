@@ -10,32 +10,50 @@ class _BookingServiceStub extends BookingService {
   _BookingServiceStub({this.result = const []})
       : super(dio: Dio(), tokenProvider: () async => 'test-token');
 
-  final List<ClinicOption> result;
+  final List<DoctorListing> result;
   int? requestedTriageSessionId;
 
   @override
-  Future<List<ClinicOption>> clinics({int? triageSessionId}) async {
+  Future<List<DoctorListing>> doctors({int? triageSessionId}) async {
     requestedTriageSessionId = triageSessionId;
     return result;
   }
 }
 
-ClinicOption _clinic(String name, {String? recommendedFor}) => ClinicOption(
+DoctorListing _doctor(
+  String name,
+  String speciality, {
+  String? recommendedFor,
+  int slots = 2,
+  String? qualification = 'MBBS',
+}) =>
+    DoctorListing(
       id: name,
       name: name,
-      phone: '+60120000000',
-      address: 'Address',
-      city: 'Kuala Lumpur',
-      state: 'Kuala Lumpur',
-      postcode: '50000',
-      specialities: const ['Dermatology'],
-      description: null,
-      operatingHours: 'Mon-Fri',
-      nextAvailableDate: DateTime(2026, 11, 2),
-      nextAvailableTime: '09:00:00',
-      availableSlotCount: 2,
+      speciality: speciality,
+      qualification: qualification,
+      mmcVerified: qualification != null,
+      clinic: ClinicOption.sample,
+      availableSlotCount: slots,
+      nextAvailableDate: slots == 0 ? null : DateTime(2026, 11, 9),
+      nextAvailableTime: slots == 0 ? null : '09:00:00',
       recommendedFor: recommendedFor,
     );
+
+Future<void> _pump(WidgetTester tester, Widget child) async {
+  tester.view.physicalSize = const Size(390, 1600);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(MaterialApp(home: child));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _chooseSpecialty(WidgetTester tester, String specialty) async {
+  await tester.tap(find.byType(DropdownButtonFormField<String?>));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(specialty).last);
+  await tester.pumpAndSettle();
+}
 
 void main() {
   testWidgets('back from a top-level booking route returns home', (tester) async {
@@ -64,24 +82,91 @@ void main() {
     expect(find.text('Home screen'), findsOneWidget);
   });
 
-  testWidgets('booking from a triage result lists matched clinics first',
+  testWidgets('a triage booking lists every doctor with top matches first',
       (tester) async {
     final service = _BookingServiceStub(result: [
-      _clinic('Skin Clinic', recommendedFor: 'Dermatology'),
-      _clinic('Town Clinic'),
+      _doctor('Dr. Skin', 'Dermatology', recommendedFor: 'Dermatology'),
+      _doctor('Dr. Town', 'General Practice'),
     ]);
 
-    await tester.pumpWidget(MaterialApp(
-      home: BookingScreen(service: service, triageSessionId: 42),
-    ));
-    await tester.pumpAndSettle();
+    await _pump(tester, BookingScreen(service: service, triageSessionId: 42));
 
     expect(service.requestedTriageSessionId, 42);
     expect(
         find.text(
-            'Clinics offering Dermatology, matched to your symptom assessment, are listed first.'),
+            'Top matches for Dermatology, from your symptom assessment, are listed first.'),
         findsOneWidget);
-    expect(find.text('Skin Clinic • Recommended'), findsOneWidget);
-    expect(find.text('Town Clinic'), findsOneWidget);
+    expect(find.text('TOP MATCH • Dermatology'), findsOneWidget);
+    expect(find.text('Dr. Skin'), findsOneWidget);
+    expect(find.text('Dr. Town'), findsOneWidget);
+    expect(find.text('MBBS'), findsNWidgets(2));
+  });
+
+  testWidgets('without triage it starts on general practitioners',
+      (tester) async {
+    final service = _BookingServiceStub(result: [
+      _doctor('Dr. Skin', 'Dermatology'),
+      _doctor('Dr. Town', 'General Practice'),
+    ]);
+
+    await _pump(tester, BookingScreen(service: service));
+
+    expect(find.text('Dr. Town'), findsOneWidget);
+    expect(find.text('Dr. Skin'), findsNothing);
+    expect(find.text('1 doctor'), findsOneWidget);
+  });
+
+  testWidgets('the specialty dropdown filters the doctors', (tester) async {
+    final service = _BookingServiceStub(result: [
+      _doctor('Dr. Skin', 'Dermatology'),
+      _doctor('Dr. Town', 'General Practice'),
+    ]);
+
+    await _pump(tester, BookingScreen(service: service));
+    await _chooseSpecialty(tester, 'Dermatology');
+    expect(find.text('Dr. Skin'), findsOneWidget);
+    expect(find.text('Dr. Town'), findsNothing);
+
+    await _chooseSpecialty(tester, 'All specialties');
+    expect(find.text('2 doctors'), findsOneWidget);
+  });
+
+  testWidgets('a doctor without times is listed but cannot be opened',
+      (tester) async {
+    DoctorListing? opened;
+    final router = GoRouter(
+      initialLocation: '/book',
+      routes: [
+        GoRoute(
+          path: '/book',
+          builder: (context, state) => BookingScreen(
+            service: _BookingServiceStub(result: [
+              _doctor('Dr. Open', 'Cardiology'),
+              _doctor('Dr. Busy', 'Cardiology', slots: 0, qualification: null),
+            ]),
+          ),
+        ),
+        GoRoute(
+          path: '/book/time',
+          builder: (context, state) {
+            opened = state.extra! as DoctorListing;
+            return const Scaffold(body: Text('Time screen'));
+          },
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+
+    expect(find.text('No times available'), findsOneWidget);
+    expect(find.text('Qualification not verified'), findsOneWidget);
+    await tester.tap(find.text('Dr. Busy'));
+    await tester.pumpAndSettle();
+    expect(opened, isNull);
+
+    await tester.tap(find.text('Dr. Open'));
+    await tester.pumpAndSettle();
+    expect(opened?.id, 'Dr. Open');
   });
 }

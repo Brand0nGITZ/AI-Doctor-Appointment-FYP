@@ -30,13 +30,13 @@ public interface AppointmentSlotRepository extends JpaRepository<AppointmentSlot
 
     @Query("""
             select s from AppointmentSlot s join fetch s.clinic c
-            where c.id = :clinicId and c.active = true
+            where s.doctorStaff.id = :doctorId and c.active = true
               and c.verificationStatus = com.careLink.backend.entity.VerificationStatus.VERIFIED
               and s.available = true and s.bookedCount < s.capacity and s.date between :from and :to
               and (s.date > :today or s.startTime > :now)
             order by s.date asc, s.startTime asc
             """)
-    List<AppointmentSlot> findAvailableForPatientClinic(@Param("clinicId") UUID clinicId,
+    List<AppointmentSlot> findAvailableForPatientDoctor(@Param("doctorId") UUID doctorId,
                                                          @Param("from") LocalDate from, @Param("to") LocalDate to,
                                                          @Param("today") LocalDate today, @Param("now") LocalTime now);
 

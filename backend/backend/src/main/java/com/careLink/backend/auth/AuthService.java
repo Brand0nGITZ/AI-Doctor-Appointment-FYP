@@ -21,11 +21,14 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Patient IC must use YYMMDD-SS-NNNN format, for example 070521-10-1234.");
         }
+        if (!PatientInputRules.hasRealBirthDate(input.identityNumber().trim())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Check the birth date in your IC number.");
+        }
         var identity = tokenVerifier.verify(idToken);
         var profile = object(gateway.request(HttpMethod.POST,
                 "/rest/v1/rpc/register_firebase_patient",
                 Map.of("p_firebase_uid", identity.uid(), "p_email", identity.email(),
-                        "p_full_name", input.fullName().trim(), "p_phone", input.phone().trim(),
+                        "p_full_name", PatientInputRules.tidyName(input.fullName()), "p_phone", input.phone().trim(),
                         "p_ic_number", input.identityNumber().trim())));
         return Map.of("message", "Patient account created.", "user", profile);
     }
@@ -41,7 +44,7 @@ public class AuthService {
         var identity = tokenVerifier.verify(idToken);
         return object(gateway.request(HttpMethod.POST,
                 "/rest/v1/rpc/update_firebase_patient_profile",
-                Map.of("p_firebase_uid", identity.uid(), "p_full_name", input.fullName().trim(),
+                Map.of("p_firebase_uid", identity.uid(), "p_full_name", PatientInputRules.tidyName(input.fullName()),
                         "p_phone", input.phone().trim())));
     }
 

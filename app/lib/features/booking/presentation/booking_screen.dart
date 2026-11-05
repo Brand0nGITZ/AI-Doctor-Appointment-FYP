@@ -7,6 +7,8 @@ import 'package:patient_app/core/widgets/carelink_ui.dart';
 import 'package:patient_app/features/booking/data/booking_service.dart';
 import 'package:patient_app/features/booking/domain/booking_models.dart';
 
+const _generalPractice = 'General Practice';
+
 class BookingScreen extends StatefulWidget {
   const BookingScreen({super.key, this.service, this.triageSessionId});
 
@@ -21,8 +23,9 @@ class BookingScreen extends StatefulWidget {
 
 class _BookingScreenState extends State<BookingScreen> {
   late final BookingService _service;
-  late Future<List<ClinicOption>> _clinics;
-  int _selectedClinic = 0;
+  late Future<List<DoctorListing>> _doctors;
+  String? _specialty;
+  bool _specialtyChosen = false;
 
   @override
   void initState() {
@@ -32,14 +35,28 @@ class _BookingScreenState extends State<BookingScreen> {
   }
 
   void _load() {
-    _clinics = _service.clinics(triageSessionId: widget.triageSessionId);
+    _doctors = _service.doctors(triageSessionId: widget.triageSessionId);
   }
 
-  void _retry() {
-    setState(() {
-      _selectedClinic = 0;
-      _load();
-    });
+  void _open(DoctorListing doctor) {
+    final triageSessionId = widget.triageSessionId;
+    context.push(
+      triageSessionId == null
+          ? '/book/time'
+          : '/book/time?triageSessionId=$triageSessionId',
+      extra: doctor,
+    );
+  }
+
+  /// Patients who skipped triage start on general practitioners, as nothing
+  /// is known about their condition. Triage results start on every doctor,
+  /// with the top matches first.
+  String? _activeSpecialty(List<String> specialties) {
+    if (_specialtyChosen) return _specialty;
+    return widget.triageSessionId == null &&
+            specialties.contains(_generalPractice)
+        ? _generalPractice
+        : null;
   }
 
   @override
@@ -56,7 +73,7 @@ class _BookingScreenState extends State<BookingScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   CareLinkAppBar(
-                    title: 'Choose a clinic',
+                    title: 'Choose a doctor',
                     onBack: () {
                       final router = GoRouter.of(context);
                       if (router.canPop()) {
@@ -67,25 +84,8 @@ class _BookingScreenState extends State<BookingScreen> {
                     },
                   ),
                   const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFE8F8F6),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Text(
-                      'Only verified clinics with appointment slots published by their staff are shown.',
-                      style: GoogleFonts.inter(
-                        color: AppTheme.brandText,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        height: 18 / 13,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  FutureBuilder<List<ClinicOption>>(
-                    future: _clinics,
+                  FutureBuilder<List<DoctorListing>>(
+                    future: _doctors,
                     builder: (context, snapshot) {
                       if (snapshot.connectionState == ConnectionState.waiting) {
                         return const Padding(
@@ -96,82 +96,22 @@ class _BookingScreenState extends State<BookingScreen> {
                       if (snapshot.hasError) {
                         return _BookingMessage(
                           icon: Icons.cloud_off_outlined,
-                          title: 'Could not load clinics',
+                          title: 'Could not load doctors',
                           message: apiError(snapshot.error!),
                           actionLabel: 'Try again',
-                          onAction: _retry,
+                          onAction: () => setState(_load),
                         );
                       }
-                      final clinics = snapshot.data ?? const [];
-                      if (clinics.isEmpty) {
+                      final doctors = snapshot.data ?? const [];
+                      if (doctors.isEmpty) {
                         return const _BookingMessage(
                           icon: Icons.calendar_month_outlined,
-                          title: 'No appointment slots yet',
+                          title: 'No doctors yet',
                           message:
-                              'Verified clinics will appear here after clinic staff publish an available slot.',
+                              'Doctors at verified clinics will appear here.',
                         );
                       }
-                      final selectedIndex =
-                          _selectedClinic.clamp(0, clinics.length - 1);
-                      final selected = clinics[selectedIndex];
-                      final matchedFor = clinics.first.recommendedFor;
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (widget.triageSessionId != null) ...[
-                            _RecommendationNote(specialty: matchedFor),
-                            const SizedBox(height: 12),
-                          ],
-                          Text(
-                            '${clinics.length} clinic${clinics.length == 1 ? '' : 's'} available',
-                            style: GoogleFonts.inter(
-                              color: AppTheme.textLight,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          for (var index = 0;
-                              index < clinics.length;
-                              index++) ...[
-                            DecoratedBox(
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(16),
-                                border: index == selectedIndex
-                                    ? Border.all(
-                                        color: AppTheme.primaryTeal, width: 2)
-                                    : null,
-                              ),
-                              child: CareLinkInfoCard(
-                                icon: clinics[index].recommendedFor != null
-                                    ? Icons.recommend_rounded
-                                    : Icons.local_hospital_outlined,
-                                title: clinics[index].recommendedFor != null
-                                    ? '${clinics[index].name} • Recommended'
-                                    : clinics[index].name,
-                                subtitle:
-                                    '${clinics[index].city}, ${clinics[index].state} • ${clinics[index].specialtyLabel}',
-                                meta:
-                                    '${clinics[index].availableSlotCount} available slot${clinics[index].availableSlotCount == 1 ? '' : 's'} • Next ${_shortDate(clinics[index].nextAvailableDate)} at ${_timeLabel(clinics[index].nextAvailableTime)}',
-                                onTap: () =>
-                                    setState(() => _selectedClinic = index),
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                          ],
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            child: CareLinkPrimaryButton(
-                              label: 'View ${selected.name}',
-                              onPressed: () => context.push(
-                                _withTriage(
-                                    '/book/clinic', widget.triageSessionId),
-                                extra: selected,
-                              ),
-                            ),
-                          ),
-                        ],
-                      );
+                      return _doctorList(doctors);
                     },
                   ),
                 ],
@@ -182,11 +122,131 @@ class _BookingScreenState extends State<BookingScreen> {
       ),
     );
   }
+
+  Widget _doctorList(List<DoctorListing> doctors) {
+    final specialties = doctors.map((doctor) => doctor.speciality).toSet().toList()
+      ..sort();
+    final active = _activeSpecialty(specialties);
+    final shown = active == null
+        ? doctors
+        : doctors.where((doctor) => doctor.speciality == active).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.triageSessionId != null) ...[
+          _RecommendationNote(specialty: doctors.first.recommendedFor),
+          const SizedBox(height: 12),
+        ],
+        DropdownButtonFormField<String?>(
+          initialValue: active,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Specialty'),
+          items: [
+            const DropdownMenuItem(child: Text('All specialties')),
+            for (final specialty in specialties)
+              DropdownMenuItem(value: specialty, child: Text(specialty)),
+          ],
+          onChanged: (value) => setState(() {
+            _specialty = value;
+            _specialtyChosen = true;
+          }),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          '${shown.length} doctor${shown.length == 1 ? '' : 's'}',
+          style: GoogleFonts.inter(
+            color: AppTheme.textLight,
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 10),
+        for (final doctor in shown) ...[
+          _DoctorRow(doctor: doctor, onTap: () => _open(doctor)),
+          const SizedBox(height: 10),
+        ],
+      ],
+    );
+  }
 }
 
-/// Keeps the triage session attached as the patient moves through booking.
-String _withTriage(String path, int? triageSessionId) =>
-    triageSessionId == null ? path : '$path?triageSessionId=$triageSessionId';
+class _DoctorRow extends StatelessWidget {
+  const _DoctorRow({required this.doctor, required this.onTap});
+
+  final DoctorListing doctor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final recommendedFor = doctor.recommendedFor;
+    final nextDate = doctor.nextAvailableDate;
+    final nextTime = doctor.nextAvailableTime;
+    final count = doctor.availableSlotCount;
+    return Material(
+      color: AppTheme.surfaceColor,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: recommendedFor != null
+              ? AppTheme.primaryTeal
+              : AppTheme.borderColor,
+        ),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: doctor.bookable ? onTap : null,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (recommendedFor != null) ...[
+                Text('TOP MATCH • $recommendedFor', style: _badge),
+                const SizedBox(height: 6),
+              ],
+              Text(doctor.name,
+                  style: GoogleFonts.outfit(
+                    color: AppTheme.textDark,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  )),
+              const SizedBox(height: 4),
+              Text(doctor.speciality, style: _body),
+              const SizedBox(height: 4),
+              Text(doctor.qualification ?? 'Qualification not verified',
+                  style: _body),
+              if (doctor.mmcVerified) ...[
+                const SizedBox(height: 4),
+                Text('MMC verified', style: _badge),
+              ],
+              const SizedBox(height: 4),
+              Text('${doctor.clinic.name}, ${doctor.clinic.city}', style: _body),
+              const SizedBox(height: 6),
+              Text(
+                doctor.bookable && nextDate != null && nextTime != null
+                    ? 'Next ${appointmentDateLabel(nextDate)}, ${appointmentTimeLabel(nextTime)} • $count time${count == 1 ? '' : 's'}'
+                    : 'No times available',
+                style: _body.copyWith(fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+TextStyle get _body => GoogleFonts.inter(
+      color: AppTheme.textLight,
+      fontSize: 13,
+      height: 18 / 13,
+    );
+
+TextStyle get _badge => GoogleFonts.inter(
+      color: AppTheme.brandText,
+      fontSize: 11,
+      fontWeight: FontWeight.w600,
+    );
 
 class _RecommendationNote extends StatelessWidget {
   const _RecommendationNote({required this.specialty});
@@ -203,8 +263,8 @@ class _RecommendationNote extends StatelessWidget {
       ),
       child: Text(
         specialty == null
-            ? 'No clinic currently matches your symptom assessment. All available clinics are shown.'
-            : 'Clinics offering $specialty, matched to your symptom assessment, are listed first.',
+            ? 'No doctor with open times matches your symptom assessment. All doctors are shown.'
+            : 'Top matches for $specialty, from your symptom assessment, are listed first.',
         style: GoogleFonts.inter(
           color: AppTheme.textDark,
           fontSize: 13,
@@ -258,28 +318,4 @@ class _BookingMessage extends StatelessWidget {
       ),
     );
   }
-}
-
-const _months = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec'
-];
-
-String _shortDate(DateTime date) => '${date.day} ${_months[date.month - 1]}';
-
-String _timeLabel(String value) {
-  final parts = value.split(':');
-  final hour = int.parse(parts[0]);
-  final displayHour = hour % 12 == 0 ? 12 : hour % 12;
-  return '$displayHour:${parts[1]} ${hour < 12 ? 'AM' : 'PM'}';
 }

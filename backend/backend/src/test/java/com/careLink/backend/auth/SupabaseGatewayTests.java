@@ -91,6 +91,22 @@ class SupabaseGatewayTests {
     }
 
     @Test
+    void repeatedIcGetsAClearMessageWithoutEchoingTheDatabaseError() {
+        server.createContext("/rest/v1/rpc/duplicate-ic", exchange -> {
+            byte[] body = ("{\"code\":\"23505\",\"message\":\"duplicate key value violates unique constraint "
+                    + "patients_ic_number_key\"}").getBytes();
+            exchange.sendResponseHeaders(409, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        var error = assertThrows(ResponseStatusException.class,
+                () -> gateway.request(HttpMethod.POST, "/rest/v1/rpc/duplicate-ic", Map.of()));
+
+        assertEquals(409, error.getStatusCode().value());
+        assertEquals("This IC number is already registered. Try logging in.", error.getReason());
+    }
+
+    @Test
     void missingConfigurationFailsClearlyWithoutNetwork() {
         var error = assertThrows(ResponseStatusException.class,
                 () -> new SupabaseGateway("", "").request(HttpMethod.GET, "/rest/v1/rpc/profile", null));

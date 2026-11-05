@@ -11,10 +11,8 @@ button { cursor: pointer; }
 .brand-panel::after { content: ''; position: absolute; width: 520px; height: 520px; right: -260px; top: -120px; border-radius: 50%; background: rgba(255,255,255,.08); }
 .brand { color: white; display: inline-flex; flex-direction: column; align-items: flex-start; gap: 20px; width: fit-content; font: 700 38px/1.2 Poppins, sans-serif; position: relative; z-index: 1; }
 .brand.dark { color: var(--deep); }
-.brand-mark { position: relative; width: 60px; height: 60px; display: inline-grid; place-items: center; border-radius: 18px; color: transparent; background: rgba(255,255,255,.18); font-size: 0; }
-.brand-mark::before, .brand-mark::after { content: ''; position: absolute; inset: 50% auto auto 50%; border-radius: 7px; background: white; transform: translate(-50%, -50%); }
-.brand-mark::before { width: 36px; height: 14px; }
-.brand-mark::after { width: 14px; height: 36px; }
+.brand-mark { width: 60px; height: 60px; display: inline-block; background: url('/carelink-logo.svg') center / contain no-repeat; }
+.brand:not(.dark) .brand-mark { background-image: url('/carelink-logo-white.svg'); }
 .brand-copy { margin: 36px 0 0; max-width: 470px; position: relative; z-index: 1; }
 .brand-copy h1 { margin: 0 0 14px; font: 600 28px/1.2 Poppins, sans-serif; letter-spacing: -.025em; }
 .brand-copy p { color: rgba(255,255,255,.83); font-size: 15px; line-height: 1.65; }
@@ -222,7 +220,7 @@ form { display: grid; gap: 18px; }
 .danger-button { border: 1px solid #ef4444; border-radius: 8px; color: #b91c1c; background: #fef2f2; font-weight: 600; }
 .audit-note { margin-top: 14px; color: var(--muted); font-size: 10px; }
 .loading-screen { min-height: 100vh; display: grid; place-content: center; justify-items: center; background: #f5faf9; color: var(--muted); }
-.pulse-logo { width: 52px; height: 52px; display: grid; place-items: center; border-radius: 15px; color: var(--deep); background: #a9eadb; font-size: 32px; animation: pulse 1.4s infinite; }
+.pulse-logo { width: 52px; height: 52px; background: url('/carelink-logo.svg') center / contain no-repeat; animation: pulse 1.4s infinite; }
 @keyframes pulse { 50% { transform: scale(.94); opacity: .65; } }
 .portal-page { min-height: 100vh; background: #f5faf9; }
 .portal-page nav { height: 76px; padding: 0 clamp(24px, 5vw, 72px); display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); background: rgba(255,255,255,.9); }
@@ -280,7 +278,7 @@ form { display: grid; gap: 18px; }
 .clinic-shell { min-height: 100vh; display: grid; grid-template-columns: 248px minmax(0, 1fr); background: #f7f9fb; }
 .clinic-sidebar { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; padding: 30px 20px 20px; border-right: 1px solid var(--line); background: white; z-index: 5; }
 .clinic-logo { margin: 0 12px 54px; font-size: 21px; }
-.clinic-logo .brand-mark { width: 36px; height: 36px; border-radius: 10px; background: var(--teal); font-size: 25px; }
+.clinic-logo .brand-mark { width: 36px; height: 36px; }
 .clinic-nav { display: grid; gap: 8px; }
 .clinic-nav a, .clinic-nav > span { min-height: 48px; padding: 0 14px; display: flex; align-items: center; gap: 14px; border-radius: 9px; color: #56667b; font-size: 13px; font-weight: 500; }
 .clinic-nav a:hover { color: var(--deep); background: #f2fbf9; }
@@ -547,9 +545,7 @@ form { display: grid; gap: 18px; }
   .app-shell { grid-template-columns: 1fr; }
   .brand-panel { position: relative; height: auto; min-height: 230px; padding: 28px; }
   .brand { flex-direction: row; align-items: center; gap: 12px; font-size: 25px; }
-  .brand-mark { width: 42px; height: 42px; border-radius: 12px; }
-  .brand-mark::before { width: 26px; height: 10px; }
-  .brand-mark::after { width: 10px; height: 26px; }
+  .brand-mark { width: 42px; height: 42px; }
   .brand-copy { margin: 45px 0 10px; }
   .brand-copy h1 { font-size: 31px; }
   .brand-copy p, .trust-note { display: none; }
