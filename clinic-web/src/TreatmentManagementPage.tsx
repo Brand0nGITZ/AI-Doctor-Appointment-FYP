@@ -35,6 +35,30 @@ function displaySize(bytes: number) {
   return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.ceil(bytes / 1024))} KB`
 }
 
+function MedicalReportsPanel({ reports, reportError, openingReport, onOpen }: {
+  reports: DoctorMedicalReport[]
+  reportError: string
+  openingReport: string
+  onOpen: (report: DoctorMedicalReport) => void
+}) {
+  return <section className="consultation-card patient-medical-reports consultation-reports-card">
+    <div className="card-heading"><div><span className="eyebrow">Patient uploads</span><h2>Medical reports</h2></div><strong>{reports.length} report{reports.length === 1 ? '' : 's'}</strong></div>
+    <p className="report-access-note">Available only to you while this consultation is active. Clinic administrators cannot view these files.</p>
+    {reportError ? <div className="alert error">{reportError}</div> : null}
+    {!reportError && reports.length === 0 ? <div className="report-empty"><strong>No uploaded medical reports</strong><span>This patient has not shared a report through the mobile app.</span></div> : null}
+    <div className="consultation-reports">{reports.map(report => {
+      const values = extractedValues(report)
+      return <article className="consultation-report" key={report.id}>
+        <div className="report-title"><div><strong>{report.title}</strong><span>{report.provider} · {report.reportDate} · {report.category} · {displaySize(report.fileSize)}</span></div><button type="button" className="secondary compact-button" disabled={openingReport === report.id} onClick={() => onOpen(report)}>{openingReport === report.id ? 'Opening…' : 'Open original'}</button></div>
+        {report.status === 'PROCESSING' ? <p className="report-processing">OCR processing is still in progress.</p> : null}
+        {report.status === 'FAILED' ? <p className="report-failed">{report.errorMessage || 'OCR processing failed. The original file is still available.'}</p> : null}
+        {values.length ? <div className="medical-values">{values.map((value, index) => <div key={`${value.name}-${index}`}><span>{value.name}</span><strong>{value.value} {value.unit || ''}</strong><small>{value.referenceRange ? `Reference ${value.referenceRange}` : 'No reference range'}</small>{value.flag ? <em className={`value-flag ${value.flag.toLowerCase()}`}>{value.flag}</em> : null}</div>)}</div> : null}
+        {report.extractedText ? <details><summary>View extracted OCR text</summary><pre>{report.extractedText}</pre></details> : null}
+      </article>
+    })}</div>
+  </section>
+}
+
 export function TreatmentManagementPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
@@ -157,22 +181,6 @@ export function TreatmentManagementPage() {
           <small>{patient.appointmentDate} at {patient.appointmentTime} · {patient.bookingSource === 'ONLINE' ? 'Online booking' : 'Walk-in'}</small>
           <em>Reason: {patient.visitReason}</em>
         </div></div>
-        <section className="patient-medical-reports">
-          <div className="card-heading"><div><span className="eyebrow">Patient uploads</span><h2>Medical reports</h2></div><strong>{reports.length} report{reports.length === 1 ? '' : 's'}</strong></div>
-          <p className="report-access-note">Available only to you while this consultation is active. Clinic administrators cannot view these files.</p>
-          {reportError ? <div className="alert error">{reportError}</div> : null}
-          {!reportError && reports.length === 0 ? <div className="report-empty"><strong>No uploaded medical reports</strong><span>This patient has not shared a report through the mobile app.</span></div> : null}
-          <div className="consultation-reports">{reports.map(report => {
-            const values = extractedValues(report)
-            return <article className="consultation-report" key={report.id}>
-              <div className="report-title"><div><strong>{report.title}</strong><span>{report.provider} · {report.reportDate} · {report.category} · {displaySize(report.fileSize)}</span></div><button type="button" className="secondary compact-button" disabled={openingReport === report.id} onClick={() => void openReport(report)}>{openingReport === report.id ? 'Opening…' : 'Open original'}</button></div>
-              {report.status === 'PROCESSING' ? <p className="report-processing">OCR processing is still in progress.</p> : null}
-              {report.status === 'FAILED' ? <p className="report-failed">{report.errorMessage || 'OCR processing failed. The original file is still available.'}</p> : null}
-              {values.length ? <div className="medical-values">{values.map((value, index) => <div key={`${value.name}-${index}`}><span>{value.name}</span><strong>{value.value} {value.unit || ''}</strong><small>{value.referenceRange ? `Reference ${value.referenceRange}` : 'No reference range'}</small>{value.flag ? <em className={`value-flag ${value.flag.toLowerCase()}`}>{value.flag}</em> : null}</div>)}</div> : null}
-              {report.extractedText ? <details><summary>View extracted OCR text</summary><pre>{report.extractedText}</pre></details> : null}
-            </article>
-          })}</div>
-        </section>
         <div className="consultation-fields">
           <label className="field-full"><span>Diagnosis</span><input required maxLength={300} placeholder="e.g. Acute upper respiratory infection" value={form.diagnosis} onChange={event => setForm({ ...form, diagnosis: event.target.value })} /></label>
           <label className="field-full"><span>Clinical notes</span><textarea maxLength={4000} placeholder="Symptoms, examination findings and treatment advice" value={form.clinicalNotes} onChange={event => setForm({ ...form, clinicalNotes: event.target.value })} /></label>
@@ -188,11 +196,13 @@ export function TreatmentManagementPage() {
             <label className="medicine-field"><span>Medication</span><select value={item.medicationCode} onChange={event => changeMedication(index, event.target.value)}>{catalog.medications.map(option => <option key={option.code} value={option.code}>{option.name} — {money.format(option.unitPrice)}/{option.unit}</option>)}</select></label>
             <label><span>Dosage</span><select value={item.dosage} onChange={event => changePrescription(index, 'dosage', event.target.value)}>{medication?.dosages.map(dosage => <option key={dosage}>{dosage}</option>)}</select></label>
             <label className="quantity-field"><span>Quantity</span><input type="number" min="1" max="500" required value={item.quantity} onChange={event => changePrescription(index, 'quantity', Number(event.target.value))} /></label>
-            <strong className="line-price">{money.format((medication?.unitPrice || 0) * item.quantity)}</strong>
+            <div className="line-price"><span>Price</span><strong>{money.format((medication?.unitPrice || 0) * item.quantity)}</strong></div>
             <button className="remove-medicine" type="button" onClick={() => removeMedication(index)} aria-label={`Remove ${medication?.name || 'medication'}`}>×</button>
           </article>
         })}</div>
       </section>
+
+      <MedicalReportsPanel reports={reports} reportError={reportError} openingReport={openingReport} onOpen={report => void openReport(report)} />
 
       <aside className="consultation-card price-card"><span className="eyebrow">Treatment summary</span><h2>Final treatment price</h2>
         <label><span>Consultation fee (RM)</span><input type="number" min="0" max="99999.99" step="0.01" required value={form.consultationFee} onChange={event => setForm({ ...form, consultationFee: Number(event.target.value) })} /></label>

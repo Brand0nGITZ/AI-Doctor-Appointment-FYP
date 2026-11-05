@@ -18,15 +18,13 @@ class MedicalReportServiceTest {
     private final MedicalReportRepository reports = mock(MedicalReportRepository.class);
     private final PatientRecordRepository patients = mock(PatientRecordRepository.class);
     private final MedicalReportStorageService storage = mock(MedicalReportStorageService.class);
-    private final OcrProcessor ocr = mock(OcrProcessor.class);
-    private final MedicalDocumentValidator validator = mock(MedicalDocumentValidator.class);
-    private final MedicalDataExtractor extractor = mock(MedicalDataExtractor.class);
+    private final MedicalReportProcessingService processing = mock(MedicalReportProcessingService.class);
     private final MedicalReportService service = new MedicalReportService(
-            reports, patients, storage, ocr, validator, extractor);
+            reports, patients, storage, processing);
     private final ClinicPrincipal principal = new ClinicPrincipal("patient-uid", "patient@example.com");
 
     @Test
-    void uploadsOwnedReportAndStoresOcrResult() throws Exception {
+    void uploadsOwnedReportAndStartsBackgroundOcr() {
         PatientRecord patient = activePatient();
         MockMultipartFile file = new MockMultipartFile(
                 "file", "blood-test.png", "image/png", "image-content".getBytes());
@@ -34,39 +32,28 @@ class MedicalReportServiceTest {
         when(storage.upload(principal.uid(), file)).thenReturn("patients/patient-uid/reports/report.png");
         when(storage.validateAndGetContentType(file)).thenReturn("image/png");
         when(reports.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
-        when(ocr.extract("blood-test.png", "image/png", file.getBytes()))
-                .thenReturn(new OcrProcessor.Result("Haemoglobin 13.5 g/dL", "{\"pages\":[]}"));
-        when(validator.validate("Lab results", "Haemoglobin 13.5 g/dL"))
-                .thenReturn(new MedicalDocumentValidator.ValidationResult(true, "Accepted"));
-        when(extractor.extract("Lab results", "Haemoglobin 13.5 g/dL", "{\"pages\":[]}"))
-                .thenReturn("{\"values\":[]}");
-
         var response = service.upload(principal, file, "Blood test", "CareLink Clinic",
                 LocalDate.now(), "Lab results", true);
 
-        assertEquals("READY", response.status());
-        assertEquals("Haemoglobin 13.5 g/dL", response.extractedText());
+        assertEquals("PROCESSING", response.status());
         verify(storage).upload(principal.uid(), file);
+        verify(processing).process(response.id(), "Blood test", "CareLink Clinic", LocalDate.now(), "Lab results");
     }
 
     @Test
-    void rejectsDocumentThatDoesNotMatchSelectedCategory() throws Exception {
+    void acceptsFileOnlyUploadAndQueuesMetadataDetection() {
         PatientRecord patient = activePatient();
         MockMultipartFile file = new MockMultipartFile(
-                "file", "holiday-photo.png", "image/png", "image-content".getBytes());
+                "file", "report.png", "image/png", "image-content".getBytes());
         when(patients.findByAppUserFirebaseUid(principal.uid())).thenReturn(Optional.of(patient));
+        when(storage.upload(principal.uid(), file)).thenReturn("patients/patient-uid/reports/report.png");
         when(storage.validateAndGetContentType(file)).thenReturn("image/png");
-        when(ocr.extract("holiday-photo.png", "image/png", file.getBytes()))
-                .thenReturn(new OcrProcessor.Result("A sunny beach with palm trees", "{}"));
-        when(validator.validate("Lab results", "A sunny beach with palm trees"))
-                .thenReturn(new MedicalDocumentValidator.ValidationResult(false, "Not a lab report"));
+        when(reports.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        var response = service.upload(principal, file, null, null, null, null, true);
 
-        ApiException exception = assertThrows(ApiException.class, () -> service.upload(principal, file,
-                "Blood test", "Demo Clinic", LocalDate.now(), "Lab results", true));
-
-        assertEquals(422, exception.getStatus().value());
-        verify(storage, never()).upload(anyString(), any());
-        verifyNoInteractions(reports);
+        assertEquals("PROCESSING", response.status());
+        assertEquals("report", response.title());
+        verify(processing).process(response.id(), null, null, null, null);
     }
 
     @Test
@@ -76,7 +63,7 @@ class MedicalReportServiceTest {
         ApiException exception = assertThrows(ApiException.class, () -> service.list(principal));
 
         assertEquals(403, exception.getStatus().value());
-        verifyNoInteractions(reports, storage, ocr);
+        verifyNoInteractions(reports, storage, processing);
     }
 
     @Test
@@ -90,7 +77,7 @@ class MedicalReportServiceTest {
                 "Blood test", "CareLink Clinic", LocalDate.now(), "Lab results", false));
 
         assertEquals(400, exception.getStatus().value());
-        verifyNoInteractions(storage, ocr, reports, extractor);
+        verifyNoInteractions(storage, reports, processing);
     }
 
     private PatientRecord activePatient() {

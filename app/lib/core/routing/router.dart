@@ -154,14 +154,6 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
           },
         ),
         GoRoute(
-          path: '/appointments/reschedule',
-          builder: (context, state) => RescheduleAppointmentScreen(
-            appointment: state.extra is AppointmentDraft
-                ? state.extra! as AppointmentDraft
-                : AppointmentDraft.sample,
-          ),
-        ),
-        GoRoute(
           path: '/appointments/cancel',
           builder: (context, state) => CancelAppointmentScreen(
             appointment: state.extra is AppointmentDraft
@@ -223,6 +215,22 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
             record: state.extra is MedicalRecord
                 ? state.extra! as MedicalRecord
                 : MedicalRecord.completeBloodCount,
+          ),
+        ),
+        GoRoute(
+          path: '/records/compare',
+          builder: (context, state) => ReportComparisonSelectionScreen(
+            records: state.extra is List<MedicalRecord>
+                ? state.extra! as List<MedicalRecord>
+                : const [],
+          ),
+        ),
+        GoRoute(
+          path: '/records/compare/results',
+          builder: (context, state) => ComparisonResultsScreen(
+            records: state.extra is List<MedicalRecord>
+                ? state.extra! as List<MedicalRecord>
+                : const [],
           ),
         ),
       ],

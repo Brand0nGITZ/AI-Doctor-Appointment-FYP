@@ -18,19 +18,14 @@ public class MedicalReportService {
     private final MedicalReportRepository reports;
     private final PatientRecordRepository patients;
     private final MedicalReportStorageService storage;
-    private final OcrProcessor ocr;
-    private final MedicalDocumentValidator validator;
-    private final MedicalDataExtractor extractor;
+    private final MedicalReportProcessingService processing;
 
     public MedicalReportService(MedicalReportRepository reports, PatientRecordRepository patients,
-            MedicalReportStorageService storage, OcrProcessor ocr, MedicalDocumentValidator validator,
-            MedicalDataExtractor extractor) {
+            MedicalReportStorageService storage, MedicalReportProcessingService processing) {
         this.reports = reports;
         this.patients = patients;
         this.storage = storage;
-        this.ocr = ocr;
-        this.validator = validator;
-        this.extractor = extractor;
+        this.processing = processing;
     }
 
     @Transactional(readOnly = true)
@@ -45,31 +40,24 @@ public class MedicalReportService {
         return MedicalReportResponse.from(owned(principal, id));
     }
 
-    @Transactional
     public MedicalReportResponse upload(ClinicPrincipal principal, MultipartFile file, String title,
             String provider, LocalDate reportDate, String category, boolean consentToProcess) {
         PatientRecord patient = requirePatient(principal);
         if (!consentToProcess)
             throw new ApiException(HttpStatus.BAD_REQUEST,
                     "Confirm that this report belongs to you and that you consent to OCR processing.");
-        validateMetadata(title, provider, reportDate, category);
         String originalName = Optional.ofNullable(file.getOriginalFilename()).filter(name -> !name.isBlank())
                 .orElse("medical-report");
         String contentType = storage.validateAndGetContentType(file);
-        OcrProcessor.Result result;
-        try {
-            result = ocr.extract(originalName, contentType, file.getBytes());
-        } catch (Exception exception) {
-            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,
-                    "The document could not be read well enough for proof-of-concept validation.");
-        }
-        MedicalDocumentValidator.ValidationResult validation = validator.validate(category, result.text());
-        if (!validation.accepted()) throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, validation.message());
-
         String path = storage.upload(principal.uid(), file);
-        MedicalReport report = reports.save(new MedicalReport(patient, title, provider, reportDate, category,
+        String initialCategory = valueOr(category, "Other");
+        String initialProvider = valueOr(provider, "Detecting clinic or laboratory…");
+        LocalDate initialDate = reportDate == null ? LocalDate.now() : reportDate;
+        String initialTitle = valueOr(title, filenameTitle(originalName));
+        validateMetadata(initialTitle, initialProvider, initialDate, initialCategory);
+        MedicalReport report = reports.save(new MedicalReport(patient, initialTitle, initialProvider, initialDate, initialCategory,
                 originalName, contentType, file.getSize(), path));
-        report.complete(result.text(), extractor.extract(category, result.text(), result.structuredData()));
+        processing.process(report.getId(), title, provider, reportDate, category);
         return MedicalReportResponse.from(report);
     }
 
@@ -112,4 +100,15 @@ public class MedicalReportService {
         if (!CATEGORIES.contains(category))
             throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a valid report category.");
     }
+
+    private String filenameTitle(String originalName) {
+        String value = originalName.replaceFirst("(?i)\\.(pdf|png|jpe?g)$", "")
+                .replaceAll("[_-]+", " ").trim();
+        return value.isEmpty() ? "Medical report" : value.substring(0, Math.min(value.length(), 200));
+    }
+
+    private String valueOr(String value, String fallback) {
+        return value == null || value.isBlank() ? fallback : value.trim();
+    }
+
 }

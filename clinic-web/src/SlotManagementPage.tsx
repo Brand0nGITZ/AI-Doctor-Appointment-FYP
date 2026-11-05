@@ -161,7 +161,7 @@ export function SlotManagementPage() {
   }
   function openEdit(slot: AppointmentSlot) {
     setSelectedSlot(slot)
-    setForm({ date: slot.date, startTime: slot.startTime.slice(0, 5), endTime: slot.endTime.slice(0, 5), doctorId: slot.doctorId || '', doctorName: slot.doctorName, capacity: slot.capacity, appointmentType: slot.appointmentType, available: slot.available })
+    setForm({ date: slot.date, startTime: slot.startTime.slice(0, 5), endTime: slot.endTime.slice(0, 5), doctorId: slot.doctorId || '', doctorName: slot.doctorName, capacity: slot.capacity, appointmentType: slot.appointmentType, available: true })
     setError(''); setMode('edit')
   }
   function openDelete(slot: AppointmentSlot) { setSelectedSlot(slot); setError(''); setMode('delete') }
@@ -177,8 +177,9 @@ export function SlotManagementPage() {
     }
     setBusy(true); setError(''); setNotice('')
     try {
-      if (mode === 'edit' && selectedSlot) await api.put(`/api/clinic-slots/${selectedSlot.id}`, form)
-      else await api.post('/api/clinic-slots', form)
+      const publishedSlot = { ...form, available: true }
+      if (mode === 'edit' && selectedSlot) await api.put(`/api/clinic-slots/${selectedSlot.id}`, publishedSlot)
+      else await api.post('/api/clinic-slots', publishedSlot)
       setNotice(mode === 'edit' ? 'Slot updated successfully.' : 'Slot created successfully.')
       setMode(null); await loadSlots()
     } catch (caught) { setError(errorMessage(caught)) }
@@ -218,7 +219,7 @@ export function SlotManagementPage() {
   return <ClinicLayout>
     <section className="slots-page">
       <header className="slots-header">
-        <div><h1>Appointment slots</h1><p>Create, edit and remove availability as separate actions.</p></div>
+        <div><h1>Appointment slots</h1><p>Create, edit and remove patient appointment times.</p></div>
         {!selectedDateIsPast && !selectedDateIsClosed ? <div className="slots-header-actions"><button className="secondary" type="button" onClick={() => setWalkInOpen(true)}>Register walk-in</button><button className="primary add-slot" type="button" onClick={openCreate}><span>+</span> Add slot</button></div> : null}
       </header>
       {notice ? <div className="alert success slots-alert">{notice}</div> : null}
@@ -277,8 +278,7 @@ export function SlotManagementPage() {
           <label><span>Start time</span><input type="time" required value={form.startTime} onChange={e => setForm({ ...form, startTime: e.target.value })} /></label>
           <label><span>End time (maximum 30 minutes)</span><input type="time" required value={form.endTime} onChange={e => setForm({ ...form, endTime: e.target.value })} /></label>
           <label><span>Appointment type</span><select value={form.appointmentType} onChange={e => setForm({ ...form, appointmentType: e.target.value })}><option>General consultation</option><option>Follow-up</option><option>Health screening</option><option>Vaccination</option><option>Specialist consultation</option></select></label>
-          <label className="availability-toggle"><span><strong>Available for booking</strong><small>Patients can see and book this slot.</small></span><input type="checkbox" checked={form.available} onChange={e => setForm({ ...form, available: e.target.checked })} /></label>
-          <p className="live-note">Changes update the patient booking view in real time.</p>
+          <p className="live-note">Saved slots are immediately available in the patient booking view.</p>
           <footer><button className="secondary" type="button" onClick={closeEditor}>Cancel</button><button className="primary" disabled={busy}>{busy ? 'Saving…' : mode === 'create' ? 'Create slot' : 'Save changes'}</button></footer>
         </form>
       </section>
@@ -287,7 +287,7 @@ export function SlotManagementPage() {
     {mode === 'delete' && selectedSlot ? <div className="slot-modal-backdrop" role="presentation">
       <section className="slot-modal delete-modal" role="alertdialog" aria-modal="true" aria-labelledby="delete-slot-title">
         <span className="delete-symbol">!</span><h2 id="delete-slot-title">Delete appointment slot?</h2><p>{selectedLabel}, {displayTime(selectedSlot.startTime)}–{displayTime(selectedSlot.endTime)} with {selectedSlot.doctorName} will be removed permanently.</p>
-        {selectedSlot.bookedCount > 0 ? <div className="alert error">This slot has {selectedSlot.bookedCount} booking{selectedSlot.bookedCount > 1 ? 's' : ''}. Edit it and mark it unavailable instead.</div> : null}
+        {selectedSlot.bookedCount > 0 ? <div className="alert error">This slot has {selectedSlot.bookedCount} booking{selectedSlot.bookedCount > 1 ? 's' : ''} and cannot be deleted.</div> : null}
         {error ? <div className="alert error">{error}</div> : null}
         <footer><button className="secondary" type="button" onClick={closeEditor}>Cancel</button><button className="danger-button" type="button" disabled={busy || selectedSlot.bookedCount > 0} onClick={remove}>{busy ? 'Deleting…' : 'Delete slot'}</button></footer>
       </section>

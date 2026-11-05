@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 import { useAuth } from './AuthContext'
+import { ClinicAppointmentNotifications } from './ClinicAppointmentNotifications'
 
 const navItems = [
   { label: 'Dashboard', short: 'D', to: '/clinic/dashboard', enabled: true },
@@ -32,5 +33,6 @@ export function ClinicLayout({ children }: { children: ReactNode }) {
       </div>
     </aside>
     <main className="clinic-main">{children}</main>
+    {profile?.clinicId ? <ClinicAppointmentNotifications clinicId={profile.clinicId} /> : null}
   </div>
 }
