@@ -1,6 +1,8 @@
 package com.careLink.backend.service;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 import com.careLink.backend.entity.*;
@@ -53,6 +55,82 @@ class AttendanceQrServiceTest {
         ApiException error = assertThrows(ApiException.class, () -> service.checkIn(principal, qr.payload()));
         assertEquals(409, error.getStatus().value());
         assertTrue(error.getMessage().contains("not active yet"));
+    }
+
+    private String manualCode(Appointment appointment) {
+        return "CL-" + appointment.getId().toString().substring(0, 8).toUpperCase();
+    }
+
+    private void manualCodeFinds(Appointment... matches) {
+        when(appointments.findByClinicIdAndIdPrefixForUpdate(eq(clinic.getId()), anyString())).thenReturn(List.of(matches));
+    }
+
+    /** An approved appointment whose check-in window is open right now. */
+    private Appointment dueNow() {
+        LocalDateTime now = LocalDateTime.now(ZoneId.of("Asia/Kuala_Lumpur"));
+        Appointment appointment = new Appointment(clinic, patient, null, null, "Dr. Lee", now.toLocalDate(), now.toLocalTime(),
+                now.toLocalTime(), "ONLINE", "Consultation", 1, null);
+        appointment.approve(adminUser);
+        return appointment;
+    }
+
+    @Test
+    void theReferenceShownInThePatientAppChecksThePatientIn() {
+        Appointment appointment = dueNow();
+        manualCodeFinds(appointment);
+
+        var result = service.checkIn(principal, "  " + manualCode(appointment).toLowerCase() + " ");
+
+        assertEquals(appointment.getId(), result.appointmentId());
+        assertNotNull(appointment.getAttendanceCheckedInAt());
+        verify(appointments).findByClinicIdAndIdPrefixForUpdate(clinic.getId(),
+                appointment.getId().toString().substring(0, 8) + "%");
+    }
+
+    @Test
+    void manualCodeFromAnotherClinicOrUnknownIsRejected() {
+        manualCodeFinds();
+        ApiException error = assertThrows(ApiException.class, () -> service.checkIn(principal, "CL-1A2B3C4D"));
+        assertEquals(400, error.getStatus().value());
+    }
+
+    @Test
+    void manualCodeCannotCheckInAnUnapprovedAppointment() {
+        Appointment appointment = appointment(LocalDate.now(), LocalTime.NOON, LocalTime.of(12, 30));
+        manualCodeFinds(appointment);
+        ApiException error = assertThrows(ApiException.class, () -> service.checkIn(principal, manualCode(appointment)));
+        assertEquals(409, error.getStatus().value());
+        assertNull(appointment.getAttendanceCheckedInAt());
+    }
+
+    @Test
+    void manualCodeIsStillLimitedToTheCheckInWindow() {
+        Appointment appointment = appointment(LocalDate.now().plusDays(1), LocalTime.NOON, LocalTime.of(12, 30));
+        appointment.approve(adminUser);
+        manualCodeFinds(appointment);
+        ApiException error = assertThrows(ApiException.class, () -> service.checkIn(principal, manualCode(appointment)));
+        assertTrue(error.getMessage().contains("not active yet"));
+        assertNull(appointment.getAttendanceCheckedInAt());
+    }
+
+    @Test
+    void ambiguousManualCodeNeverPicksAnAppointment() {
+        Appointment first = dueNow();
+        Appointment second = dueNow();
+        manualCodeFinds(first, second);
+        ApiException error = assertThrows(ApiException.class, () -> service.checkIn(principal, "CL-1A2B3C4D"));
+        assertEquals(409, error.getStatus().value());
+        assertNull(first.getAttendanceCheckedInAt());
+        assertNull(second.getAttendanceCheckedInAt());
+    }
+
+    @Test
+    void aCheckedInPatientCannotBeCheckedInTwiceWithTheManualCode() {
+        Appointment appointment = dueNow();
+        manualCodeFinds(appointment);
+        service.checkIn(principal, manualCode(appointment));
+        ApiException error = assertThrows(ApiException.class, () -> service.checkIn(principal, manualCode(appointment)));
+        assertEquals(409, error.getStatus().value());
     }
 
     @Test

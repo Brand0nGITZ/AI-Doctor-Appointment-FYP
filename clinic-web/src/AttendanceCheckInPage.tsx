@@ -50,7 +50,7 @@ export function AttendanceCheckInPage() {
       })
       setScanning(true)
     } catch {
-      setError('Camera access is unavailable. Allow camera permission or paste the code below.')
+      setError('Camera access is unavailable. Allow camera permission or enter the code below.')
     }
   }
 
@@ -62,12 +62,12 @@ export function AttendanceCheckInPage() {
       <section className="attendance-scanner-card">
         <div className={`scanner-preview ${scanning ? 'active' : ''}`}><video ref={videoRef} muted playsInline /><div className="scanner-frame" aria-hidden="true" /><span>{scanning ? 'Point the patient QR at the camera' : 'Camera scanner is stopped'}</span></div>
         <div className="scanner-actions"><button className="primary" type="button" disabled={busy || scanning} onClick={() => void startCamera()}>{scanning ? 'Scanning…' : 'Start laptop camera'}</button>{scanning ? <button className="secondary" type="button" onClick={stopCamera}>Stop camera</button> : null}</div>
-        <form className="manual-code-form" onSubmit={submitManual}><label><span>Manual fallback code</span><textarea value={manualCode} onChange={event => setManualCode(event.target.value)} placeholder="Paste the attendance QR value" rows={3} /></label><button className="secondary" disabled={busy || !manualCode.trim()}>{busy ? 'Checking…' : 'Verify code'}</button></form>
+        <form className="manual-code-form" onSubmit={submitManual}><label><span>Manual check-in code</span><input value={manualCode} onChange={event => setManualCode(event.target.value)} placeholder="e.g. CL-1A2B3C4D" autoComplete="off" spellCheck={false} /><small>Shown under the QR in the patient's app. Confirm the patient's identity before checking in.</small></label><button className="secondary" disabled={busy || !manualCode.trim()}>{busy ? 'Checking…' : 'Verify code'}</button></form>
       </section>
       <aside className="attendance-result-card" aria-live="polite">
         {error ? <div className="attendance-state invalid"><span>×</span><h2>Check-in unavailable</h2><p>{error}</p><button type="button" className="secondary" onClick={() => setError('')}>Scan another code</button></div>
           : result ? <div className="attendance-state valid"><span>✓</span><h2>Attendance confirmed</h2><p>{result.message}</p><dl><div><dt>Patient</dt><dd>{result.patientName}</dd></div><div><dt>Reference</dt><dd>{result.patientReference}</dd></div><div><dt>Doctor</dt><dd>{result.doctorName}</dd></div><div><dt>Queue</dt><dd>Q{result.queueNumber}</dd></div><div><dt>Appointment</dt><dd>{result.date} · {result.startTime.slice(0, 5)}–{result.endTime.slice(0, 5)}</dd></div></dl><button type="button" className="primary" onClick={() => setResult(null)}>Check in next patient</button></div>
-          : <div className="attendance-state idle"><span>QR</span><h2>Ready to check in</h2><p>Use this laptop’s webcam or paste the QR value for a presentation demo.</p></div>}
+          : <div className="attendance-state idle"><span>QR</span><h2>Ready to check in</h2><p>Use this laptop’s webcam, or enter the code shown under the patient’s QR.</p></div>}
       </aside>
     </div>
   </section></ClinicLayout>

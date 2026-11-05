@@ -94,6 +94,8 @@ public class Appointment {
     public int getQueueNumber() { return queueNumber; }
     public String getStatus() { return status; }
     public Instant getArrivalTime() { return arrivalTime; }
+    public Instant getConsultationStartedAt() { return consultationStartedAt; }
+    public Instant getConsultationCompletedAt() { return consultationCompletedAt; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
     public Instant getReviewedAt() { return reviewedAt; }

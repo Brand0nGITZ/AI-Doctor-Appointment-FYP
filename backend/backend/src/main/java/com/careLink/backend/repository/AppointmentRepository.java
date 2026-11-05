@@ -88,6 +88,11 @@ public interface AppointmentRepository extends JpaRepository<Appointment, UUID> 
     Optional<Appointment> findPatientAppointmentForUpdate(@Param("appointmentId") UUID appointmentId,
                                                            @Param("firebaseUid") String firebaseUid);
 
+    /** Finds appointments by the patient-facing reference, which is the first eight characters of the id. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from Appointment a where a.clinic.id = :clinicId and lower(cast(a.id as string)) like :idPrefix")
+    List<Appointment> findByClinicIdAndIdPrefixForUpdate(@Param("clinicId") UUID clinicId, @Param("idPrefix") String idPrefix);
+
     /** Locks the row so simultaneous QR scans of one appointment check in only once. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from Appointment a where a.id = :appointmentId and a.clinic.id = :clinicId")
