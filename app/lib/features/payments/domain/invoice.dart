@@ -93,3 +93,11 @@ const _months = [
 
 String formatInvoiceDate(DateTime date) =>
     '${date.day} ${_months[date.month - 1]} ${date.year}';
+
+const _fullMonths = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+String formatInvoiceMonth(DateTime date) =>
+    '${_fullMonths[date.month - 1]} ${date.year}';

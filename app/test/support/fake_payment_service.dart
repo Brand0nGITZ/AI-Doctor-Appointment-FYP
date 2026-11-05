@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:patient_app/features/payments/data/payment_service.dart';
 import 'package:patient_app/features/payments/domain/invoice.dart';
 
@@ -6,6 +8,7 @@ Invoice testInvoice({
   String number = 'INV-20261103-ABC123',
   double total = 59,
   bool paid = false,
+  String paidAt = '2026-11-03T08:00:00Z',
 }) =>
     Invoice.fromJson({
       'id': id,
@@ -37,7 +40,7 @@ Invoice testInvoice({
       'currency': 'MYR',
       'status': paid ? 'PAID' : 'UNPAID',
       'paymentMethod': paid ? 'STRIPE' : null,
-      'paidAt': paid ? '2026-11-03T08:00:00Z' : null,
+      'paidAt': paid ? paidAt : null,
       'createdAt': '2026-11-03T07:00:00Z',
     });
 
@@ -45,6 +48,7 @@ class FakePaymentService implements PaymentService {
   FakePaymentService(this.all);
 
   List<Invoice> all;
+  bool claimFails = false;
 
   @override
   Future<List<Invoice>> invoices() async => all;
@@ -56,4 +60,10 @@ class FakePaymentService implements PaymentService {
   @override
   Future<Uri> startCheckout(String invoiceId) async =>
       Uri.parse('https://checkout.stripe.com/c/pay/test');
+
+  @override
+  Future<Uint8List> insuranceClaim(String invoiceId) async {
+    if (claimFails) throw StateError('claim unavailable');
+    return Uint8List(0);
+  }
 }

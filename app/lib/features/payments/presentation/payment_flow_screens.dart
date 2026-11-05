@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_pdfview/flutter_pdfview.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:patient_app/core/services/api_client.dart';
@@ -39,7 +42,11 @@ class _InvoiceDetailsScreenState extends State<InvoiceDetailsScreen> {
         return;
       }
       await context.push('/payments/confirm?invoice=${invoice.id}');
-      if (mounted) setState(() => _invoice = _service.invoice(invoice.id));
+      if (mounted) {
+        setState(() {
+          _invoice = _service.invoice(invoice.id);
+        });
+      }
     } catch (error) {
       if (mounted) _showMessage(apiError(error));
     } finally {
@@ -86,13 +93,26 @@ class _InvoiceDetailsScreenState extends State<InvoiceDetailsScreen> {
                   'Visit ${formatInvoiceDate(invoice.visitDate)} • ${invoice.doctorName}',
             ),
             _ChargeBreakdown(invoice),
-            if (invoice.isPaid)
+            if (invoice.isPaid) ...[
               Text(
                 '${invoice.paymentMethodLabel} on ${formatInvoiceDate(invoice.paidAt!)}.',
                 textAlign: TextAlign.center,
                 style: _body14,
-              )
-            else ...[
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: CareLinkSecondaryButton(
+                  label: 'View insurance claim',
+                  onPressed: () =>
+                      context.push('/payments/invoice/claim', extra: invoice),
+                ),
+              ),
+              Text(
+                'Sample claim for demonstration. It is not sent to any insurer.',
+                textAlign: TextAlign.center,
+                style: _label12.copyWith(color: AppTheme.textMuted),
+              ),
+            ] else ...[
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: CareLinkPrimaryButton(
@@ -112,6 +132,123 @@ class _InvoiceDetailsScreenState extends State<InvoiceDetailsScreen> {
           ],
         );
       },
+    );
+  }
+}
+
+/// Opens the claim PDF inside the app. Saving a copy is the patient's choice.
+class InsuranceClaimScreen extends StatefulWidget {
+  const InsuranceClaimScreen({super.key, required this.invoice, this.service});
+
+  final Invoice invoice;
+  final PaymentService? service;
+
+  @override
+  State<InsuranceClaimScreen> createState() => _InsuranceClaimScreenState();
+}
+
+class _InsuranceClaimScreenState extends State<InsuranceClaimScreen> {
+  late final PaymentService _service = widget.service ?? PaymentService();
+  late Future<Uint8List> _claim = _service.insuranceClaim(widget.invoice.id);
+  bool _saving = false;
+
+  Future<void> _saveCopy(Uint8List bytes) async {
+    setState(() => _saving = true);
+    try {
+      final saved = await FilePicker.saveFile(
+        dialogTitle: 'Save insurance claim',
+        fileName: 'insurance-claim-${widget.invoice.invoiceNumber}.pdf',
+        type: FileType.custom,
+        allowedExtensions: const ['pdf'],
+        bytes: bytes,
+      );
+      if (mounted && saved != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Insurance claim saved.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(apiError(error))));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              CareLinkAppBar(
+                title: 'Insurance claim',
+                onBack: () => context.pop(),
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: FutureBuilder<Uint8List>(
+                  future: _claim,
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState != ConnectionState.done) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    if (snapshot.hasError) {
+                      return Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            apiError(snapshot.error!),
+                            textAlign: TextAlign.center,
+                            style: _body14,
+                          ),
+                          const SizedBox(height: 14),
+                          CareLinkSecondaryButton(
+                            label: 'Try again',
+                            onPressed: () => setState(() {
+                              _claim =
+                                  _service.insuranceClaim(widget.invoice.id);
+                            }),
+                          ),
+                        ],
+                      );
+                    }
+                    final bytes = snapshot.data!;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: PDFView(
+                            pdfData: bytes,
+                            fitPolicy: FitPolicy.WIDTH,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        CareLinkSecondaryButton(
+                          label: _saving ? 'Saving...' : 'Save a copy',
+                          onPressed: _saving ? null : () => _saveCopy(bytes),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          'Sample claim for demonstration. It is not sent to any insurer.',
+                          textAlign: TextAlign.center,
+                          style: _label12.copyWith(color: AppTheme.textMuted),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

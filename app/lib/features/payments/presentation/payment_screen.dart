@@ -20,51 +20,66 @@ class _PaymentScreenState extends State<PaymentScreen> {
   late final PaymentService _service = widget.service ?? PaymentService();
   late Future<List<Invoice>> _invoices = _service.invoices();
 
-  void _reload() => setState(() => _invoices = _service.invoices());
+  void _reload() {
+    setState(() {
+      _invoices = _service.invoices();
+    });
+  }
+
+  /// Stripe returns through a deep link, so nothing may be behind this screen.
+  void _leave() =>
+      Navigator.of(context).canPop() ? context.pop() : context.go('/home');
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: RefreshIndicator(
-            onRefresh: () async {
-              _reload();
-              await _invoices.catchError((_) => <Invoice>[]);
-            },
-            child: SingleChildScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 342),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    CareLinkAppBar(title: 'Bills', onBack: () => context.pop()),
-                    const SizedBox(height: 12),
-                    FutureBuilder<List<Invoice>>(
-                      future: _invoices,
-                      builder: (context, snapshot) {
-                        if (snapshot.connectionState != ConnectionState.done) {
-                          return const Padding(
-                            padding: EdgeInsets.only(top: 48),
-                            child: Center(child: CircularProgressIndicator()),
+    return PopScope(
+      canPop: Navigator.of(context).canPop(),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _leave();
+      },
+      child: Scaffold(
+        body: SafeArea(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: RefreshIndicator(
+              onRefresh: () async {
+                _reload();
+                await _invoices.catchError((_) => <Invoice>[]);
+              },
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 342),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      CareLinkAppBar(title: 'Bills', onBack: _leave),
+                      const SizedBox(height: 12),
+                      FutureBuilder<List<Invoice>>(
+                        future: _invoices,
+                        builder: (context, snapshot) {
+                          if (snapshot.connectionState !=
+                              ConnectionState.done) {
+                            return const Padding(
+                              padding: EdgeInsets.only(top: 48),
+                              child: Center(child: CircularProgressIndicator()),
+                            );
+                          }
+                          if (snapshot.hasError) {
+                            return _ErrorState(
+                              message: apiError(snapshot.error!),
+                              onRetry: _reload,
+                            );
+                          }
+                          return _InvoiceList(
+                            invoices: snapshot.data!,
+                            onChanged: _reload,
                           );
-                        }
-                        if (snapshot.hasError) {
-                          return _ErrorState(
-                            message: apiError(snapshot.error!),
-                            onRetry: _reload,
-                          );
-                        }
-                        return _InvoiceList(
-                          invoices: snapshot.data!,
-                          onChanged: _reload,
-                        );
-                      },
-                    ),
-                  ],
+                        },
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

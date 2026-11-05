@@ -230,10 +230,12 @@ class AppointmentDraft {
       case 'PENDING_REVIEW':
         return upcoming ? 'Pending clinic review' : 'Not reviewed';
       case 'WAITING':
-        if (checkedInAt != null) return 'Checked in';
+        if (checkedInAt != null) {
+          return upcoming ? 'Checked in' : 'Not completed';
+        }
         return upcoming ? 'Confirmed' : 'Missed';
       case 'IN_CONSULTATION':
-        return 'In consultation';
+        return upcoming ? 'In consultation' : 'Not completed';
       case 'COMPLETED':
         return 'Completed';
       case 'CANCELLED':

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:patient_app/core/theme/theme.dart';
+import 'package:patient_app/features/payments/domain/invoice.dart';
 import 'package:patient_app/features/payments/presentation/payment_flow_screens.dart';
 import 'package:patient_app/features/payments/presentation/payment_screen.dart';
 import 'package:patient_app/features/payments/presentation/payment_support_screens.dart';
@@ -9,6 +11,19 @@ import 'support/fake_payment_service.dart';
 
 Widget _app(Widget screen) =>
     MaterialApp(theme: AppTheme.lightTheme, home: screen);
+
+class _FailsOnce extends FakePaymentService {
+  _FailsOnce(super.all);
+
+  bool _failed = false;
+
+  @override
+  Future<List<Invoice>> invoices() async {
+    if (_failed) return super.invoices();
+    _failed = true;
+    throw Exception('offline');
+  }
+}
 
 void main() {
   testWidgets('bills screen totals only unpaid invoices', (tester) async {
@@ -39,6 +54,7 @@ void main() {
     expect(find.text('RM 59.00'), findsWidgets);
     expect(find.textContaining('tax'), findsNothing);
     expect(find.text('Pay RM 59.00'), findsOneWidget);
+    expect(find.text('View insurance claim'), findsNothing);
   });
 
   testWidgets('paid invoice has no pay button', (tester) async {
@@ -50,6 +66,32 @@ void main() {
 
     expect(find.textContaining('Pay RM'), findsNothing);
     expect(find.textContaining('Paid online'), findsOneWidget);
+    expect(find.text('View insurance claim'), findsOneWidget);
+  });
+
+  testWidgets('bills screen loads again after Try again', (tester) async {
+    final service = _FailsOnce([testInvoice(total: 59)]);
+
+    await tester.pumpWidget(_app(PaymentScreen(service: service)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Try again'), findsNothing);
+  });
+
+  testWidgets('claim screen offers another try when it cannot load',
+      (tester) async {
+    final invoice = testInvoice(paid: true);
+    final service = FakePaymentService([invoice])..claimFails = true;
+
+    await tester.pumpWidget(
+        _app(InsuranceClaimScreen(invoice: invoice, service: service)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Try again'), findsOneWidget);
+    expect(find.text('Save a copy'), findsNothing);
   });
 
   testWidgets('confirm screen switches to receipt once backend reports paid',
@@ -67,6 +109,66 @@ void main() {
 
     expect(find.text('Payment successful'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('history groups payments by month, newest first',
+      (tester) async {
+    final service = FakePaymentService([
+      testInvoice(
+        id: 'a',
+        number: 'INV-OCT',
+        paid: true,
+        paidAt: '2026-10-20T08:00:00Z',
+      ),
+      testInvoice(id: 'b', number: 'INV-NOV-1', paid: true),
+      testInvoice(id: 'c', number: 'INV-NOV-2', paid: true),
+    ]);
+
+    await tester.pumpWidget(_app(PaymentHistoryScreen(service: service)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('November 2026'), findsOneWidget);
+    expect(find.text('RM 118.00'), findsOneWidget);
+    expect(find.text('October 2026'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('November 2026')).dy,
+      lessThan(tester.getTopLeft(find.text('October 2026')).dy),
+    );
+  });
+
+  testWidgets('history explains when nothing has been paid', (tester) async {
+    await tester.pumpWidget(
+        _app(PaymentHistoryScreen(service: FakePaymentService([]))));
+    await tester.pumpAndSettle();
+
+    expect(find.text('No payments yet'), findsOneWidget);
+  });
+
+  testWidgets('bills back arrow goes home when nothing is behind it',
+      (tester) async {
+    final router = GoRouter(
+      initialLocation: '/payments',
+      routes: [
+        GoRoute(
+          path: '/home',
+          builder: (context, state) => const Text('Home page'),
+        ),
+        GoRoute(
+          path: '/payments',
+          builder: (context, state) =>
+              PaymentScreen(service: FakePaymentService([])),
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp.router(theme: AppTheme.lightTheme, routerConfig: router),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Home page'), findsOneWidget);
   });
 
   testWidgets('history lists only paid invoices', (tester) async {

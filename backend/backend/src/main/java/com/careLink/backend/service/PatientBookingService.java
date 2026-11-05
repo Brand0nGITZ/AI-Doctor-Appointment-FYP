@@ -257,8 +257,9 @@ public class PatientBookingService {
         return PatientBookingResponse.from(appointment, appointment.getClinic(), qr, isUpcoming(appointment, qr));
     }
 
-    /** A visit stays upcoming until check-in closes, or until the consultation ends once the patient has checked in. */
+    /** A visit stays upcoming until check-in closes, or until the consultation ends once checked in, but never past its day. */
     private static boolean isUpcoming(Appointment appointment, AttendanceQrResponse qr) {
+        if (appointment.getDate().isBefore(LocalDate.now(CLINIC_ZONE))) return false;
         return switch (appointment.getStatus()) {
             case "IN_CONSULTATION" -> true;
             case "PENDING_REVIEW", "WAITING" -> appointment.getAttendanceCheckedInAt() != null

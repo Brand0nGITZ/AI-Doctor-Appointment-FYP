@@ -15,6 +15,7 @@ import 'package:patient_app/features/booking/presentation/appointment_flow_scree
 import 'package:patient_app/features/booking/presentation/appointment_management_screens.dart';
 import 'package:patient_app/features/payments/presentation/payment_screen.dart';
 import 'package:patient_app/features/payments/presentation/payment_flow_screens.dart';
+import 'package:patient_app/features/payments/domain/invoice.dart';
 import 'package:patient_app/features/payments/presentation/payment_support_screens.dart';
 import 'package:patient_app/features/auth/presentation/auth_provider.dart';
 import 'package:patient_app/features/auth/presentation/profile_screen.dart';
@@ -174,6 +175,13 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
               InvoiceDetailsScreen(invoiceId: state.extra! as String),
         ),
         GoRoute(
+          path: '/payments/invoice/claim',
+          redirect: (context, state) =>
+              state.extra is Invoice ? null : '/payments',
+          builder: (context, state) =>
+              InsuranceClaimScreen(invoice: state.extra! as Invoice),
+        ),
+        GoRoute(
           // Also opened by the carelink://app/payments/confirm deep link that
           // the backend's Stripe return page sends the browser to.
           path: '/payments/confirm',
@@ -187,10 +195,6 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
         GoRoute(
           path: '/payments/history',
           builder: (context, state) => const PaymentHistoryScreen(),
-        ),
-        GoRoute(
-          path: '/payments/documents/request',
-          builder: (context, state) => const DigitalDocumentRequestScreen(),
         ),
         GoRoute(
           path: '/records',

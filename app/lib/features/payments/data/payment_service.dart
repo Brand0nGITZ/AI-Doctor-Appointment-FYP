@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:patient_app/core/services/api_client.dart';
@@ -39,6 +41,15 @@ class PaymentService {
       options: await _options(),
     );
     return Uri.parse(response.data!['checkoutUrl'] as String);
+  }
+
+  /// The backend only returns this PDF once the invoice is paid.
+  Future<Uint8List> insuranceClaim(String invoiceId) async {
+    final response = await _dio.get<List<int>>(
+      '/api/v1/payments/invoices/$invoiceId/insurance-claim',
+      options: (await _options()).copyWith(responseType: ResponseType.bytes),
+    );
+    return Uint8List.fromList(response.data!);
   }
 
   Future<Options> _options() async {

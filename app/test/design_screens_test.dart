@@ -86,7 +86,6 @@ void main() {
       PaymentConfirmScreen(invoiceId: 'inv-1', service: payments),
       PaymentCompleteScreen(invoice: testInvoice(paid: true)),
       PaymentHistoryScreen(service: payments),
-      const DigitalDocumentRequestScreen(),
       const MedicalRecordsScreen(),
       const UploadMedicalReportScreen(),
       const ReportUploadedScreen(),

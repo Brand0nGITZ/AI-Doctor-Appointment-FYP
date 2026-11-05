@@ -38,8 +38,9 @@ class _PaymentHistoryScreenState extends State<PaymentHistoryScreen> {
               Text(apiError(snapshot.error!), style: _small()),
               CareLinkSecondaryButton(
                 label: 'Try again',
-                onPressed: () =>
-                    setState(() => _invoices = _service.invoices()),
+                onPressed: () => setState(() {
+                  _invoices = _service.invoices();
+                }),
               ),
             ],
           );
@@ -51,19 +52,15 @@ class _PaymentHistoryScreenState extends State<PaymentHistoryScreen> {
         return _SupportPage(
           title: 'Payment history',
           children: [
-            _SummaryCard(total: total, count: paid.length),
-            const _Heading('Transactions'),
+            _SummaryCard(
+              total: total,
+              count: paid.length,
+              lastPaidAt: paid.isEmpty ? null : paid.first.paidAt,
+            ),
             if (paid.isEmpty)
-              Text('No completed payments yet.', style: _small())
+              const _EmptyHistory()
             else
-              ...paid.map(
-                (invoice) => InkWell(
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: () =>
-                      context.push('/payments/invoice', extra: invoice.id),
-                  child: _PaymentCard(invoice),
-                ),
-              ),
+              for (final month in _byMonth(paid)) _MonthGroup(month),
           ],
         );
       },
@@ -71,96 +68,19 @@ class _PaymentHistoryScreenState extends State<PaymentHistoryScreen> {
   }
 }
 
-class DigitalDocumentRequestScreen extends StatefulWidget {
-  const DigitalDocumentRequestScreen({super.key});
-
-  @override
-  State<DigitalDocumentRequestScreen> createState() =>
-      _DigitalDocumentRequestScreenState();
-}
-
-class _DigitalDocumentRequestScreenState
-    extends State<DigitalDocumentRequestScreen> {
-  final _selected = <String>{
-    'Medical certificate',
-    'Consultation summary',
-    'Itemised receipt',
-  };
-
-  void _toggle(String title) {
-    setState(() {
-      _selected.contains(title)
-          ? _selected.remove(title)
-          : _selected.add(title);
-    });
-  }
-
-  void _submit() {
-    if (_selected.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Select at least one document.')),
-      );
-      return;
+/// Splits payments, newest first, into one list per calendar month.
+List<List<Invoice>> _byMonth(List<Invoice> newestFirst) {
+  final months = <List<Invoice>>[];
+  for (final invoice in newestFirst) {
+    final previous = months.isEmpty ? null : months.last.first.paidAt!;
+    if (previous?.year == invoice.paidAt!.year &&
+        previous?.month == invoice.paidAt!.month) {
+      months.last.add(invoice);
+    } else {
+      months.add([invoice]);
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          '${_selected.length} document${_selected.length == 1 ? '' : 's'} requested.',
-        ),
-      ),
-    );
-    context.go('/records');
   }
-
-  @override
-  Widget build(BuildContext context) => _SupportPage(
-        title: 'Request digital documents',
-        children: [
-          const _TintCard(
-            text: 'Payment completed • Eligible to request',
-            background: Color(0xFFECFDF5),
-            color: Color(0xFF16A34A),
-          ),
-          const _InfoCard(
-            title: '13 Aug 2026 • Dr. Sarah Tan',
-            subtitle: 'Kuala Lumpur Family Clinic • Receipt RCPT-88421',
-          ),
-          const _Heading('Choose documents'),
-          _DocumentChoice(
-            title: 'Medical certificate',
-            subtitle: 'Valid for 13–14 Aug 2026',
-            selected: _selected.contains('Medical certificate'),
-            onTap: () => _toggle('Medical certificate'),
-          ),
-          _DocumentChoice(
-            title: 'Consultation summary',
-            subtitle: 'Symptoms, assessment and advice',
-            selected: _selected.contains('Consultation summary'),
-            onTap: () => _toggle('Consultation summary'),
-          ),
-          _DocumentChoice(
-            title: 'Itemised receipt',
-            subtitle: 'Charges and payment details',
-            selected: _selected.contains('Itemised receipt'),
-            onTap: () => _toggle('Itemised receipt'),
-          ),
-          const _InfoCard(
-            title: 'Delivery method',
-            subtitle: 'CareLink app + john@example.com',
-          ),
-          const _TintCard(
-            text:
-                'Clinic-issued documents are usually approved within one business day.',
-            background: Color(0xFFFFFBEB),
-            color: Color(0xFFB45309),
-          ),
-          CareLinkPrimaryButton(
-            label:
-                'Request ${_selected.length} document${_selected.length == 1 ? '' : 's'}',
-            onPressed: _submit,
-          ),
-        ],
-      );
+  return months;
 }
 
 class _SupportPage extends StatelessWidget {
@@ -213,33 +133,78 @@ class _SupportPage extends StatelessWidget {
 }
 
 class _SummaryCard extends StatelessWidget {
-  const _SummaryCard({required this.total, required this.count});
+  const _SummaryCard({
+    required this.total,
+    required this.count,
+    required this.lastPaidAt,
+  });
   final double total;
   final int count;
+  final DateTime? lastPaidAt;
 
   @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: const Color(0xFFE8F8F6),
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('TOTAL PAID', style: _small(AppTheme.brandText, true)),
-            const SizedBox(height: 6),
-            Text(
-              formatRinggit(total),
-              style: GoogleFonts.outfit(
-                color: AppTheme.textDark,
-                fontSize: 28,
-                fontWeight: FontWeight.w600,
-              ),
+  Widget build(BuildContext context) {
+    final lastPaid = lastPaidAt;
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppTheme.primaryTeal,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Total paid',
+            style: GoogleFonts.inter(color: Colors.white, fontSize: 13),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            formatRinggit(total),
+            style: GoogleFonts.outfit(
+              color: Colors.white,
+              fontSize: 32,
+              fontWeight: FontWeight.w600,
             ),
-            const SizedBox(height: 6),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            '$count completed clinic ${count == 1 ? 'payment' : 'payments'}',
+            style: GoogleFonts.inter(
+              color: Colors.white,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          if (lastPaid != null)
             Text(
-              '$count completed clinic ${count == 1 ? 'payment' : 'payments'}',
+              'Last payment ${formatInvoiceDate(lastPaid)}',
+              style: GoogleFonts.inter(color: Colors.white, fontSize: 13),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyHistory extends StatelessWidget {
+  const _EmptyHistory();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 36),
+        child: Column(
+          children: [
+            const Icon(
+              Icons.receipt_long_outlined,
+              size: 40,
+              color: AppTheme.textMuted,
+            ),
+            const SizedBox(height: 12),
+            Text('No payments yet', style: _medium(15)),
+            const SizedBox(height: 4),
+            Text(
+              'Bills you have paid will appear here.',
               style: _small(),
             ),
           ],
@@ -247,164 +212,123 @@ class _SummaryCard extends StatelessWidget {
       );
 }
 
-class _Heading extends StatelessWidget {
-  const _Heading(this.text);
-  final String text;
+class _MonthGroup extends StatelessWidget {
+  const _MonthGroup(this.invoices);
+  final List<Invoice> invoices;
 
   @override
-  Widget build(BuildContext context) => Text(
-        text,
-        style: GoogleFonts.outfit(
-          color: AppTheme.textDark,
-          fontSize: 16,
-          fontWeight: FontWeight.w600,
+  Widget build(BuildContext context) {
+    final total =
+        invoices.fold<double>(0, (sum, invoice) => sum + invoice.totalAmount);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 8, bottom: 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  formatInvoiceMonth(invoices.first.paidAt!),
+                  style: GoogleFonts.outfit(
+                    color: AppTheme.textDark,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Text(formatRinggit(total), style: _small()),
+            ],
+          ),
         ),
-      );
+        Material(
+          color: Colors.white,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            side: const BorderSide(color: AppTheme.borderColor),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Column(
+            children: [
+              for (var index = 0; index < invoices.length; index++) ...[
+                if (index > 0)
+                  const Divider(
+                    height: 1,
+                    indent: 70,
+                    color: AppTheme.borderColor,
+                  ),
+                _PaymentRow(invoices[index]),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 }
 
-class _PaymentCard extends StatelessWidget {
-  const _PaymentCard(this.invoice);
+class _PaymentRow extends StatelessWidget {
+  const _PaymentRow(this.invoice);
   final Invoice invoice;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: _cardDecoration,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(child: Text(invoice.clinicName, style: _medium(13))),
-              Text(formatRinggit(invoice.totalAmount), style: _medium(15)),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            '${formatInvoiceDate(invoice.paidAt!)} • ${invoice.paymentMethodLabel} • ${invoice.invoiceNumber}',
-            style: _small(AppTheme.textMuted),
-          ),
-          const SizedBox(height: 6),
-          const CareLinkStatusBadge(
-            label: 'Paid',
-            backgroundColor: Color(0xFFECFDF5),
-            foregroundColor: Color(0xFF16A34A),
-          ),
-        ],
+    return InkWell(
+      onTap: () => context.push('/payments/invoice', extra: invoice.id),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 14, 8, 14),
+        child: Row(
+          children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: const Color(0xFFE8F8F6),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(
+                invoice.paymentMethod == 'COUNTER'
+                    ? Icons.storefront_outlined
+                    : Icons.credit_card_outlined,
+                size: 21,
+                color: AppTheme.brandText,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(invoice.clinicName, style: _medium(14)),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${formatInvoiceDate(invoice.paidAt!)} • ${invoice.paymentMethodLabel}',
+                    style: _small(),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(invoice.invoiceNumber,
+                      style: _small(AppTheme.textMuted)),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(formatRinggit(invoice.totalAmount), style: _medium(14)),
+            const Icon(
+              Icons.chevron_right_rounded,
+              size: 20,
+              color: AppTheme.textMuted,
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _DocumentChoice extends StatelessWidget {
-  const _DocumentChoice({
-    required this.title,
-    required this.subtitle,
-    required this.selected,
-    required this.onTap,
-  });
-  final String title;
-  final String subtitle;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          height: 56,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            color: selected ? const Color(0xFFE8F8F6) : Colors.white,
-            border: Border.all(
-              color: selected ? AppTheme.primaryTeal : AppTheme.borderColor,
-            ),
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 20,
-                height: 20,
-                decoration: BoxDecoration(
-                  color: selected ? AppTheme.primaryTeal : Colors.white,
-                  border: Border.all(color: AppTheme.primaryTeal),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: selected
-                    ? const Icon(Icons.check, color: Colors.white, size: 14)
-                    : null,
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: _medium(13)),
-                    Text(subtitle, style: _small(AppTheme.textMuted)),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-}
-
-class _InfoCard extends StatelessWidget {
-  const _InfoCard({required this.title, required this.subtitle});
-  final String title;
-  final String subtitle;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(14),
-        decoration: _cardDecoration,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: _medium(14)),
-            const SizedBox(height: 6),
-            Text(subtitle, style: _small(AppTheme.textMuted)),
-          ],
-        ),
-      );
-}
-
-class _TintCard extends StatelessWidget {
-  const _TintCard({
-    required this.text,
-    required this.background,
-    required this.color,
-  });
-  final String text;
-  final Color background;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: background,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Text(text, style: _small(color, true)),
-      );
-}
-
-BoxDecoration get _cardDecoration => BoxDecoration(
-      color: Colors.white,
-      border: Border.all(color: AppTheme.borderColor),
-      borderRadius: BorderRadius.circular(16),
-    );
-
 TextStyle _small([Color color = AppTheme.textLight, bool strong = false]) =>
     GoogleFonts.inter(
       color: color,
-      fontSize: 11,
+      fontSize: 12,
       fontWeight: strong ? FontWeight.w600 : FontWeight.w400,
       height: 1.4,
     );

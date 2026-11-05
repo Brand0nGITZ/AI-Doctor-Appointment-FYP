@@ -15,6 +15,7 @@ import com.careLink.backend.security.ClinicPrincipal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -209,13 +210,26 @@ class PatientBookingServiceTest {
     @Test
     void checkedInPatientStaysUpcomingAfterCheckInCloses() {
         Clinic clinic = verifiedClinic();
-        Appointment appointment = online(clinic, mock(ClinicPatient.class), LocalDate.now().minusDays(1));
+        Appointment appointment = checkedIn(clinic, LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur")));
+
+        assertTrue(service.appointment(principal, appointment.getId()).upcoming());
+    }
+
+    @Test
+    void unfinishedVisitFromAnEarlierDayIsNoLongerUpcoming() {
+        Clinic clinic = verifiedClinic();
+        Appointment appointment = checkedIn(clinic, LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur")).minusDays(1));
+
+        assertFalse(service.appointment(principal, appointment.getId()).upcoming());
+    }
+
+    private Appointment checkedIn(Clinic clinic, LocalDate date) {
+        Appointment appointment = online(clinic, mock(ClinicPatient.class), date);
         appointment.approve(new AppUser("admin", "clinic@example.com", "Admin", "+6012"));
         appointment.checkIn(new AppUser("admin", "clinic@example.com", "Admin", "+6012"), Instant.now());
         when(appointments.findPatientAppointment(appointment.getId(), "patient-uid")).thenReturn(Optional.of(appointment));
         when(attendanceQr.patientQr(appointment)).thenReturn(qrUntil(Instant.now().minusSeconds(3600)));
-
-        assertTrue(service.appointment(principal, appointment.getId()).upcoming());
+        return appointment;
     }
 
     private static Appointment online(Clinic clinic, ClinicPatient patient, LocalDate date) {

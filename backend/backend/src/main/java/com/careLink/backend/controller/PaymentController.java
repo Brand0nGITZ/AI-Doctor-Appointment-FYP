@@ -3,9 +3,12 @@ package com.careLink.backend.controller;
 import com.careLink.backend.dto.CheckoutResponse;
 import com.careLink.backend.dto.InvoiceResponse;
 import com.careLink.backend.security.ClinicPrincipal;
+import com.careLink.backend.service.InsuranceClaimService;
 import com.careLink.backend.service.InvoiceService;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -15,8 +18,11 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 @RestController
 public class PaymentController {
     private final InvoiceService service;
+    private final InsuranceClaimService insuranceClaims;
 
-    public PaymentController(InvoiceService service) { this.service = service; }
+    public PaymentController(InvoiceService service, InsuranceClaimService insuranceClaims) {
+        this.service = service; this.insuranceClaims = insuranceClaims;
+    }
 
     // Patient app
 
@@ -35,6 +41,16 @@ public class PaymentController {
         // Stripe sends the browser back to this server, at the same address the app used to reach it.
         String baseUrl = ServletUriComponentsBuilder.fromCurrentContextPath().build().toUriString();
         return service.startCheckout(principal, invoiceId, baseUrl);
+    }
+
+    /** Only available once the invoice is paid. */
+    @GetMapping("/api/v1/payments/invoices/{invoiceId}/insurance-claim")
+    ResponseEntity<byte[]> insuranceClaim(@AuthenticationPrincipal ClinicPrincipal principal, @PathVariable UUID invoiceId) {
+        InsuranceClaimService.ClaimFile claim = insuranceClaims.claimFor(principal, invoiceId);
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename(claim.filename()).build().toString())
+                .body(claim.content());
     }
 
     // Stripe (public, verified by signature)

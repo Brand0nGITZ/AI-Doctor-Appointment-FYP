@@ -49,6 +49,12 @@ void main() {
         'Not reviewed');
     expect(_appointment('WAITING').statusLabel, 'Confirmed');
     expect(_appointment('WAITING', upcoming: false).statusLabel, 'Missed');
+    expect(_appointment('IN_CONSULTATION', upcoming: false).statusLabel,
+        'Not completed');
+    expect(
+        _appointment('WAITING', upcoming: false, checkedInAt: DateTime(2026))
+            .statusLabel,
+        'Not completed');
     expect(_appointment('WAITING', checkedInAt: DateTime(2026)).statusLabel,
         'Checked in');
   });
