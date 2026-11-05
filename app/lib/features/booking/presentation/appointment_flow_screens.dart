@@ -451,11 +451,17 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
         return;
       }
       setState(() => _appointment = latest);
-      _refreshTimer = Timer.periodic(const Duration(seconds: 5), (_) => _refresh(silent: true));
+      _refreshTimer = Timer.periodic(
+          const Duration(seconds: 5), (_) => _refresh(silent: true));
     } catch (_) {
-      if (mounted) setState(() => _refreshError = 'Could not load your latest appointment.');
+      if (mounted) {
+        setState(
+            () => _refreshError = 'Could not load your latest appointment.');
+      }
     } finally {
-      if (mounted) setState(() => _loadingLatest = false);
+      if (mounted) {
+        setState(() => _loadingLatest = false);
+      }
     }
   }
 
@@ -529,12 +535,16 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
         title: 'Appointment details',
         children: [
           const SizedBox(height: 40),
-          const Icon(Icons.event_busy_outlined, size: 58, color: Color(0xFF8291A5)),
+          const Icon(Icons.event_busy_outlined,
+              size: 58, color: Color(0xFF8291A5)),
           const SizedBox(height: 16),
-          Text('No appointments yet', textAlign: TextAlign.center, style: _heading20),
+          Text('No appointments yet',
+              textAlign: TextAlign.center, style: _heading20),
           const SizedBox(height: 8),
-          Text('Book an appointment first, then the clinic decision and attendance QR will appear here.',
-              textAlign: TextAlign.center, style: _body14),
+          Text(
+              'Book an appointment first, then the clinic decision and attendance QR will appear here.',
+              textAlign: TextAlign.center,
+              style: _body14),
         ],
       );
     }
@@ -561,13 +571,17 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
           Text(_refreshError!,
               style: _body14.copyWith(color: Colors.red.shade700)),
         ],
-        if (appointment.decisionMessage != null && appointment.decisionMessage!.isNotEmpty) ...[
+        if (appointment.decisionMessage != null &&
+            appointment.decisionMessage!.isNotEmpty) ...[
           const SizedBox(height: 10),
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: const Color(0xFFFDECEC), borderRadius: BorderRadius.circular(12)),
-            child: Text('Clinic message: ${appointment.decisionMessage!}', style: _body14),
+            decoration: BoxDecoration(
+                color: const Color(0xFFFDECEC),
+                borderRadius: BorderRadius.circular(12)),
+            child: Text('Clinic message: ${appointment.decisionMessage!}',
+                style: _body14),
           ),
         ],
         const SizedBox(height: 13),
@@ -644,22 +658,21 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
               label: 'Show attendance QR', onPressed: () => _showQr(context)),
           const SizedBox(height: 13),
         ],
-        CareLinkSecondaryButton(
-          label: 'Reschedule appointment',
-          onPressed: () => context.push(
-            '/appointments/reschedule',
-            extra: appointment,
-          ),
-        ),
-        if (appointment.checkedInAt == null) ...[
-          const SizedBox(height: 13),
-          CareLinkDestructiveButton(
-            label: 'Cancel appointment',
-            onPressed: () => context.push(
-              '/appointments/cancel',
-              extra: appointment,
+        if (appointment.status == 'REJECTED')
+          CareLinkPrimaryButton(
+            label: 'Back to home',
+            onPressed: () => context.go('/home'),
+          )
+        else ...[
+          if (appointment.checkedInAt == null) ...[
+            CareLinkDestructiveButton(
+              label: 'Cancel appointment',
+              onPressed: () => context.push(
+                '/appointments/cancel',
+                extra: appointment,
+              ),
             ),
-          ),
+          ],
         ],
       ],
     );
@@ -761,7 +774,11 @@ class _BookingPage extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  CareLinkAppBar(title: title, onBack: () => context.pop()),
+                  CareLinkAppBar(
+                    title: title,
+                    onBack: () =>
+                        context.canPop() ? context.pop() : context.go('/home'),
+                  ),
                   const SizedBox(height: 13),
                   ...content,
                 ],

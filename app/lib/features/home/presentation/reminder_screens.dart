@@ -116,10 +116,6 @@ class _AppointmentReminderScreenState extends State<AppointmentReminderScreen> {
           label: 'View appointment',
           onPressed: () => context.push('/appointments/details'),
         ),
-        CareLinkSecondaryButton(
-          label: 'Reschedule',
-          onPressed: () => context.push('/appointments/reschedule'),
-        ),
       ],
     );
   }

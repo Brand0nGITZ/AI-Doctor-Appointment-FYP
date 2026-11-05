@@ -5,6 +5,7 @@ import os
 import tempfile
 from functools import lru_cache
 from pathlib import Path
+from statistics import median
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from paddleocr import PaddleOCR
@@ -18,10 +19,67 @@ app = FastAPI(title="CareLink PaddleOCR service", version="0.1.0")
 @lru_cache(maxsize=1)
 def model() -> PaddleOCR:
     return PaddleOCR(
+        text_detection_model_name=os.getenv("OCR_DETECTION_MODEL", "PP-OCRv5_mobile_det"),
+        text_recognition_model_name=os.getenv("OCR_RECOGNITION_MODEL", "en_PP-OCRv5_mobile_rec"),
         use_doc_orientation_classify=False,
         use_doc_unwarping=False,
         use_textline_orientation=False,
+        text_det_limit_side_len=int(os.getenv("OCR_MAX_SIDE", "1280")),
+        text_recognition_batch_size=int(os.getenv("OCR_RECOGNITION_BATCH", "16")),
     )
+
+
+@app.on_event("startup")
+def warm_model() -> None:
+    model()
+
+
+def _rows(texts: list[str], scores: list[float], boxes: list[object]) -> list[dict[str, object]]:
+    cells: list[dict[str, object]] = []
+    for index, text in enumerate(texts):
+        if index >= len(boxes):
+            continue
+        box = boxes[index]
+        if not isinstance(box, (list, tuple)) or len(box) < 4:
+            continue
+        if isinstance(box[0], (list, tuple)):
+            xs = [float(point[0]) for point in box]
+            ys = [float(point[1]) for point in box]
+            left, top, right, bottom = min(xs), min(ys), max(xs), max(ys)
+        else:
+            left, top, right, bottom = map(float, box[:4])
+        cells.append({
+            "text": text,
+            "confidence": scores[index] if index < len(scores) else 0.0,
+            "box": [left, top, right, bottom],
+            "centerY": (top + bottom) / 2,
+            "height": max(1.0, bottom - top),
+        })
+    if not cells:
+        return [{"text": text, "cells": [{"text": text, "confidence": scores[index] if index < len(scores) else 0.0}]}
+                for index, text in enumerate(texts)]
+
+    threshold = max(8.0, median(cell["height"] for cell in cells) * 0.65)
+    grouped: list[list[dict[str, object]]] = []
+    for cell in sorted(cells, key=lambda item: (item["centerY"], item["box"][0])):
+        target = next((row for row in reversed(grouped)
+                       if abs(cell["centerY"] - sum(item["centerY"] for item in row) / len(row)) <= threshold), None)
+        if target is None:
+            grouped.append([cell])
+        else:
+            target.append(cell)
+
+    rows: list[dict[str, object]] = []
+    for row in grouped:
+        ordered = sorted(row, key=lambda item: item["box"][0])
+        public_cells = [{"text": item["text"], "confidence": item["confidence"], "box": item["box"]}
+                        for item in ordered]
+        rows.append({
+            "text": " ".join(item["text"] for item in ordered),
+            "confidence": sum(item["confidence"] for item in ordered) / len(ordered),
+            "cells": public_cells,
+        })
+    return rows
 
 
 @app.get("/health")
@@ -54,8 +112,10 @@ async def extract(file: UploadFile = File(...)) -> dict[str, object]:
             payload = document.get("res", document)
             texts = [str(value).strip() for value in payload.get("rec_texts", []) if str(value).strip()]
             scores = [float(value) for value in payload.get("rec_scores", [])]
-            all_text.extend(texts)
-            pages.append({"page": page_number, "lines": texts, "confidence": scores})
+            boxes = payload.get("rec_boxes") or payload.get("dt_polys") or []
+            rows = _rows(texts, scores, boxes)
+            all_text.extend(str(row["text"]) for row in rows)
+            pages.append({"page": page_number, "lines": texts, "confidence": scores, "rows": rows})
 
         return {
             "text": "\n".join(all_text),

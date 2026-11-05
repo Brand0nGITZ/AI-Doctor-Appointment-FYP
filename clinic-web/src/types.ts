@@ -69,7 +69,7 @@ export interface QueueAppointment {
   doctorName: string; date: string; startTime: string; endTime: string;
   bookingSource: 'ONLINE' | 'WALK_IN'; visitReason: string; queueNumber: number;
   status: 'PENDING_REVIEW' | 'WAITING' | 'IN_CONSULTATION' | 'COMPLETED' | 'REJECTED' | 'CANCELLED';
-  reviewReason?: string; attendanceCheckedInAt?: string;
+  reviewReason?: string; attendanceCheckedInAt?: string; createdAt?: string; updatedAt?: string;
 }
 
 export interface AttendanceCheckInResult {

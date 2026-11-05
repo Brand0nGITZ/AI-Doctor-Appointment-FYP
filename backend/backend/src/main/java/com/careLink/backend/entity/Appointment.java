@@ -88,6 +88,7 @@ public class Appointment {
     public String getStatus() { return status; }
     public Instant getArrivalTime() { return arrivalTime; }
     public Instant getCreatedAt() { return createdAt; }
+    public Instant getUpdatedAt() { return updatedAt; }
     public Instant getReviewedAt() { return reviewedAt; }
     public String getReviewReason() { return reviewReason; }
     public Instant getAttendanceQrIssuedAt() { return attendanceQrIssuedAt; }

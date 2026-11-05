@@ -45,6 +45,7 @@ class TreatmentServiceTest {
         appointment = new Appointment(clinic, patient, null, doctor, "Dr. Daniel Lee", LocalDate.of(2026, 9, 6),
                 LocalTime.of(10, 0), LocalTime.of(10, 15), "ONLINE", "Fever", 1, null);
         appointment.approve(user);
+        appointment.checkIn(user, java.time.Instant.now());
         when(appointments.findByIdAndClinicIdAndDoctorStaffId(appointment.getId(), clinic.getId(), doctor.getId()))
                 .thenReturn(Optional.of(appointment));
     }
@@ -144,6 +145,9 @@ class TreatmentServiceTest {
         assertEquals(appointment.getId(), catalog.patients().getFirst().appointmentId());
         assertEquals(appointment.getDate(), catalog.patients().getFirst().appointmentDate());
         assertEquals(appointment.getVisitReason(), catalog.patients().getFirst().visitReason());
+        assertTrue(catalog.medications().size() >= 10);
+        assertTrue(catalog.medications().stream().anyMatch(medication -> "OMEP20".equals(medication.code())));
+        assertTrue(catalog.medications().stream().anyMatch(medication -> medication.dosages().size() >= 4));
     }
 
     private TreatmentRequest request(List<PrescriptionRequest> prescriptions) {

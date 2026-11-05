@@ -31,7 +31,7 @@ public class DoctorDashboardService {
         List<AppointmentResponse> rows = appointments
                 .findByClinicIdAndDoctorStaffIdAndDateAndStatusInOrderByStartTimeAsc(member.getClinic().getId(), member.getId(), selected,
                         List.of("WAITING", "IN_CONSULTATION", "COMPLETED"))
-                .stream().map(AppointmentResponse::from).toList();
+                .stream().filter(this::visibleInDoctorQueue).map(AppointmentResponse::from).toList();
         AppointmentResponse current = rows.stream().filter(a -> "IN_CONSULTATION".equals(a.status())).findFirst().orElse(null);
         return new DoctorDashboardResponse(member.getId(), member.getUser().getFullName(), member.getClinic().getName(),
                 selected, rows.size(), rows.stream().filter(a -> "WAITING".equals(a.status())).count(),
@@ -44,6 +44,9 @@ public class DoctorDashboardService {
         Appointment appointment = appointments.findByIdAndClinicIdAndDoctorStaffId(
                         appointmentId, member.getClinic().getId(), member.getId())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Assigned appointment was not found."));
+        if ("ONLINE".equals(appointment.getBookingSource()) && appointment.getAttendanceCheckedInAt() == null)
+            throw new ApiException(HttpStatus.CONFLICT,
+                    "The patient must complete attendance check-in before consultation can start.");
         boolean anotherCurrent = appointments.findByClinicIdAndDoctorStaffIdAndDateAndStatusInOrderByStartTimeAsc(
                         member.getClinic().getId(), member.getId(), appointment.getDate(), List.of("IN_CONSULTATION"))
                 .stream().anyMatch(current -> !current.getId().equals(appointmentId));
@@ -51,5 +54,11 @@ public class DoctorDashboardService {
         try { appointment.startConsultation(); }
         catch (IllegalStateException exception) { throw new ApiException(HttpStatus.CONFLICT, exception.getMessage()); }
         return dashboard(principal, appointment.getDate());
+    }
+
+    private boolean visibleInDoctorQueue(Appointment appointment) {
+        return !"WAITING".equals(appointment.getStatus())
+                || !"ONLINE".equals(appointment.getBookingSource())
+                || appointment.getAttendanceCheckedInAt() != null;
     }
 }

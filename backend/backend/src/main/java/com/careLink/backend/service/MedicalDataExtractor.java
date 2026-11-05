@@ -1,6 +1,7 @@
 package com.careLink.backend.service;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -12,6 +13,34 @@ import tools.jackson.databind.node.ObjectNode;
 
 @Component
 public class MedicalDataExtractor {
+    private record LabTest(String name, String... aliases) {}
+
+    private static final List<LabTest> LAB_TESTS = List.of(
+            new LabTest("Haemoglobin", "haemoglobin", "hemoglobin", "hb"),
+            new LabTest("Red blood cells", "red blood cell", "rbc"),
+            new LabTest("Haematocrit", "haematocrit", "hematocrit", "hct", "pcv"),
+            new LabTest("Mean corpuscular volume", "mcv", "mean corpuscular volume"),
+            new LabTest("Mean corpuscular haemoglobin concentration", "mchc", "mean corpuscular haemoglobin concentration"),
+            new LabTest("Mean corpuscular haemoglobin", "mch", "mean corpuscular haemoglobin"),
+            new LabTest("Red cell distribution width", "rdw", "red cell distribution width"),
+            new LabTest("Platelets", "platelet count", "platelets"),
+            new LabTest("White blood cells", "white blood cell total", "white blood cells", "wbc"),
+            new LabTest("Neutrophils", "neutrophils"),
+            new LabTest("Lymphocytes", "lymphocytes"),
+            new LabTest("Monocytes", "monocytes"),
+            new LabTest("Eosinophils", "eosinophils"),
+            new LabTest("Basophils", "basophils"),
+            new LabTest("Serum iron", "serum iron"),
+            new LabTest("Glucose", "glucose"),
+            new LabTest("HbA1c", "hba1c", "hb a1c"),
+            new LabTest("Total cholesterol", "total cholesterol"),
+            new LabTest("HDL cholesterol", "hdl cholesterol", "hdl"),
+            new LabTest("LDL cholesterol", "ldl cholesterol", "ldl"),
+            new LabTest("Triglycerides", "triglycerides"));
+    private static final Pattern CELL_VALUE = Pattern.compile(
+            "^\\s*([<>]?\\d+(?:\\.\\d+)?)\\s*([a-zA-Zµμ%][a-zA-Z0-9µμ/%^.-]*)?\\s*$");
+    private static final Pattern CELL_RANGE = Pattern.compile(
+            "^\\s*([<>]?\\d+(?:\\.\\d+)?)\\s*[-–]\\s*([<>]?\\d+(?:\\.\\d+)?)\\s*$");
     private static final Pattern LAB_VALUE = Pattern.compile(
             "(?i)^\\s*([a-z][a-z0-9 ()'.,/-]{1,60}?)\\s*[:=]?\\s*([<>]?\\d+(?:\\.\\d+)?)"
                     + "\\s*([a-zµμ%][a-z0-9µμ/%^.-]*)?"
@@ -39,13 +68,90 @@ public class MedicalDataExtractor {
         result.put("schemaVersion", 1);
         result.put("category", category);
         ArrayNode values = result.putArray("values");
-        if ("Lab results".equals(category)) extractLabValues(text, values);
-        result.set("ocr", parseOcrData(ocrData));
+        JsonNode parsedOcr = parseOcrData(ocrData);
+        if ("Lab results".equals(category)) {
+            extractStructuredLabValues(parsedOcr, values);
+            if (values.isEmpty()) extractLabValues(text, values);
+        }
+        result.set("ocr", parsedOcr);
         try {
             return json.writeValueAsString(result);
         } catch (Exception exception) {
             throw new IllegalStateException("Extracted medical data could not be serialized.", exception);
         }
+    }
+
+    private void extractStructuredLabValues(JsonNode ocr, ArrayNode values) {
+        JsonNode pages = ocr.path("pages");
+        if (!pages.isArray()) return;
+        for (JsonNode page : pages) {
+            JsonNode rows = page.path("rows");
+            if (!rows.isArray()) continue;
+            for (JsonNode row : rows) extractStructuredRow(row, values);
+        }
+    }
+
+    private void extractStructuredRow(JsonNode row, ArrayNode values) {
+        JsonNode cells = row.path("cells");
+        if (!cells.isArray()) return;
+        LabTest matched = null;
+        int nameIndex = -1;
+        for (int index = 0; index < cells.size() && matched == null; index++) {
+            String cell = normalizeName(cells.get(index).path("text").asText());
+            for (LabTest test : LAB_TESTS) {
+                boolean aliasMatch = java.util.Arrays.stream(test.aliases())
+                        .map(this::normalizeName)
+                        .anyMatch(alias -> cell.equals(alias) || cell.contains(alias));
+                if (aliasMatch) {
+                    matched = test;
+                    nameIndex = index;
+                    break;
+                }
+            }
+        }
+        if (matched == null || containsValue(values, matched.name())) return;
+
+        Matcher valueMatch = null;
+        int valueIndex = -1;
+        for (int index = nameIndex + 1; index < cells.size(); index++) {
+            Matcher candidate = CELL_VALUE.matcher(cells.get(index).path("text").asText());
+            if (candidate.matches()) {
+                valueMatch = candidate;
+                valueIndex = index;
+                break;
+            }
+        }
+        if (valueMatch == null) return;
+
+        String unit = valueMatch.group(2);
+        String referenceRange = null;
+        for (int index = valueIndex + 1; index < cells.size(); index++) {
+            String cellText = cells.get(index).path("text").asText().trim();
+            Matcher range = CELL_RANGE.matcher(cellText);
+            if (range.matches()) {
+                referenceRange = range.group(1) + "-" + range.group(2);
+                break;
+            }
+            if (unit == null && cellText.matches("(?i)^[a-zµμ%][a-z0-9µμ/%^.-]*$")) unit = cellText;
+        }
+
+        ObjectNode value = values.addObject();
+        value.put("name", matched.name());
+        value.put("value", valueMatch.group(1));
+        if (unit != null) value.put("unit", unit);
+        if (referenceRange != null) value.put("referenceRange", referenceRange);
+        double confidence = cells.get(valueIndex).path("confidence").asDouble(row.path("confidence").asDouble(0));
+        if (confidence > 0) value.put("confidence", Math.round(confidence * 100));
+        applyCalculatedFlag(value);
+    }
+
+    private boolean containsValue(ArrayNode values, String name) {
+        for (JsonNode value : values) if (name.equalsIgnoreCase(value.path("name").asText())) return true;
+        return false;
+    }
+
+    private String normalizeName(String value) {
+        return value.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
     }
 
     private void extractLabValues(String text, ArrayNode values) {

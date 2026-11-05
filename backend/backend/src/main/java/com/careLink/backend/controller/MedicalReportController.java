@@ -30,8 +30,10 @@ public class MedicalReportController {
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     public MedicalReportResponse upload(@AuthenticationPrincipal ClinicPrincipal principal,
-            @RequestPart MultipartFile file, @RequestParam String title, @RequestParam String provider,
-            @RequestParam LocalDate reportDate, @RequestParam String category,
+            @RequestPart MultipartFile file, @RequestParam(required = false) String title,
+            @RequestParam(required = false) String provider,
+            @RequestParam(required = false) LocalDate reportDate,
+            @RequestParam(required = false) String category,
             @RequestParam(defaultValue = "false") boolean consentToProcess) {
         return service.upload(principal, file, title, provider, reportDate, category, consentToProcess);
     }

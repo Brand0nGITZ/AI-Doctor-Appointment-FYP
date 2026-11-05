@@ -7,6 +7,7 @@ class ExtractedMedicalValue {
     this.unit,
     this.referenceRange,
     this.flag,
+    this.confidence,
   });
 
   final String name;
@@ -14,6 +15,13 @@ class ExtractedMedicalValue {
   final String? unit;
   final String? referenceRange;
   final String? flag;
+  final int? confidence;
+
+  String get displayValue => '$value${unit == null ? '' : ' $unit'}';
+  String get comparisonKey =>
+      name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+  double? get numericValue =>
+      double.tryParse(value.replaceAll(RegExp(r'[^0-9.\-]'), ''));
 
   factory ExtractedMedicalValue.fromJson(Map<String, dynamic> json) =>
       ExtractedMedicalValue(
@@ -22,6 +30,7 @@ class ExtractedMedicalValue {
         unit: json['unit'] as String?,
         referenceRange: json['referenceRange'] as String?,
         flag: json['flag'] as String?,
+        confidence: (json['confidence'] as num?)?.round(),
       );
 }
 

@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:patient_app/features/booking/data/booking_service.dart';
 import 'package:patient_app/features/booking/domain/booking_models.dart';
 import 'package:patient_app/features/booking/presentation/appointment_flow_screens.dart';
@@ -51,5 +52,89 @@ void main() {
     expect(find.text('Clinic check-in QR'), findsOneWidget);
     expect(find.byType(AlertDialog), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('rejected appointment only offers a return to home',
+      (tester) async {
+    const appointment = AppointmentDraft(
+      doctor: DoctorOption.sarah,
+      dateLabel: 'Thu, 5 Nov',
+      timeLabel: '2:45 AM',
+      reason: 'Consultation',
+      appointmentId: 'rejected-appointment-id',
+      status: 'REJECTED',
+      decisionMessage: 'busy',
+      attendanceQrState: 'UNAVAILABLE',
+      attendanceQrMessage: 'Attendance QR is unavailable for this appointment.',
+    );
+    final router = GoRouter(
+      initialLocation: '/appointments/details',
+      routes: [
+        GoRoute(
+          path: '/home',
+          builder: (context, state) =>
+              const Scaffold(body: Text('Patient home')),
+        ),
+        GoRoute(
+          path: '/appointments/details',
+          builder: (context, state) => AppointmentDetailsScreen(
+            appointment: appointment,
+            service: _ApprovedBookingService(appointment),
+          ),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Back to home'), findsOneWidget);
+    expect(find.text('Reschedule appointment'), findsNothing);
+    expect(find.text('Cancel appointment'), findsNothing);
+
+    await tester.ensureVisible(find.text('Back to home'));
+    await tester.tap(find.text('Back to home'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Patient home'), findsOneWidget);
+  });
+
+  testWidgets('appointment details back button falls back to home',
+      (tester) async {
+    const appointment = AppointmentDraft(
+      doctor: DoctorOption.sarah,
+      dateLabel: 'Thu, 5 Nov',
+      timeLabel: '2:45 AM',
+      reason: 'Consultation',
+      appointmentId: 'rejected-appointment-id',
+      status: 'REJECTED',
+    );
+    final router = GoRouter(
+      initialLocation: '/appointments/details',
+      routes: [
+        GoRoute(
+          path: '/home',
+          builder: (context, state) =>
+              const Scaffold(body: Text('Patient home')),
+        ),
+        GoRoute(
+          path: '/appointments/details',
+          builder: (context, state) => AppointmentDetailsScreen(
+            appointment: appointment,
+            service: _ApprovedBookingService(appointment),
+          ),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Patient home'), findsOneWidget);
   });
 }

@@ -27,6 +27,10 @@ String apiError(Object error) {
     };
   }
   if (error is DioException) {
+    if (error.type == DioExceptionType.receiveTimeout ||
+        error.type == DioExceptionType.sendTimeout) {
+      return 'The server is taking longer than expected. Please wait, then check whether the request completed before trying again.';
+    }
     final data = error.response?.data;
     if (data is Map && data['message'] is String) {
       return data['message'] as String;

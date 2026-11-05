@@ -86,6 +86,10 @@ public class TreatmentService {
     private void apply(Treatment treatment, TreatmentRequest request, ClinicStaff doctor, Appointment appointment) {
         if (!"WAITING".equals(appointment.getStatus()) && !"IN_CONSULTATION".equals(appointment.getStatus()))
             throw new ApiException(HttpStatus.CONFLICT, "This appointment is not available for consultation.");
+        if ("WAITING".equals(appointment.getStatus()) && "ONLINE".equals(appointment.getBookingSource())
+                && appointment.getAttendanceCheckedInAt() == null)
+            throw new ApiException(HttpStatus.CONFLICT,
+                    "The patient must complete attendance check-in before treatment can be recorded.");
         applyDetails(treatment, request, doctor, appointment);
         if ("WAITING".equals(appointment.getStatus())) appointment.startConsultation();
         appointment.complete();
@@ -161,10 +165,17 @@ public class TreatmentService {
 
     private static Map<String, TreatmentCatalogResponse.MedicationOption> medicationCatalog() {
         Map<String, TreatmentCatalogResponse.MedicationOption> catalog = new LinkedHashMap<>();
-        add(catalog, "PCM500", "Paracetamol 500 mg", "tablet", "0.50", "1 tablet once daily", "1 tablet twice daily", "1 tablet three times daily");
-        add(catalog, "AMOX500", "Amoxicillin 500 mg", "capsule", "1.20", "1 capsule twice daily", "1 capsule three times daily");
-        add(catalog, "CET10", "Cetirizine 10 mg", "tablet", "0.80", "1 tablet once daily", "1 tablet at night");
-        add(catalog, "IBU400", "Ibuprofen 400 mg", "tablet", "0.90", "1 tablet twice daily after food", "1 tablet three times daily after food");
+        add(catalog, "PCM500", "Paracetamol 500 mg", "tablet", "0.50", "1 tablet when required", "1 tablet once daily", "1 tablet twice daily", "1 tablet three times daily", "2 tablets three times daily");
+        add(catalog, "AMOX500", "Amoxicillin 500 mg", "capsule", "1.20", "1 capsule once daily", "1 capsule twice daily", "1 capsule three times daily");
+        add(catalog, "CET10", "Cetirizine 10 mg", "tablet", "0.80", "1 tablet when required", "1 tablet once daily", "1 tablet at night");
+        add(catalog, "IBU400", "Ibuprofen 400 mg", "tablet", "0.90", "1 tablet when required after food", "1 tablet once daily after food", "1 tablet twice daily after food", "1 tablet three times daily after food");
+        add(catalog, "OMEP20", "Omeprazole 20 mg", "capsule", "1.10", "1 capsule once daily before food", "1 capsule twice daily before food");
+        add(catalog, "MET500", "Metformin 500 mg", "tablet", "0.70", "1 tablet once daily with food", "1 tablet twice daily with food", "1 tablet three times daily with food");
+        add(catalog, "AZI250", "Azithromycin 250 mg", "tablet", "2.20", "1 tablet once daily", "2 tablets once daily");
+        add(catalog, "SALB2", "Salbutamol 2 mg", "tablet", "0.65", "1 tablet twice daily", "1 tablet three times daily");
+        add(catalog, "LOP2", "Loperamide 2 mg", "capsule", "0.75", "1 capsule when required", "1 capsule twice daily", "1 capsule three times daily");
+        add(catalog, "DEXSYP", "Dextromethorphan cough syrup", "5 mL", "0.60", "5 mL three times daily", "10 mL three times daily", "10 mL at night");
+        add(catalog, "ORS", "Oral rehydration salts", "sachet", "1.50", "1 sachet after each loose stool", "1 sachet once daily", "1 sachet twice daily");
         return Collections.unmodifiableMap(catalog);
     }
 
