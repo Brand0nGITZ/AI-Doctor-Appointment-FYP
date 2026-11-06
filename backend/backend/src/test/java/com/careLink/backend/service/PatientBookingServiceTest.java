@@ -44,7 +44,7 @@ class PatientBookingServiceTest {
 
     @BeforeEach
     void activePatient() {
-        when(schedule.allows(any(AppointmentSlot.class))).thenReturn(true);
+        when(schedule.allowed(any(), any(), any())).thenAnswer(call -> call.getArgument(0));
         when(staff.findListedDoctors()).thenReturn(listedDoctors);
         when(doctorProfiles.findByUserIdIn(any())).thenReturn(listedProfiles);
         when(patientRecords.findByAppUserFirebaseUid("patient-uid")).thenReturn(Optional.of(patientRecord));

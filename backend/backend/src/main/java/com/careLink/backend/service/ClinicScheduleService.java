@@ -7,6 +7,7 @@ import com.careLink.backend.repository.*;
 import com.careLink.backend.security.ClinicPrincipal;
 import java.time.*;
 import java.util.*;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -79,9 +80,17 @@ public class ClinicScheduleService {
         return ClinicHours.resolve(clinic, date, exceptions.findByClinicIdAndDate(clinic.getId(), date).orElse(null));
     }
 
+    /** Keeps the slots inside clinic hours. Special hours are read once for the whole range, not once per slot. */
     @Transactional(readOnly = true)
-    public boolean allows(AppointmentSlot slot) {
-        return hours(slot.getClinic(), slot.getDate()).map(range -> range.contains(slot.getStartTime(), slot.getEndTime())).orElse(false);
+    public List<AppointmentSlot> allowed(List<AppointmentSlot> candidates, LocalDate from, LocalDate to) {
+        if (candidates.isEmpty()) return candidates;
+        Set<UUID> clinicIds = candidates.stream().map(slot -> slot.getClinic().getId()).collect(Collectors.toSet());
+        Map<ClinicDate, ClinicScheduleException> special = exceptions.findByClinicIdInAndDateBetween(clinicIds, from, to).stream()
+                .collect(Collectors.toMap(value -> new ClinicDate(value.getClinic().getId(), value.getDate()), value -> value));
+        return candidates.stream().filter(slot -> ClinicHours
+                        .resolve(slot.getClinic(), slot.getDate(), special.get(new ClinicDate(slot.getClinic().getId(), slot.getDate())))
+                        .map(range -> range.contains(slot.getStartTime(), slot.getEndTime())).orElse(false))
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -91,4 +100,6 @@ public class ClinicScheduleService {
         if (!hours.get().contains(start, end)) throw new ApiException(HttpStatus.CONFLICT,
                 "Choose a time within clinic operating hours: " + hours.get().start() + "–" + hours.get().end() + ".");
     }
+
+    private record ClinicDate(UUID clinicId, LocalDate date) {}
 }

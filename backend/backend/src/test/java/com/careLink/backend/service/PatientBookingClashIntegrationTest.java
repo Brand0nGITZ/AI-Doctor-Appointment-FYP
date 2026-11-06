@@ -125,7 +125,7 @@ class PatientBookingClashIntegrationTest {
 
     @Test
     void doctorListAndDoctorSlotsUseTheRealQueries() {
-        when(schedule.allows(any(AppointmentSlot.class))).thenReturn(true);
+        when(schedule.allowed(any(), any(), any())).thenAnswer(call -> call.getArgument(0));
         Clinic clinic = clinic();
         String id = UUID.randomUUID().toString();
         AppUser user = users.save(new AppUser(id, id + "@example.com", "Dr. Listed", "+6012"));

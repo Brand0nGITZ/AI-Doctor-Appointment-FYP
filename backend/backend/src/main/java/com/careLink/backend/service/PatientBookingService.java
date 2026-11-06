@@ -79,9 +79,9 @@ public class PatientBookingService {
                                                Long triageSessionId) {
         requirePatient(principal);
         DateRange range = validRange(from, to);
-        Map<UUID, List<AppointmentSlot>> openSlots = slots.findAvailableForPatients(
-                        range.from(), range.to(), range.today(), range.now())
-                .stream().filter(schedule::allows).filter(slot -> slot.getDoctorStaff() != null)
+        Map<UUID, List<AppointmentSlot>> openSlots = schedule.allowed(slots.findAvailableForPatients(
+                        range.from(), range.to(), range.today(), range.now()), range.from(), range.to())
+                .stream().filter(slot -> slot.getDoctorStaff() != null)
                 .collect(Collectors.groupingBy(slot -> slot.getDoctorStaff().getId()));
         List<ClinicStaff> listed = staff.findListedDoctors();
         Map<UUID, DoctorProfile> profiles = doctorProfiles.findByUserIdIn(
@@ -115,8 +115,9 @@ public class PatientBookingService {
     public List<PatientSlotResponse> slots(ClinicPrincipal principal, UUID doctorId, LocalDate from, LocalDate to) {
         requirePatient(principal);
         DateRange range = validRange(from, to);
-        return slots.findAvailableForPatientDoctor(doctorId, range.from(), range.to(), range.today(), range.now())
-                .stream().filter(schedule::allows).map(PatientSlotResponse::from).toList();
+        return schedule.allowed(slots.findAvailableForPatientDoctor(doctorId, range.from(), range.to(), range.today(), range.now()),
+                        range.from(), range.to())
+                .stream().map(PatientSlotResponse::from).toList();
     }
 
     @Transactional

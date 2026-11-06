@@ -43,6 +43,33 @@ class ClinicScheduleServiceTest {
     }
 
     @Test
+    void allowedKeepsOnlySlotsInsideHoursUsingOneLookup() {
+        Clinic neighbour = new Clinic("Neighbour", "REG-2", "+6013", "other@example.com", "Address", "City", "State", "50000",
+                List.of("General Practice"), "Description", clinic.getOperatingHours().replace("Wednesday: 09:00-18:00", "Wednesday: 09:00-17:00"),
+                "clinics/other-uid/credentials/doc.pdf");
+        LocalDate monday = LocalDate.now().with(TemporalAdjusters.next(DayOfWeek.MONDAY));
+        LocalDate tuesday = monday.plusDays(1), wednesday = monday.plusDays(2), saturday = monday.plusDays(5);
+        when(exceptions.findByClinicIdInAndDateBetween(any(), eq(monday), eq(saturday))).thenReturn(List.of(
+                new ClinicScheduleException(clinic, wednesday, false, null, null, "Staff training"),
+                new ClinicScheduleException(clinic, saturday, true, LocalTime.of(10, 0), LocalTime.of(14, 0), "Special clinic")));
+        AppointmentSlot regular = slot(clinic, monday, 10), afterClosing = slot(clinic, monday, 18);
+        AppointmentSlot weeklyClosed = slot(clinic, tuesday, 10), specialClosed = slot(clinic, wednesday, 10);
+        AppointmentSlot otherClinicSameDay = slot(neighbour, wednesday, 10);
+        AppointmentSlot specialOpen = slot(clinic, saturday, 10), outsideSpecialHours = slot(clinic, saturday, 15);
+
+        List<AppointmentSlot> kept = service.allowed(List.of(regular, afterClosing, weeklyClosed, specialClosed,
+                otherClinicSameDay, specialOpen, outsideSpecialHours), monday, saturday);
+
+        assertEquals(List.of(regular, otherClinicSameDay, specialOpen), kept);
+        verify(exceptions, times(1)).findByClinicIdInAndDateBetween(any(), eq(monday), eq(saturday));
+        verify(exceptions, never()).findByClinicIdAndDate(any(), any());
+    }
+
+    private static AppointmentSlot slot(Clinic owner, LocalDate date, int hour) {
+        return new AppointmentSlot(owner, date, LocalTime.of(hour, 0), LocalTime.of(hour, 30), "Dr. Lee", 1, "Consultation", true);
+    }
+
+    @Test
     void dateCannotBeClosedWhileItHasABookedSlot() {
         LocalDate date = LocalDate.now().plusDays(2);
         AppointmentSlot booked = new AppointmentSlot(clinic, date, LocalTime.of(9, 0), LocalTime.of(9, 30),
