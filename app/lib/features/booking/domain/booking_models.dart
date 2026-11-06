@@ -238,6 +238,8 @@ class AppointmentDraft {
         return upcoming ? 'In consultation' : 'Not completed';
       case 'COMPLETED':
         return 'Completed';
+      case 'NO_SHOW':
+        return 'No-show';
       case 'CANCELLED':
         return 'Cancelled';
       case 'REJECTED':

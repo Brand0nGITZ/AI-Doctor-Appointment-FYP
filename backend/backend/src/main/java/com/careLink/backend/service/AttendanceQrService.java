@@ -35,18 +35,15 @@ public class AttendanceQrService {
     private final ClinicAccessService access;
     private final SecretKeySpec key;
     private final Duration checkInEarlyWindow;
-    private final Duration checkInLateWindow;
 
     public AttendanceQrService(AppointmentRepository appointments, ClinicAccessService access,
                                @Value("${carelink.attendance-qr-secret:}") String secret,
-                               @Value("${carelink.attendance-check-in-early-minutes:30}") long earlyMinutes,
-                               @Value("${carelink.attendance-check-in-late-minutes:30}") long lateMinutes) {
+                               @Value("${carelink.attendance-check-in-early-minutes:30}") long earlyMinutes) {
         this.appointments = appointments;
         this.access = access;
         this.key = secret == null || secret.isBlank() ? null
                 : new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
         this.checkInEarlyWindow = Duration.ofMinutes(Math.max(0, earlyMinutes));
-        this.checkInLateWindow = Duration.ofMinutes(Math.max(0, lateMinutes));
     }
 
     public AttendanceQrResponse patientQr(Appointment appointment) {
@@ -66,7 +63,7 @@ public class AttendanceQrService {
             return new AttendanceQrResponse("EXPIRED", null, validFrom, validUntil, null,
                     "The attendance QR is no longer available because the check-in window has ended.");
         return new AttendanceQrResponse("AVAILABLE", payload(appointment), validFrom, validUntil, null,
-                "Show this QR at the clinic from 30 minutes before until 30 minutes after your appointment.");
+                "Show this QR at the clinic from 30 minutes before your appointment until it ends. After that, it is marked as a no-show.");
     }
 
     @Transactional
@@ -79,6 +76,8 @@ public class AttendanceQrService {
                 : findBySignedQr(code, admin.getClinic().getId());
         if (appointment.getAttendanceCheckedInAt() != null)
             throw new ApiException(HttpStatus.CONFLICT, "This patient has already checked in.");
+        if ("NO_SHOW".equals(appointment.getStatus()))
+            throw new ApiException(HttpStatus.GONE, "This appointment was marked as a no-show because check-in closed when the slot ended.");
         if (!"WAITING".equals(appointment.getStatus()) && !"IN_CONSULTATION".equals(appointment.getStatus()))
             throw new ApiException(HttpStatus.CONFLICT, "Attendance is unavailable for the appointment's current status.");
 
@@ -126,9 +125,9 @@ public class AttendanceQrService {
                 .minus(checkInEarlyWindow);
     }
 
+    /** Check-in closes when the slot ends, which is when an unattended booking becomes a no-show. */
     private Instant validUntil(Appointment appointment) {
-        return appointment.getDate().atTime(appointment.getEndTime()).atZone(CLINIC_ZONE).toInstant()
-                .plus(checkInLateWindow);
+        return appointment.getDate().atTime(appointment.getEndTime()).atZone(CLINIC_ZONE).toInstant();
     }
 
     private String displayTime(Instant instant) {

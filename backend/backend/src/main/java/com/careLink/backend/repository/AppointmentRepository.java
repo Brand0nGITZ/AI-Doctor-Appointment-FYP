@@ -1,6 +1,7 @@
 package com.careLink.backend.repository;
 
 import com.careLink.backend.entity.Appointment;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.Collection;
@@ -10,6 +11,7 @@ import java.util.UUID;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -26,6 +28,18 @@ public interface AppointmentRepository extends JpaRepository<Appointment, UUID> 
     List<Appointment> findByClinicIdAndDoctorStaffIdAndDateAndStatusInOrderByStartTimeAsc(UUID clinicId, UUID doctorStaffId,
                                                                                          LocalDate date, Collection<String> statuses);
     Optional<Appointment> findFirstByClinicIdAndPatientReferenceAndDoctorNameAndDate(UUID clinicId, String reference, String doctorName, LocalDate date);
+
+    /**
+     * Online bookings whose slot has ended with no attendance check-in. Walk-ins are excluded because they
+     * arrive in person and never check in, and unapproved requests because they never received a QR.
+     */
+    @Modifying
+    @Query("""
+            update Appointment a set a.status = 'NO_SHOW', a.updatedAt = :now
+            where a.status = 'WAITING' and a.bookingSource = 'ONLINE' and a.attendanceCheckedInAt is null
+              and (a.date < :today or (a.date = :today and a.endTime < :time))
+            """)
+    int markMissedAsNoShow(@Param("today") LocalDate today, @Param("time") LocalTime time, @Param("now") Instant now);
 
     /** Upcoming online bookings that belong to a patient app account, for the reminder scheduler. */
     @Query("""

@@ -14,11 +14,12 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 class AttendanceQrServiceTest {
     AppointmentRepository appointments = mock(AppointmentRepository.class);
     ClinicAccessService access = mock(ClinicAccessService.class);
-    AttendanceQrService service = new AttendanceQrService(appointments, access, "test-attendance-secret", 30, 30);
+    AttendanceQrService service = new AttendanceQrService(appointments, access, "test-attendance-secret", 30);
     ClinicPrincipal principal = new ClinicPrincipal("admin-uid", "clinic@example.com");
     Clinic clinic = new Clinic("Clinic", "REG-QR", "+6012", "clinic@example.com", "Address", "City", "State",
             "50000", List.of("General Practice"), null, "Mon-Fri", "credential.pdf");
@@ -69,7 +70,7 @@ class AttendanceQrServiceTest {
     private Appointment dueNow() {
         LocalDateTime now = LocalDateTime.now(ZoneId.of("Asia/Kuala_Lumpur"));
         Appointment appointment = new Appointment(clinic, patient, null, null, "Dr. Lee", now.toLocalDate(), now.toLocalTime(),
-                now.toLocalTime(), "ONLINE", "Consultation", 1, null);
+                LocalTime.MAX, "ONLINE", "Consultation", 1, null);
         appointment.approve(adminUser);
         return appointment;
     }
@@ -134,7 +135,7 @@ class AttendanceQrServiceTest {
     }
 
     @Test
-    void qrWindowStartsThirtyMinutesBeforeAndEndsThirtyMinutesAfterSlot() {
+    void qrWindowStartsThirtyMinutesBeforeAndEndsWhenTheSlotEnds() {
         LocalDate date = LocalDate.now().plusDays(1);
         Appointment appointment = appointment(date, LocalTime.of(10, 0), LocalTime.of(10, 20));
         appointment.approve(adminUser);
@@ -142,7 +143,32 @@ class AttendanceQrServiceTest {
         var qr = service.patientQr(appointment);
 
         assertEquals(date.atTime(9, 30).atZone(ZoneId.of("Asia/Kuala_Lumpur")).toInstant(), qr.validFrom());
-        assertEquals(date.atTime(10, 50).atZone(ZoneId.of("Asia/Kuala_Lumpur")).toInstant(), qr.validUntil());
+        assertEquals(date.atTime(10, 20).atZone(ZoneId.of("Asia/Kuala_Lumpur")).toInstant(), qr.validUntil());
+    }
+
+    @Test
+    void checkInIsRefusedOnceTheSlotHasEnded() {
+        Appointment appointment = appointment(LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur")).minusDays(1), LocalTime.of(8, 0), LocalTime.of(8, 20));
+        appointment.approve(adminUser);
+        manualCodeFinds(appointment);
+
+        ApiException error = assertThrows(ApiException.class, () -> service.checkIn(principal, manualCode(appointment)));
+
+        assertEquals(410, error.getStatus().value());
+        assertNull(appointment.getAttendanceCheckedInAt());
+    }
+
+    @Test
+    void aNoShowCannotBeCheckedInAndItsQrIsExpired() {
+        Appointment appointment = appointment(LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur")).minusDays(1), LocalTime.of(8, 0), LocalTime.of(8, 20));
+        appointment.approve(adminUser);
+        ReflectionTestUtils.setField(appointment, "status", "NO_SHOW");
+        manualCodeFinds(appointment);
+
+        ApiException error = assertThrows(ApiException.class, () -> service.checkIn(principal, manualCode(appointment)));
+
+        assertTrue(error.getMessage().contains("no-show"));
+        assertEquals("EXPIRED", service.patientQr(appointment).state());
     }
 
     @Test

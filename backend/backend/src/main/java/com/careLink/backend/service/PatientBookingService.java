@@ -131,7 +131,7 @@ public class PatientBookingService {
                     .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "The symptom assessment was not found."));
             requireBookableTriage(triage);
             Optional<Appointment> existing = appointments.findFirstByTriageConsultationIdAndStatusNotIn(
-                    triage.getId(), List.of("CANCELLED", "REJECTED"));
+                    triage.getId(), List.of("CANCELLED", "REJECTED", "NO_SHOW"));
             if (existing.isPresent()) {
                 Appointment linked = existing.get();
                 // Same request repeated (for example after a dropped connection): return the original booking.

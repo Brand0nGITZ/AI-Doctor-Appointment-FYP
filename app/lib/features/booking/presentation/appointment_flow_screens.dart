@@ -740,7 +740,7 @@ class AppointmentStatusBadge extends StatelessWidget {
       'Pending clinic review' => (const Color(0xFFFFF7E6), const Color(0xFF7A5200)),
       'Confirmed' || 'Checked in' || 'In consultation' =>
         (const Color(0xFFECFDF5), const Color(0xFF166534)),
-      'Missed' || 'Rejected' => (const Color(0xFFFEE2E2), const Color(0xFF991B1B)),
+      'Missed' || 'No-show' || 'Rejected' => (const Color(0xFFFEE2E2), const Color(0xFF991B1B)),
       _ => (const Color(0xFFE9EEF3), const Color(0xFF334155)),
     };
     return CareLinkStatusBadge(

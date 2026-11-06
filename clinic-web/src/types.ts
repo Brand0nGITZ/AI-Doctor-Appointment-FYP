@@ -68,7 +68,7 @@ export interface QueueAppointment {
   id: string; slotId?: string; patientReference: string; patientName: string; phone: string;
   doctorName: string; date: string; startTime: string; endTime: string;
   bookingSource: 'ONLINE' | 'WALK_IN'; visitReason: string; queueNumber: number;
-  status: 'PENDING_REVIEW' | 'WAITING' | 'IN_CONSULTATION' | 'COMPLETED' | 'REJECTED' | 'CANCELLED';
+  status: 'PENDING_REVIEW' | 'WAITING' | 'IN_CONSULTATION' | 'COMPLETED' | 'REJECTED' | 'CANCELLED' | 'NO_SHOW';
   reviewReason?: string; attendanceCheckedInAt?: string; createdAt?: string; updatedAt?: string;
 }
 
