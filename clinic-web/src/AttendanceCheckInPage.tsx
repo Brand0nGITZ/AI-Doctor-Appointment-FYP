@@ -57,7 +57,7 @@ export function AttendanceCheckInPage() {
   function submitManual(event: FormEvent) { event.preventDefault(); void verify(manualCode) }
 
   return <ClinicLayout><section className="attendance-page">
-    <header className="slots-header"><div><span className="eyebrow">Front desk attendance</span><h1>Scan patient attendance QR</h1><p>Approved appointment codes work only during their scheduled consultation time.</p></div></header>
+    <header className="slots-header"><div><span className="eyebrow">Front desk attendance</span><h1>Scan patient attendance QR</h1><p>Approved appointment codes work from 30 minutes before the appointment until it ends. For a 9:00–9:30 AM booking, that is 8:30–9:30 AM.</p></div></header>
     <div className="attendance-grid">
       <section className="attendance-scanner-card">
         <div className={`scanner-preview ${scanning ? 'active' : ''}`}><video ref={videoRef} muted playsInline /><div className="scanner-frame" aria-hidden="true" /><span>{scanning ? 'Point the patient QR at the camera' : 'Camera scanner is stopped'}</span></div>

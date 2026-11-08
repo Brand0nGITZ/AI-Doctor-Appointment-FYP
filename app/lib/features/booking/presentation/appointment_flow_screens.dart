@@ -420,6 +420,16 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
     }
   }
 
+  /// The window comes from the server, so the label always matches what reception accepts.
+  String _checkInWindowLabel() {
+    final from = _appointment.attendanceValidFrom;
+    final until = _appointment.attendanceValidUntil;
+    if (from == null || until == null) {
+      return 'Check in from 30 minutes before your appointment until it ends.';
+    }
+    return 'Check-in open ${clinicTimeLabel(from)} – ${clinicTimeLabel(until)}';
+  }
+
   void _showQr(BuildContext context) {
     final payload = _appointment.attendanceQrPayload;
     if (payload == null) return;
@@ -447,7 +457,7 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
                   style: GoogleFonts.inter(
                       fontSize: 18, fontWeight: FontWeight.w700)),
               const SizedBox(height: 8),
-              Text('Valid only during ${_appointment.timeLabel}',
+              Text(_checkInWindowLabel(),
                   textAlign: TextAlign.center, style: _body14),
             ],
           ),

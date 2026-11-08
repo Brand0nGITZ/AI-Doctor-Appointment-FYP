@@ -247,6 +247,14 @@ const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 String appointmentDateLabel(DateTime date) =>
     '${_weekdays[date.weekday - 1]}, ${date.day} ${_months[date.month - 1]}';
 
+/// Shows a server time in Malaysia time (UTC+8, no daylight saving), whatever
+/// time zone the phone is set to.
+String clinicTimeLabel(DateTime instant) {
+  final local = instant.toUtc().add(const Duration(hours: 8));
+  return appointmentTimeLabel(
+      '${local.hour}:${local.minute.toString().padLeft(2, '0')}');
+}
+
 String appointmentTimeLabel(String value) {
   final parts = value.split(':');
   final hour = int.parse(parts[0]);

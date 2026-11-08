@@ -25,7 +25,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    const appointment = AppointmentDraft(
+    final appointment = AppointmentDraft(
       doctor: DoctorOption.sarah,
       dateLabel: 'Mon, 2 Nov',
       timeLabel: '2:20 AM - 2:50 AM',
@@ -36,6 +36,9 @@ void main() {
           'carelink-attendance|1|fce5ceb9-1894-44d5-b236-75cc7713c625|1793560000000|test-signature',
       attendanceQrState: 'AVAILABLE',
       attendanceQrMessage: 'Show this QR at the clinic.',
+      // A 9:00-9:30 AM booking in Malaysia: check-in opens at 8:30 and closes at 9:30.
+      attendanceValidFrom: DateTime.utc(2026, 11, 2, 0, 30),
+      attendanceValidUntil: DateTime.utc(2026, 11, 2, 1, 30),
     );
 
     await tester.pumpWidget(MaterialApp(
@@ -50,6 +53,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Clinic check-in QR'), findsOneWidget);
+    expect(find.text('Check-in open 8:30 AM – 9:30 AM'), findsOneWidget);
     expect(find.text("Can't scan? Give reception this code:"), findsOneWidget);
     expect(find.byType(SelectableText), findsOneWidget);
     expect(find.byType(AlertDialog), findsOneWidget);
