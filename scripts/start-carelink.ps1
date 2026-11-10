@@ -151,11 +151,17 @@ if (-not (Get-DotEnvValue $backendEnv "STRIPE_SECRET_KEY") -or -not (Get-DotEnvV
 } elseif (-not $stripe) {
     Write-Host "[MISSING] Stripe CLI (winget install Stripe.StripeCli); online payments will not be confirmed." -ForegroundColor Red
 } else {
-    Start-LoggedProcess "Stripe webhook forwarding" $stripe @(
-        "listen",
-        "--events", "checkout.session.completed,checkout.session.async_payment_succeeded",
-        "--forward-to", "localhost:8080/api/v1/payments/stripe/webhook"
-    ) $root "stripe"
+    # Windows Smart App Control can block the unsigned Stripe CLI. Warn and
+    # keep starting the portal and app instead of stopping here.
+    try {
+        Start-LoggedProcess "Stripe webhook forwarding" $stripe @(
+            "listen",
+            "--events", "checkout.session.completed,checkout.session.async_payment_succeeded",
+            "--forward-to", "localhost:8080/api/v1/payments/stripe/webhook"
+        ) $root "stripe"
+    } catch {
+        Write-Host "[BLOCKED] Stripe CLI could not start ($($_.Exception.Message)); online payments will not be confirmed." -ForegroundColor Red
+    }
 }
 
 # Clinic/admin web portal
