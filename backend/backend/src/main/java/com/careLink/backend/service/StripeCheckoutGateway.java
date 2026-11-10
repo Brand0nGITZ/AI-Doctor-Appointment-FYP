@@ -37,7 +37,6 @@ public class StripeCheckoutGateway {
         SessionCreateParams params = SessionCreateParams.builder()
                 .setMode(SessionCreateParams.Mode.PAYMENT)
                 .addAllowedPaymentMethodType(SessionCreateParams.AllowedPaymentMethodType.CARD)
-                .addAllowedPaymentMethodType(SessionCreateParams.AllowedPaymentMethodType.FPX)
                 .setSuccessUrl(successUrl)
                 .setCancelUrl(cancelUrl)
                 .setClientReferenceId(invoice.getId().toString())

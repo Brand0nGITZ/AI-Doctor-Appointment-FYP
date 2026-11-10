@@ -32,8 +32,8 @@ class _InvoiceDetailsScreenState extends State<InvoiceDetailsScreen> {
     setState(() => _starting = true);
     try {
       final checkoutUrl = await _service.startCheckout(invoice.id);
-      // Stripe's hosted page opens in an in-app browser tab; card or FPX
-      // details are entered on Stripe, never in this app.
+      // Stripe's hosted page opens in an in-app browser tab; card details
+      // are entered on Stripe, never in this app.
       final opened =
           await launchUrl(checkoutUrl, mode: LaunchMode.inAppBrowserView);
       if (!mounted) return;
@@ -122,7 +122,7 @@ class _InvoiceDetailsScreenState extends State<InvoiceDetailsScreen> {
                 ),
               ),
               Text(
-                'Pay securely with card or FPX online banking on Stripe. '
+                'Pay securely by card on Stripe. '
                 'Test mode: no real money is charged. '
                 'You can also pay at the clinic counter.',
                 textAlign: TextAlign.center,
