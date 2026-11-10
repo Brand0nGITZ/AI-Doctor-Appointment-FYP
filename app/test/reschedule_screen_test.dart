@@ -114,7 +114,7 @@ void main() {
         reason: 'only the same doctor\'s times are offered');
     expect(find.text('Change doctor'), findsNothing);
     expect(service.movedTo, 'next-monday');
-    expect(find.text('Appointment moved. The clinic will review the new time.'),
+    expect(find.text('Appointment moved. Your new time is confirmed.'),
         findsOneWidget);
     expect(find.text('Reschedule appointment'), findsOneWidget);
   });

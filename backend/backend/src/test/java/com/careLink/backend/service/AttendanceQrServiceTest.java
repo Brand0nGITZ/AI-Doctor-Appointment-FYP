@@ -38,7 +38,7 @@ class AttendanceQrServiceTest {
 
     @Test
     void pendingAppointmentDoesNotExposeQrPayload() {
-        Appointment appointment = appointment(LocalDate.now(), LocalTime.NOON, LocalTime.of(12, 30));
+        Appointment appointment = legacyRequest(LocalDate.now(), LocalTime.NOON, LocalTime.of(12, 30));
         var qr = service.patientQr(appointment);
         assertEquals("PENDING_APPROVAL", qr.state());
         assertNull(qr.payload());
@@ -97,7 +97,7 @@ class AttendanceQrServiceTest {
 
     @Test
     void manualCodeCannotCheckInAnUnapprovedAppointment() {
-        Appointment appointment = appointment(LocalDate.now(), LocalTime.NOON, LocalTime.of(12, 30));
+        Appointment appointment = legacyRequest(LocalDate.now(), LocalTime.NOON, LocalTime.of(12, 30));
         manualCodeFinds(appointment);
         ApiException error = assertThrows(ApiException.class, () -> service.checkIn(principal, manualCode(appointment)));
         assertEquals(409, error.getStatus().value());
@@ -176,6 +176,52 @@ class AttendanceQrServiceTest {
         ApiException error = assertThrows(ApiException.class, () -> service.checkIn(principal, "not-a-carelink-code"));
         assertEquals(400, error.getStatus().value());
         assertTrue(error.getMessage().contains("Invalid attendance QR"));
+    }
+
+    /** A request made before instant booking, still waiting for the clinic, so it has no QR yet. */
+    private Appointment legacyRequest(LocalDate date, LocalTime start, LocalTime end) {
+        Appointment appointment = appointment(date, start, end);
+        ReflectionTestUtils.setField(appointment, "status", "PENDING_REVIEW");
+        ReflectionTestUtils.setField(appointment, "attendanceQrIssuedAt", null);
+        return appointment;
+    }
+
+    @Test
+    void aNewBookingHasItsQrStraightAwayWithReadableDetails() {
+        Appointment appointment = appointment(LocalDate.now().plusDays(1), LocalTime.NOON, LocalTime.of(12, 20));
+
+        var qr = service.patientQr(appointment);
+
+        assertEquals("AVAILABLE", qr.state());
+        assertEquals("Patient One", qr.patientName());
+        assertEquals("Clinic", qr.clinicName());
+        assertEquals(qr.payload().substring(qr.payload().lastIndexOf('|') + 1), qr.verificationHash());
+        assertEquals(43, qr.verificationHash().length(), "A base64url HMAC-SHA256 signature is 43 characters.");
+    }
+
+    @Test
+    void theFrontDeskSeesTheSameHashAsThePatientsQr() {
+        Appointment appointment = dueNow();
+        String patientHash = service.patientQr(appointment).verificationHash();
+        manualCodeFinds(appointment);
+
+        var result = service.checkIn(principal, manualCode(appointment));
+
+        assertEquals("Clinic", result.clinicName());
+        assertEquals("Patient One", result.patientName());
+        assertEquals(patientHash, result.verificationHash());
+    }
+
+    @Test
+    void withoutASigningKeyTheQrIsUnavailableInsteadOfFailing() {
+        AttendanceQrService unsigned = new AttendanceQrService(appointments, access, "", 30);
+        Appointment appointment = appointment(LocalDate.now().plusDays(1), LocalTime.NOON, LocalTime.of(12, 20));
+
+        var qr = unsigned.patientQr(appointment);
+
+        assertEquals("UNAVAILABLE", qr.state());
+        assertNull(qr.payload());
+        assertNull(qr.verificationHash());
     }
 
     private Appointment appointment(LocalDate date, LocalTime start, LocalTime end) {

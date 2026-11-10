@@ -3,12 +3,14 @@ import axios from 'axios'
 import { api } from './api'
 import { ClinicLayout } from './ClinicLayout'
 import { WalkInRegistrationModal } from './WalkInRegistrationModal'
+import { BatchSlotModal } from './BatchSlotModal'
 import { useAuth } from './AuthContext'
+import { SLOT_MINUTES, addSlotLength, hoursForDate, hoursLabel, slotStartTimes } from './scheduleHours'
 import type { ApiErrorBody, AppointmentSlot, AppointmentSlotInput, ClinicScheduleException, DoctorAccount, QueueAppointment } from './types'
 
 const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const defaultForm: AppointmentSlotInput = {
-  date: '', startTime: '09:00', endTime: '09:30', doctorId: '', doctorName: '', capacity: 1,
+  date: '', startTime: '09:00', endTime: '09:20', doctorId: '', doctorName: '', capacity: 1,
   appointmentType: 'General consultation', available: true,
 }
 
@@ -39,25 +41,26 @@ function displayTime(value: string) {
   return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${period}`
 }
 
-function slotLengthMinutes(startTime: string, endTime: string) {
-  const [startHour, startMinute] = startTime.split(':').map(Number)
-  const [endHour, endMinute] = endTime.split(':').map(Number)
-  return (endHour * 60 + endMinute) - (startHour * 60 + startMinute)
-}
-
 function errorMessage(caught: unknown) {
   return axios.isAxiosError<ApiErrorBody>(caught) ? caught.response?.data?.message || 'The slot request could not be completed.' : 'The slot request could not be completed.'
 }
 
-function weeklyHoursFor(serialized: string | undefined, date: string) {
-  if (!serialized) return null
-  const day = new Intl.DateTimeFormat('en-US', { weekday: 'long' }).format(new Date(`${date}T00:00:00`))
-  const section = serialized.split(';').find(item => item.trim().toLowerCase().startsWith(`${day.toLowerCase()}:`))
-  if (!section) return null
-  const value = section.slice(section.indexOf(':') + 1).trim()
-  if (value.toLowerCase() === 'closed') return null
-  const [startTime, endTime] = value.split('-').map(item => item.trim())
-  return startTime && endTime ? { startTime, endTime } : null
+/** The reasons a clinic can give when it cancels a booking. Must match AppointmentService.CANCELLATION_REASONS. */
+const CANCELLATION_REASONS = ['Doctor unavailable', 'Clinic emergency closure', 'Staff meeting or training',
+  'Equipment or facility problem', 'Schedule change', 'Other']
+
+/** Clinics may cancel an online booking only until 1 hour before it starts. Returned as "HH:MM". */
+function cancelCutoff(appointment: QueueAppointment) {
+  const [hour, minute] = appointment.startTime.slice(0, 5).split(':').map(Number)
+  const total = hour * 60 + minute - 60
+  return `${String(Math.floor(Math.max(0, total) / 60)).padStart(2, '0')}:${String(Math.max(0, total) % 60).padStart(2, '0')}`
+}
+
+function clinicCancelState(appointment: QueueAppointment): 'open' | 'closed' | 'none' {
+  if ((appointment.status !== 'WAITING' && appointment.status !== 'PENDING_REVIEW') || appointment.attendanceCheckedInAt) return 'none'
+  if (appointment.bookingSource !== 'ONLINE') return 'open'
+  const start = new Date(`${appointment.date}T${appointment.startTime.slice(0, 5)}:00`)
+  return Date.now() < start.getTime() - 60 * 60 * 1000 ? 'open' : 'closed'
 }
 
 export function SlotManagementPage() {
@@ -78,8 +81,10 @@ export function SlotManagementPage() {
   const [form, setForm] = useState<AppointmentSlotInput>({ ...defaultForm, date: selectedDate })
   const [busy, setBusy] = useState(false)
   const [walkInOpen, setWalkInOpen] = useState(false)
+  const [batchOpen, setBatchOpen] = useState(false)
   const [reviewing, setReviewing] = useState<{ appointment: QueueAppointment; action: 'approve' | 'reject' | 'cancel' } | null>(null)
   const [decisionReason, setDecisionReason] = useState('')
+  const [cancelCategory, setCancelCategory] = useState('')
   const range = useMemo(() => monthRange(month), [month])
 
   const loadDoctors = useCallback(async () => {
@@ -138,11 +143,9 @@ export function SlotManagementPage() {
   const orderedDailyAppointments = useMemo(() => [...dailyAppointments].sort((left, right) =>
     left.startTime.localeCompare(right.startTime) || left.queueNumber - right.queueNumber), [dailyAppointments])
   const selectedDateIsPast = selectedDate < todayKey
-  const selectedException = scheduleExceptions.find(item => item.date === selectedDate)
-  const selectedHours = selectedException
-    ? (selectedException.open ? { startTime: selectedException.startTime!, endTime: selectedException.endTime! } : null)
-    : weeklyHoursFor(profile?.operatingHours, selectedDate)
+  const selectedHours = hoursForDate(selectedDate, profile?.operatingHours, profile?.breakHours, scheduleExceptions)
   const selectedDateIsClosed = !selectedHours
+  const formStarts = slotStartTimes(hoursForDate(form.date || selectedDate, profile?.operatingHours, profile?.breakHours, scheduleExceptions))
 
   function changeMonth(offset: number) {
     const next = new Date(month.getFullYear(), month.getMonth() + offset, 1)
@@ -151,17 +154,13 @@ export function SlotManagementPage() {
 
   function openCreate() {
     if (selectedDateIsPast || selectedDateIsClosed) return
-    const startTime = selectedHours.startTime.slice(0, 5)
-    const [hour, minute] = startTime.split(':').map(Number)
-    const endMinutes = hour * 60 + minute + 30
-    const endTime = `${String(Math.floor(endMinutes / 60)).padStart(2, '0')}:${String(endMinutes % 60).padStart(2, '0')}`
-    setSelectedSlot(null); setForm({ ...defaultForm, date: selectedDate, startTime,
-      endTime: endTime <= selectedHours.endTime.slice(0, 5) ? endTime : selectedHours.endTime.slice(0, 5),
+    const startTime = slotStartTimes(selectedHours)[0] || '09:00'
+    setSelectedSlot(null); setForm({ ...defaultForm, date: selectedDate, startTime, endTime: addSlotLength(startTime),
       doctorId: doctors[0]?.staffId || '', doctorName: doctors[0]?.fullName || '' }); setError(''); setMode('create')
   }
   function openEdit(slot: AppointmentSlot) {
     setSelectedSlot(slot)
-    setForm({ date: slot.date, startTime: slot.startTime.slice(0, 5), endTime: slot.endTime.slice(0, 5), doctorId: slot.doctorId || '', doctorName: slot.doctorName, capacity: slot.capacity, appointmentType: slot.appointmentType, available: true })
+    setForm({ date: slot.date, startTime: slot.startTime.slice(0, 5), endTime: slot.endTime.slice(0, 5), doctorId: slot.doctorId || '', doctorName: slot.doctorName, capacity: slot.capacity, appointmentType: slot.appointmentType, available: slot.available })
     setError(''); setMode('edit')
   }
   function openDelete(slot: AppointmentSlot) { setSelectedSlot(slot); setError(''); setMode('delete') }
@@ -170,14 +169,13 @@ export function SlotManagementPage() {
   async function save(event: FormEvent) {
     event.preventDefault()
     if (form.date < todayKey) { setError('Past dates are view-only. Choose today or a future date.'); return }
-    const duration = slotLengthMinutes(form.startTime, form.endTime)
-    if (duration <= 0 || duration > 30) {
-      setError(duration <= 0 ? 'End time must be later than start time.' : 'An appointment slot cannot be longer than 30 minutes.')
+    if (!formStarts.includes(form.startTime)) {
+      setError(formStarts.length ? 'Choose a start time on the hour or half hour, within opening hours and outside lunch.' : 'The clinic is closed on this date.')
       return
     }
     setBusy(true); setError(''); setNotice('')
     try {
-      const publishedSlot = { ...form, available: true }
+      const publishedSlot = { ...form, endTime: addSlotLength(form.startTime) }
       if (mode === 'edit' && selectedSlot) await api.put(`/api/clinic-slots/${selectedSlot.id}`, publishedSlot)
       else await api.post('/api/clinic-slots', publishedSlot)
       setNotice(mode === 'edit' ? 'Slot updated successfully.' : 'Slot created successfully.')
@@ -197,17 +195,20 @@ export function SlotManagementPage() {
   }
 
   function openReview(appointment: QueueAppointment, action: 'approve' | 'reject' | 'cancel') {
-    setReviewing({ appointment, action }); setDecisionReason(''); setError('')
+    setReviewing({ appointment, action }); setDecisionReason(''); setCancelCategory(''); setError('')
   }
 
   async function reviewAppointment() {
     if (!reviewing) return
     const { appointment, action } = reviewing
+    if (action === 'cancel' && !cancelCategory) { setError('Choose a cancellation reason.'); return }
     if (action !== 'approve' && !decisionReason.trim()) { setError('Enter a clear reason for the patient.'); return }
     setBusy(true)
     setError(''); setNotice('')
     try {
-      await api.patch(`/api/appointments/${appointment.id}/${action}`, { reason: decisionReason.trim() })
+      await api.patch(`/api/appointments/${appointment.id}/${action}`, action === 'cancel'
+        ? { category: cancelCategory, reason: decisionReason.trim() }
+        : { reason: decisionReason.trim() })
       setNotice(action === 'approve' ? 'Appointment approved and added to the doctor queue.' : `Appointment ${action === 'reject' ? 'rejected' : 'cancelled'}.`)
       setReviewing(null); setDecisionReason(''); await loadSlots(false)
     } catch (caught) { setError(errorMessage(caught)) }
@@ -220,7 +221,7 @@ export function SlotManagementPage() {
     <section className="slots-page">
       <header className="slots-header">
         <div><h1>Appointment slots</h1><p>Create, edit and remove patient appointment times.</p></div>
-        {!selectedDateIsPast && !selectedDateIsClosed ? <div className="slots-header-actions"><button className="secondary" type="button" onClick={() => setWalkInOpen(true)}>Register walk-in</button><button className="primary add-slot" type="button" onClick={openCreate}><span>+</span> Add slot</button></div> : null}
+        <div className="slots-header-actions">{!selectedDateIsPast && !selectedDateIsClosed ? <button className="secondary" type="button" onClick={() => setWalkInOpen(true)}>Register walk-in</button> : null}<button className="secondary" type="button" onClick={() => { setNotice(''); setBatchOpen(true) }}>Batch create slots</button>{!selectedDateIsPast && !selectedDateIsClosed ? <button className="primary add-slot" type="button" onClick={openCreate}><span>+</span> Add slot</button> : null}</div>
       </header>
       {notice ? <div className="alert success slots-alert">{notice}</div> : null}
       {error && mode === null ? <div className="alert error slots-alert">{error}</div> : null}
@@ -245,10 +246,10 @@ export function SlotManagementPage() {
         <aside className="daily-panel">
           <header><div><span className="eyebrow">Selected date</span><h2>{selectedLabel}</h2></div><strong>{dailyAppointments.length} patient{dailyAppointments.length === 1 ? '' : 's'}</strong></header>
           {loading ? <div className="slot-empty"><span className="slot-loader" />Loading slots…</div>
-            : dailySlots.length === 0 ? <div className="slot-empty"><span className="empty-calendar">□</span><h3>{selectedDateIsPast || selectedDateIsClosed ? 'No slots' : 'No slots yet'}</h3>{selectedDateIsClosed && !selectedDateIsPast ? <p>Clinic closed on this date. Change the schedule from Clinic profile.</p> : !selectedDateIsPast ? <><p>Open {selectedHours?.startTime?.slice(0, 5)}–{selectedHours?.endTime?.slice(0, 5)}. Create availability for this date.</p><button type="button" onClick={openCreate}>+ Add a slot</button></> : null}</div>
+            : dailySlots.length === 0 ? <div className="slot-empty"><span className="empty-calendar">□</span><h3>{selectedDateIsPast || selectedDateIsClosed ? 'No slots' : 'No slots yet'}</h3>{selectedDateIsClosed && !selectedDateIsPast ? <p>Clinic closed on this date. Change the schedule from Clinic profile.</p> : !selectedDateIsPast ? <><p>Open {selectedHours ? hoursLabel(selectedHours) : ''}. Create availability for this date.</p><button type="button" onClick={openCreate}>+ Add a slot</button></> : null}</div>
             : <div className="daily-list">{dailySlots.map(slot => <article className={slot.available ? '' : 'unavailable'} key={slot.id}>
                 <div className="slot-time"><strong>{displayTime(slot.startTime)}</strong><span>to {displayTime(slot.endTime)}</span></div>
-                <div className="slot-details"><strong>{slot.doctorName}</strong><span>{slot.appointmentType}</span><small>{slot.bookedCount}/{slot.capacity} booked · {slot.bookedCount >= slot.capacity ? 'Full' : slot.available ? 'Available' : 'Unavailable'}</small></div>
+                <div className="slot-details"><strong>{slot.doctorName}</strong><span>{slot.appointmentType}</span><small>{slot.bookedCount}/{slot.capacity} booked · {slot.bookedCount >= slot.capacity ? 'Full' : slot.available ? 'Open for booking' : 'Booking blocked'}</small></div>
                 {!selectedDateIsPast && <div className="slot-actions"><button type="button" onClick={() => openEdit(slot)}>Edit</button><button className="danger-text" type="button" onClick={() => openDelete(slot)}>Delete</button></div>}
               </article>)}</div>}
         </aside>
@@ -263,7 +264,11 @@ export function SlotManagementPage() {
               <div className="queue-patient"><strong>{appointment.patientName}</strong><span>{appointment.visitReason}</span></div>
               <div className="queue-doctor"><strong>{appointment.doctorName}</strong><span>{appointment.attendanceCheckedInAt ? '✓ Attendance confirmed' : appointment.bookingSource === 'WALK_IN' ? 'Walk-in' : 'Awaiting QR check-in'}</span></div>
               <span className={`queue-status ${appointment.status.toLowerCase().replaceAll('_', '-')}`}>{appointment.status.replaceAll('_', ' ')}</span>
-              <div className="appointment-review-actions">{appointment.status === 'PENDING_REVIEW' && <><button className="appointment-action approve" type="button" onClick={() => openReview(appointment, 'approve')}>✓ Approve</button><button className="appointment-action reject" type="button" onClick={() => openReview(appointment, 'reject')}>× Reject</button></>}{appointment.status === 'WAITING' && <button className="appointment-action cancel" type="button" onClick={() => openReview(appointment, 'cancel')}>Cancel appointment</button>}</div>
+              <div className="appointment-review-actions">{(() => {
+                const cancel = clinicCancelState(appointment)
+                return cancel === 'open' ? <button className="appointment-action cancel" type="button" onClick={() => openReview(appointment, 'cancel')}>Cancel appointment</button>
+                  : cancel === 'closed' ? <span className="cancel-closed" title="Clinics can only cancel an online booking at least 1 hour before it starts.">Cancellation closed</span> : null
+              })()}</div>
             </article>)}</div>}
       </section>
     </section>
@@ -275,10 +280,11 @@ export function SlotManagementPage() {
         <form className="slot-form" onSubmit={save}>
           <label><span>Date</span><input type="date" required min={todayKey} value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} /></label>
           <label><span>Doctor</span><select required value={form.doctorId} onChange={e => { const doctor = doctors.find(item => item.staffId === e.target.value); setForm({ ...form, doctorId: e.target.value, doctorName: doctor?.fullName || '' }) }}><option value="">Select doctor</option>{doctors.map(doctor => <option key={doctor.staffId} value={doctor.staffId}>{doctor.fullName} — {doctor.speciality}</option>)}</select>{doctors.length === 0 && <small>Create a doctor account first.</small>}</label>
-          <label><span>Start time</span><input type="time" required value={form.startTime} onChange={e => setForm({ ...form, startTime: e.target.value })} /></label>
-          <label><span>End time (maximum 30 minutes)</span><input type="time" required value={form.endTime} onChange={e => setForm({ ...form, endTime: e.target.value })} /></label>
+          <label><span>Start time *</span><select required value={form.startTime} onChange={e => setForm({ ...form, startTime: e.target.value, endTime: addSlotLength(e.target.value) })}>{!formStarts.includes(form.startTime) ? <option value={form.startTime} disabled>{displayTime(form.startTime)} (choose a new time)</option> : null}{formStarts.map(time => <option key={time} value={time}>{displayTime(time)}</option>)}</select><small className="field-helper">On the hour or half hour, outside lunch.</small></label>
+          <label><span>End time</span><input value={displayTime(addSlotLength(form.startTime))} readOnly aria-readonly="true" /><small className="field-helper">Every slot lasts {SLOT_MINUTES} minutes.</small></label>
           <label><span>Appointment type</span><select value={form.appointmentType} onChange={e => setForm({ ...form, appointmentType: e.target.value })}><option>General consultation</option><option>Follow-up</option><option>Health screening</option><option>Vaccination</option><option>Specialist consultation</option></select></label>
-          <p className="live-note">Saved slots are immediately available in the patient booking view.</p>
+          <label className="availability-toggle allow-booking-toggle"><span><strong>Allow booking</strong><small>Untick to block this slot, for example for an emergency or a staff meeting. Patients cannot select it; anyone already booked keeps their appointment.</small></span><input type="checkbox" checked={form.available} onChange={e => setForm({ ...form, available: e.target.checked })} /></label>
+          <p className="live-note">{form.available ? 'Saved slots appear straight away in the patient app.' : 'This slot will be hidden from patients until booking is allowed again.'}</p>
           <footer><button className="secondary" type="button" onClick={closeEditor}>Cancel</button><button className="primary" disabled={busy}>{busy ? 'Saving…' : mode === 'create' ? 'Create slot' : 'Save changes'}</button></footer>
         </form>
       </section>
@@ -296,11 +302,15 @@ export function SlotManagementPage() {
       <section className={`slot-modal appointment-decision-modal ${reviewing.action}`} role="dialog" aria-modal="true" aria-labelledby="appointment-decision-title">
         <header><div><span className="eyebrow">Appointment review</span><h2 id="appointment-decision-title">{reviewing.action === 'approve' ? 'Approve this appointment?' : reviewing.action === 'reject' ? 'Reject this request?' : 'Cancel this appointment?'}</h2></div><button type="button" disabled={busy} onClick={() => setReviewing(null)} aria-label="Close">×</button></header>
         <div className="decision-patient-summary"><span>Q{reviewing.appointment.queueNumber}</span><div><strong>{reviewing.appointment.patientName}</strong><small>{displayTime(reviewing.appointment.startTime)}–{displayTime(reviewing.appointment.endTime)} · {reviewing.appointment.doctorName}</small><p>{reviewing.appointment.visitReason}</p></div></div>
-        {reviewing.action === 'approve' ? <div className="decision-guidance approve">The patient will see the approved status and receive their attendance QR in the mobile app.</div> : <label className="decision-message"><span>Message to patient *</span><textarea autoFocus maxLength={500} required value={decisionReason} onChange={event => { setDecisionReason(event.target.value); setError('') }} placeholder={reviewing.action === 'reject' ? 'Explain why this appointment cannot be accepted and what the patient should do next.' : 'Explain why the confirmed appointment must be cancelled.'} /><small>{decisionReason.length}/500 · This message is shown in the patient app.</small></label>}
+        {reviewing.action === 'approve' ? <div className="decision-guidance approve">The patient will see the approved status and receive their attendance QR in the mobile app.</div> : <>{reviewing.action === 'cancel' ? <>
+          <div className="decision-guidance cancel">The patient is notified in the app with your reason and message. Their slot reopens, and they can book another time from the app. If they paid in advance, arrange the refund at the counter.{reviewing.appointment.bookingSource === 'ONLINE' ? <> Online bookings can only be cancelled until <strong>{displayTime(cancelCutoff(reviewing.appointment))}</strong>, 1 hour before the appointment.</> : null}</div>
+          <label className="decision-message"><span>Cancellation reason *</span><select required value={cancelCategory} onChange={event => { setCancelCategory(event.target.value); setError('') }}><option value="">Choose a reason</option>{CANCELLATION_REASONS.map(reason => <option key={reason} value={reason}>{reason}</option>)}</select></label>
+        </> : null}<label className="decision-message"><span>Message to patient *</span><textarea autoFocus={reviewing.action !== 'cancel'} maxLength={reviewing.action === 'cancel' ? 440 : 500} required value={decisionReason} onChange={event => { setDecisionReason(event.target.value); setError('') }} placeholder={reviewing.action === 'reject' ? 'Explain why this appointment cannot be accepted and what the patient should do next.' : 'For example: The doctor is unavailable due to an emergency. Please book another time in the app.'} /><small>{decisionReason.length}/{reviewing.action === 'cancel' ? 440 : 500} · This message is shown in the patient app.</small></label></>}
         {error ? <div className="alert error">{error}</div> : null}
         <footer><button className="secondary" type="button" disabled={busy} onClick={() => setReviewing(null)}>Go back</button><button className={reviewing.action === 'approve' ? 'primary' : 'danger-button'} type="button" disabled={busy} onClick={() => void reviewAppointment()}>{busy ? 'Saving…' : reviewing.action === 'approve' ? 'Approve appointment' : reviewing.action === 'reject' ? 'Reject appointment' : 'Cancel appointment'}</button></footer>
       </section>
     </div> : null}
+    {batchOpen ? <BatchSlotModal doctors={doctors} initialDate={selectedDate} operatingHours={profile?.operatingHours} breakHours={profile?.breakHours} onClose={() => setBatchOpen(false)} onSaved={() => void loadSlots()} /> : null}
     {walkInOpen ? <WalkInRegistrationModal selectedDate={selectedDate} onClose={() => setWalkInOpen(false)} onSaved={message => { setWalkInOpen(false); setNotice(message); void loadSlots() }} /> : null}
   </ClinicLayout>
 }

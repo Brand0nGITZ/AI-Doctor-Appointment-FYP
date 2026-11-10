@@ -34,10 +34,20 @@ public record AnalyticsDashboardResponse(
         Integer averageWaitMinutes,
         Integer averageConsultationMinutes,
         List<DoctorWorkload> doctorWorkload,
-        List<DiagnosisCount> topDiagnoses
+        List<DiagnosisCount> topDiagnoses,
+        /** First and last hour of the hourly chart: the clinic's earliest opening and latest closing hour. */
+        Integer openingHour,
+        Integer closingHour,
+        /** Appointments that started outside opening hours, so they are not in the hourly chart or the peak. */
+        long outsideHoursAppointments
 ) {
     public record DailyCompleted(LocalDate date, long count) {}
-    public record HourlyDemand(int hour, long appointments, long noShows, long slotsOffered) {}
+    /** {@code lunchBreak} is true when the clinic's lunch break covers this whole hour on at least one weekday. */
+    public record HourlyDemand(int hour, long appointments, long noShows, long slotsOffered, boolean lunchBreak) {
+        public HourlyDemand(int hour, long appointments, long noShows, long slotsOffered) {
+            this(hour, appointments, noShows, slotsOffered, false);
+        }
+    }
     public record WeekdayDemand(String day, long appointments) {}
     public record DoctorWorkload(String doctorName, long appointments, long completed, long noShows) {}
     public record DiagnosisCount(String diagnosis, long count) {}

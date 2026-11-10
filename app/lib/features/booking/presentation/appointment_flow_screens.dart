@@ -275,19 +275,19 @@ class AppointmentBookedScreen extends StatelessWidget {
                 color: Color(0xFF16A34A), size: 40),
           ),
         ),
-        Text('Request sent',
+        Text('Appointment confirmed',
             textAlign: TextAlign.center,
             style: GoogleFonts.outfit(
                 color: AppTheme.textDark,
                 fontSize: 24,
                 fontWeight: FontWeight.w600)),
-        Text('The clinic will review your appointment before it is confirmed.',
+        Text('Your slot is booked. Show your attendance QR at the clinic on the day.',
             textAlign: TextAlign.center, style: _body14),
         const Align(
             child: CareLinkStatusBadge(
-                label: 'Pending clinic review',
-                backgroundColor: Color(0xFFFFF7E6),
-                foregroundColor: Color(0xFF9A6700))),
+                label: 'Confirmed',
+                backgroundColor: Color(0xFFECFDF5),
+                foregroundColor: Color(0xFF166534))),
         CareLinkInfoCard(
           icon: Icons.local_hospital_outlined,
           title: appointment.clinicName,
@@ -436,6 +436,8 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
+        // The details under the QR make it tall, so it scrolls on small phones.
+        scrollable: true,
         title: const Text('Clinic check-in QR'),
         content: SizedBox(
           width: 260,
@@ -456,6 +458,8 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
               SelectableText(_appointment.reference,
                   style: GoogleFonts.inter(
                       fontSize: 18, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 12),
+              _QrDetails(appointment: _appointment),
               const SizedBox(height: 8),
               Text(_checkInWindowLabel(),
                   textAlign: TextAlign.center, style: _body14),
@@ -759,6 +763,58 @@ class AppointmentStatusBadge extends StatelessWidget {
       foregroundColor: foreground,
       height: large ? 60 : 28,
       fontSize: large ? 20 : 12,
+    );
+  }
+}
+
+/// Readable details printed under the attendance QR, so the patient and the
+/// front desk can confirm what the code is for.
+class _QrDetails extends StatelessWidget {
+  const _QrDetails({required this.appointment});
+
+  final AppointmentDraft appointment;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = <(String, String)>[
+      if (appointment.attendancePatientName != null)
+        ('Patient', appointment.attendancePatientName!),
+      ('Clinic', appointment.attendanceClinicName ?? appointment.clinicName),
+      ('Appointment', '${appointment.dateLabel}, ${appointment.timeLabel}'),
+    ];
+    final label = GoogleFonts.inter(fontSize: 12, color: AppTheme.textMuted);
+    final value = GoogleFonts.inter(
+        fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.textDark);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF5F8FA),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final (name, text) in rows)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(width: 92, child: Text(name, style: label)),
+                  Expanded(child: Text(text, style: value)),
+                ],
+              ),
+            ),
+          if (appointment.attendanceHash != null) ...[
+            Text('Verification hash (HMAC-SHA256)', style: label),
+            const SizedBox(height: 2),
+            SelectableText(appointment.attendanceHash!,
+                style: GoogleFonts.robotoMono(
+                    fontSize: 11, color: AppTheme.textDark)),
+          ],
+        ],
+      ),
     );
   }
 }

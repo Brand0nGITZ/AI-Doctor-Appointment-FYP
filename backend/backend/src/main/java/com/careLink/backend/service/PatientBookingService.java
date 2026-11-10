@@ -17,6 +17,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class PatientBookingService {
     private static final ZoneId CLINIC_ZONE = ZoneId.of("Asia/Kuala_Lumpur");
     private static final int MAX_RANGE_DAYS = 93;
+    /** How far ahead patients can book, so clinics have time to enter holidays and special hours. */
+    static final int BOOKING_WINDOW_DAYS = 30;
     private static final int MAX_RECOMMENDED_DOCTORS = 5;
     private static final String GENERAL_PRACTICE = "General Practice";
     /** Older triage sessions stored this label before the specialty list was fixed. */
@@ -283,6 +285,8 @@ public class PatientBookingService {
                 || slot.getDate().isBefore(current.toLocalDate())
                 || (slot.getDate().equals(current.toLocalDate()) && !slot.getStartTime().isAfter(current.toLocalTime())))
             throw new ApiException(HttpStatus.CONFLICT, "That appointment slot is no longer available. Choose another time.");
+        if (slot.getDate().isAfter(current.toLocalDate().plusDays(BOOKING_WINDOW_DAYS)))
+            throw new ApiException(HttpStatus.CONFLICT, "Appointments can be booked up to 30 days ahead. Choose an earlier date.");
         schedule.requireAllows(clinic, slot.getDate(), slot.getStartTime(), slot.getEndTime());
     }
 
@@ -321,7 +325,11 @@ public class PatientBookingService {
     private DateRange validRange(LocalDate from, LocalDate to) {
         ZonedDateTime current = ZonedDateTime.now(CLINIC_ZONE);
         LocalDate effectiveFrom = from == null || from.isBefore(current.toLocalDate()) ? current.toLocalDate() : from;
+        LocalDate lastBookable = current.toLocalDate().plusDays(BOOKING_WINDOW_DAYS);
+        if (effectiveFrom.isAfter(lastBookable))
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Appointments can be booked up to 30 days ahead.");
         LocalDate effectiveTo = to == null ? effectiveFrom.plusDays(30) : to;
+        if (effectiveTo.isAfter(lastBookable)) effectiveTo = lastBookable;
         if (effectiveTo.isBefore(effectiveFrom) || ChronoUnit.DAYS.between(effectiveFrom, effectiveTo) > MAX_RANGE_DAYS)
             throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a valid appointment date range of up to 93 days.");
         return new DateRange(effectiveFrom, effectiveTo, current.toLocalDate(), current.toLocalTime());

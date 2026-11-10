@@ -3,38 +3,15 @@ import axios from 'axios'
 import { api } from './api'
 import { useAuth } from './AuthContext'
 import { ClinicLayout } from './ClinicLayout'
+import { DAYS, dayProblem, hoursProblem, lunchProblem, parseHours, serializeBreaks, serializeHours, timeOptions, type Day, type Hours } from './scheduleHours'
+import { LunchPicker } from './LunchPicker'
 import type { ApiErrorBody, ClinicProfile, ClinicProfileUpdateInput, ClinicScheduleException } from './types'
 
 const SPECIALITIES = [
   'General Practice', 'Paediatrics', "Women's Health", 'Dermatology', 'Cardiology',
   'ENT', 'Orthopaedics', 'Mental Health', 'Chronic Disease Management', 'Vaccination',
 ]
-const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const
-type Day = typeof DAYS[number]
-type Hours = Record<Day, { open: boolean; start: string; end: string }>
-
-function parseHours(value: string): Hours {
-  const result = Object.fromEntries(DAYS.map(day => [day, { open: false, start: '09:00', end: '18:00' }])) as Hours
-  value.split(';').forEach(section => {
-    const separator = section.indexOf(':')
-    if (separator < 0) return
-    const rawDay = section.slice(0, separator).trim()
-    const rawValue = section.slice(separator + 1).trim()
-    const day = DAYS.find(item => item === rawDay)
-    if (!day || !rawValue || rawValue.toLowerCase() === 'closed') return
-    const [start, end] = rawValue.split('-').map(part => part.trim())
-    if (start && end) result[day] = { open: true, start, end }
-  })
-  return result
-}
-
-function serializeHours(hours: Hours) {
-  return DAYS.map(day => `${day}: ${hours[day].open ? `${hours[day].start}-${hours[day].end}` : 'Closed'}`).join('; ')
-}
-
-function timeOptions() {
-  return Array.from({ length: 48 }, (_, index) => `${String(Math.floor(index / 2)).padStart(2, '0')}:${index % 2 ? '30' : '00'}`)
-}
+const EMPTY_EXCEPTION = { date: '', open: false, startTime: '09:00', endTime: '18:00', lunch: false, breakStart: '13:00', breakEnd: '14:00', note: '' }
 
 function localIsoDate(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
@@ -49,24 +26,26 @@ export function ClinicProfilePage() {
   const [saved, setSaved] = useState(false)
   const [busy, setBusy] = useState(false)
   const [exceptions, setExceptions] = useState<ClinicScheduleException[]>([])
-  const [exceptionForm, setExceptionForm] = useState({ date: '', open: false, startTime: '09:00', endTime: '18:00', note: '' })
+  const [exceptionForm, setExceptionForm] = useState(EMPTY_EXCEPTION)
   const [exceptionBusy, setExceptionBusy] = useState(false)
   const [exceptionResult, setExceptionResult] = useState<{ text: string; ok: boolean } | null>(null)
 
   useEffect(() => {
     if (!profile) return
     setForm({ phone: profile.phone, email: profile.email, specialities: profile.specialities,
-      description: profile.description || '', operatingHours: profile.operatingHours })
-    setHours(parseHours(profile.operatingHours))
+      description: profile.description || '', operatingHours: profile.operatingHours, breakHours: profile.breakHours || '' })
+    setHours(parseHours(profile.operatingHours, profile.breakHours))
   }, [profile])
 
-  useEffect(() => {
+  function loadExceptions() {
     const today = localIsoDate()
     const end = new Date(); end.setFullYear(end.getFullYear() + 1)
     api.get<ClinicScheduleException[]>('/api/clinic-schedule-exceptions', { params: { from: today, to: localIsoDate(end) } })
       .then(response => setExceptions(response.data))
       .catch(() => undefined)
-  }, [])
+  }
+
+  useEffect(loadExceptions, [])
 
   function update<K extends keyof ClinicProfileUpdateInput>(key: K, value: ClinicProfileUpdateInput[K]) {
     if (!form) return
@@ -91,17 +70,17 @@ export function ClinicProfilePage() {
     if (!/^\+?60[\d\s-]{8,16}$/.test(form.phone)) nextErrors.phone = 'Use a valid Malaysian phone number beginning with +60.'
     if (!/^\S+@\S+\.\S+$/.test(form.email)) nextErrors.email = 'Enter a valid public email address.'
     if (!form.specialities.length) nextErrors.specialities = 'Select at least one speciality.'
-    const openDays = DAYS.filter(day => hours[day].open)
-    if (!openDays.length) nextErrors.operatingHours = 'Set operating hours for at least one day.'
-    if (openDays.some(day => hours[day].start >= hours[day].end)) nextErrors.operatingHours = 'Closing time must be later than opening time.'
+    const hoursIssue = hoursProblem(hours)
+    if (hoursIssue) nextErrors.operatingHours = hoursIssue
     if (Object.keys(nextErrors).length) { setErrors(nextErrors); return }
     setBusy(true); setErrors({}); setMessage(''); setSaved(false)
     try {
-      const payload = { ...form, operatingHours: serializeHours(hours) }
-      await api.patch<ClinicProfile>('/api/clinics/me', payload)
+      const payload = { ...form, operatingHours: serializeHours(hours), breakHours: serializeBreaks(hours) }
+      const response = await api.patch<ClinicProfile>('/api/clinics/me', payload)
       await refreshProfile()
       setSaved(true)
-      setMessage('Clinic profile updated successfully.')
+      const removed = response.data.slotsRemoved || 0
+      setMessage(`Clinic profile updated successfully.${removed ? ` ${removed} unbooked slot${removed === 1 ? ' was' : 's were'} removed because ${removed === 1 ? 'it' : 'they'} fell outside the new hours or during lunch.` : ''}`)
     } catch (caught) {
       const body = axios.isAxiosError<ApiErrorBody>(caught) ? caught.response?.data : undefined
       setErrors(body?.validationErrors || {})
@@ -111,14 +90,22 @@ export function ClinicProfilePage() {
 
   async function saveException() {
     if (!exceptionForm.date) return
+    if (exceptionForm.open && exceptionForm.startTime >= exceptionForm.endTime) {
+      setExceptionResult({ text: 'Closing time must be later than opening time.', ok: false }); return
+    }
+    const lunchIssue = exceptionForm.open && exceptionForm.lunch ? lunchProblem(exceptionForm.startTime, exceptionForm.endTime, exceptionForm.breakStart, exceptionForm.breakEnd) : ''
+    if (lunchIssue) { setExceptionResult({ text: lunchIssue, ok: false }); return }
     setExceptionBusy(true); setExceptionResult(null)
     try {
+      const withLunch = exceptionForm.open && exceptionForm.lunch
       const payload = { open: exceptionForm.open, startTime: exceptionForm.open ? exceptionForm.startTime : null,
-        endTime: exceptionForm.open ? exceptionForm.endTime : null, note: exceptionForm.note }
+        endTime: exceptionForm.open ? exceptionForm.endTime : null, breakStart: withLunch ? exceptionForm.breakStart : null,
+        breakEnd: withLunch ? exceptionForm.breakEnd : null, note: exceptionForm.note }
       const response = await api.put<ClinicScheduleException>(`/api/clinic-schedule-exceptions/${exceptionForm.date}`, payload)
       setExceptions(current => [...current.filter(item => item.date !== response.data.date), response.data].sort((a, b) => a.date.localeCompare(b.date)))
-      setExceptionForm({ date: '', open: false, startTime: '09:00', endTime: '18:00', note: '' })
-      setExceptionResult({ text: 'Special operating date saved.', ok: true })
+      setExceptionForm(EMPTY_EXCEPTION)
+      const removed = response.data.slotsRemoved || 0
+      setExceptionResult({ text: `Special operating date saved.${removed ? ` ${removed} unbooked slot${removed === 1 ? ' on that date was' : 's on that date were'} removed because ${removed === 1 ? 'it' : 'they'} no longer fit.` : ''}`, ok: true })
     } catch (caught) {
       setExceptionResult({ text: axios.isAxiosError<ApiErrorBody>(caught) ? caught.response?.data?.message || 'Special date could not be saved.' : 'Special date could not be saved.', ok: false })
     } finally { setExceptionBusy(false) }
@@ -155,17 +142,30 @@ export function ClinicProfilePage() {
         <div className="schedule-exception-form">
           <label className="field"><span>Date</span><input type="date" min={localIsoDate()} value={exceptionForm.date} onChange={event => setExceptionForm({ ...exceptionForm, date: event.target.value })} /></label>
           <label className="availability-toggle schedule-open-toggle"><span><strong>Open with specific hours</strong><small>Overrides the normal weekday schedule.</small></span><input type="checkbox" checked={exceptionForm.open} onChange={event => setExceptionForm({ ...exceptionForm, open: event.target.checked })} /></label>
-          {exceptionForm.open ? <><label className="field"><span>Opens</span><input type="time" value={exceptionForm.startTime} onChange={event => setExceptionForm({ ...exceptionForm, startTime: event.target.value })} /></label><label className="field"><span>Closes</span><input type="time" value={exceptionForm.endTime} onChange={event => setExceptionForm({ ...exceptionForm, endTime: event.target.value })} /></label></> : null}
+          {exceptionForm.open ? <><label className="field"><span>Opens</span><select value={exceptionForm.startTime} onChange={event => setExceptionForm({ ...exceptionForm, startTime: event.target.value })}>{timeOptions().map(time => <option key={time}>{time}</option>)}</select></label><label className="field"><span>Closes</span><select value={exceptionForm.endTime} onChange={event => setExceptionForm({ ...exceptionForm, endTime: event.target.value })}>{timeOptions().map(time => <option key={time}>{time}</option>)}</select></label>
+            <div className="field wide special-lunch"><LunchPicker label="Special date" start={exceptionForm.startTime} end={exceptionForm.endTime}
+              value={{ lunch: exceptionForm.lunch, lunchStart: exceptionForm.breakStart, lunchEnd: exceptionForm.breakEnd }}
+              onChange={lunch => setExceptionForm({ ...exceptionForm, lunch: lunch.lunch, breakStart: lunch.lunchStart, breakEnd: lunch.lunchEnd })} />
+              {exceptionForm.lunch && lunchProblem(exceptionForm.startTime, exceptionForm.endTime, exceptionForm.breakStart, exceptionForm.breakEnd) ? <small className="field-error">{lunchProblem(exceptionForm.startTime, exceptionForm.endTime, exceptionForm.breakStart, exceptionForm.breakEnd)}</small> : null}</div></> : null}
           <label className="field wide"><span>Reason or note</span><input maxLength={200} value={exceptionForm.note} onChange={event => setExceptionForm({ ...exceptionForm, note: event.target.value })} placeholder="e.g. Hari Raya public holiday" /></label>
           <button className="secondary" type="button" disabled={exceptionBusy || !exceptionForm.date} onClick={() => void saveException()}>{exceptionBusy ? 'Saving…' : 'Save special date'}</button>
         </div>
         {exceptionResult ? <div className={`alert ${exceptionResult.ok ? 'success' : 'error'}`} role="status">{exceptionResult.text}</div> : null}
-        <div className="schedule-exception-list">{exceptions.length === 0 ? <p>No special dates configured.</p> : exceptions.map(item => <article key={item.date}><div><strong>{new Intl.DateTimeFormat('en-MY', { dateStyle: 'medium' }).format(new Date(`${item.date}T00:00:00`))}</strong><span>{item.open ? `Open ${item.startTime?.slice(0, 5)}–${item.endTime?.slice(0, 5)}` : 'Closed all day'}{item.note ? ` · ${item.note}` : ''}</span></div><button className="schedule-restore-button" type="button" disabled={exceptionBusy} onClick={() => void removeException(item.date)}>Restore regular hours</button></article>)}</div>
+        <div className="schedule-exception-list">{exceptions.length === 0 ? <p>No special dates configured.</p> : exceptions.map(item => <article key={item.date}><div><strong>{new Intl.DateTimeFormat('en-MY', { dateStyle: 'medium' }).format(new Date(`${item.date}T00:00:00`))}</strong><span>{item.open ? `Open ${item.startTime?.slice(0, 5)}–${item.endTime?.slice(0, 5)}${item.breakStart ? `, lunch ${item.breakStart.slice(0, 5)}–${item.breakEnd?.slice(0, 5)}` : ''}` : 'Closed all day'}{item.note ? ` · ${item.note}` : ''}</span></div><button className="schedule-restore-button" type="button" disabled={exceptionBusy} onClick={() => void removeException(item.date)}>Restore regular hours</button></article>)}</div>
       </section>
 
       <section className="profile-card"><div className="card-heading"><div><span className="eyebrow">Availability</span><h2>Services & operating hours</h2></div></div>
+        <p className="profile-note">These weekly hours apply unless a date has special hours. A lunch break lasts 30 minutes to 2 hours inside opening hours, and patients cannot book during it. Saving is refused if an upcoming booking would fall outside the new hours; unbooked slots that no longer fit are removed.</p>
         <div className="speciality-picker"><b>Specialities offered *</b><div className="speciality-chips">{form.specialities.map(item => <button type="button" key={item} onClick={() => toggleSpeciality(item)}>{item}<span>×</span></button>)}<select aria-label="Add speciality" value="" onChange={event => event.target.value && toggleSpeciality(event.target.value)}><option value="">Add speciality</option>{SPECIALITIES.filter(item => !form.specialities.includes(item)).map(item => <option key={item}>{item}</option>)}</select></div>{errors.specialities && <small className="field-error">{errors.specialities}</small>}</div>
-        <div className="hours-table profile-hours">{DAYS.map(day => <div className="hours-row" key={day}><b>{day}</b><label className="availability-toggle"><input type="checkbox" checked={hours[day].open} onChange={event => updateHours(day, { open: event.target.checked })} /><span>Open</span></label>{hours[day].open ? <><select aria-label={`${day} opening time`} value={hours[day].start} onChange={event => updateHours(day, { start: event.target.value })}>{timeOptions().map(time => <option key={time}>{time}</option>)}</select><span>to</span><select aria-label={`${day} closing time`} value={hours[day].end} onChange={event => updateHours(day, { end: event.target.value })}>{timeOptions().map(time => <option key={time}>{time}</option>)}</select></> : null}</div>)}</div>{errors.operatingHours && <small className="field-error">{errors.operatingHours}</small>}
+        <div className="weekly-hours" role="group" aria-label="Weekly operating hours">{DAYS.map(day => { const value = hours[day]; return <div className={`weekly-day ${value.open ? '' : 'closed'}`} key={day}>
+          <b className="weekly-day-name">{day}</b>
+          <label className="day-switch"><input type="checkbox" checked={value.open} onChange={event => updateHours(day, { open: event.target.checked })} /><span>{value.open ? 'Open' : 'Closed'}</span></label>
+          {value.open ? <div className="weekly-day-times">
+            <div className="time-pair"><span className="time-pair-label">Hours</span><select aria-label={`${day} opening time`} value={value.start} onChange={event => updateHours(day, { start: event.target.value })}>{timeOptions().map(time => <option key={time}>{time}</option>)}</select><span>to</span><select aria-label={`${day} closing time`} value={value.end} onChange={event => updateHours(day, { end: event.target.value })}>{timeOptions().map(time => <option key={time}>{time}</option>)}</select></div>
+            <div className="lunch-pair"><LunchPicker label={day} start={value.start} end={value.end} value={value} onChange={lunch => updateHours(day, lunch)} /></div>
+          </div> : <span className="weekly-day-closed">Closed all day</span>}
+          {dayProblem(value) ? <small className="field-error weekly-day-error" role="alert">{dayProblem(value)}</small> : null}
+        </div> })}</div>{errors.operatingHours && <small className="field-error">{errors.operatingHours}</small>}
       </section>
       <div className="profile-actions"><button className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save clinic profile'}</button></div>
     </form>

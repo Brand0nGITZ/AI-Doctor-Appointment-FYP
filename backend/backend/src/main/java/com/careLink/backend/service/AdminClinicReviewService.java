@@ -23,13 +23,21 @@ public class AdminClinicReviewService {
     private final ClinicStaffRepository clinicStaff;
     private final ClinicRepository clinics;
     private final CredentialStorageService storage;
+    private final RegistrationEmailService emails;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public AdminClinicReviewService(AppUserRepository users, ClinicStaffRepository clinicStaff,
-                                    ClinicRepository clinics, CredentialStorageService storage) {
+                                    ClinicRepository clinics, CredentialStorageService storage, RegistrationEmailService emails) {
         this.users = users;
         this.clinicStaff = clinicStaff;
         this.clinics = clinics;
         this.storage = storage;
+        this.emails = emails;
+    }
+
+    public AdminClinicReviewService(AppUserRepository users, ClinicStaffRepository clinicStaff,
+                                    ClinicRepository clinics, CredentialStorageService storage) {
+        this(users, clinicStaff, clinics, storage, null);
     }
 
     @Transactional(readOnly = true)
@@ -74,6 +82,13 @@ public class AdminClinicReviewService {
         Clinic clinic = clinics.findByIdForReview(clinicId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Clinic application was not found."));
         clinic.setVerificationStatus(decision, decision == VerificationStatus.VERIFIED ? null : reason);
+        if (emails != null) {
+            // Email once the decision is saved, so the clinic is never told about a decision that was rolled back.
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override public void afterCommit() { emails.sendStatus(clinic); }
+                    });
+        }
         return AdminClinicApplicationResponse.from(clinic);
     }
 

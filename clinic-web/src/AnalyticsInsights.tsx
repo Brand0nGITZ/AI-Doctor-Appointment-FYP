@@ -1,3 +1,4 @@
+import { BarRows, ColumnChart } from './AnalyticsCharts'
 import type { AnalyticsDashboard } from './types'
 
 const pad = (hour: number) => `${String(hour).padStart(2, '0')}:00`
@@ -26,25 +27,27 @@ function suggestion(data: AnalyticsDashboard) {
   return parts.join(' ')
 }
 
+export function openingHoursLabel(data: AnalyticsDashboard) {
+  return data.openingHour == null || data.closingHour == null ? '' : `${pad(data.openingHour)}–${pad((data.closingHour + 1) % 24)}`
+}
+
 function HourlyChart({ data }: { data: AnalyticsDashboard }) {
-  const max = Math.max(1, ...data.hourlyDemand.map(item => item.appointments))
-  return <div className="hour-chart" role="img" aria-label={`Appointments by hour. Peak time ${peakTimeLabel(data.peakHours)}.`}>
-    {data.hourlyDemand.map(item => {
-      const peak = data.peakHours.includes(item.hour)
-      return <div className={peak ? 'hour-column peak' : 'hour-column'} key={item.hour} tabIndex={0}>
-        <div className="hour-track">
-          {peak ? <span className="hour-value">Peak · {item.appointments}</span> : null}
-          <div className="hour-bar" style={{ height: `${item.appointments / max * 82}%` }} />
-        </div>
-        <span className="hour-label">{pad(item.hour).slice(0, 2)}</span>
-        <div className="hour-tip" role="presentation"><b>{hourLabel(item.hour)}</b>{item.appointments} appointment{item.appointments === 1 ? '' : 's'}<br />{item.slotsOffered} slot{item.slotsOffered === 1 ? '' : 's'} offered<br />{item.noShows} no-show{item.noShows === 1 ? '' : 's'}</div>
-      </div>
-    })}
-  </div>
+  const hasLunch = data.hourlyDemand.some(item => item.lunchBreak)
+  const opening = openingHoursLabel(data)
+  return <ColumnChart
+    ariaLabel={`Appointments by hour of the day. Peak time ${peakTimeLabel(data.peakHours)}.`}
+    yTitle="Number of appointments"
+    xTitle={`Hour of the day${opening ? ` (clinic open ${opening})` : ''}`}
+    legend={[{ label: 'Peak hour', tone: 'peak' }, { label: 'Other hours', tone: 'normal' }, ...(hasLunch ? [{ label: 'Lunch break', tone: 'lunch' as const }] : [])]}
+    valueLabel={bar => bar.tone === 'peak' ? `Peak · ${bar.value}` : null}
+    bars={data.hourlyDemand.map(item => ({
+      key: String(item.hour), label: pad(item.hour).slice(0, 2), value: item.appointments,
+      tone: data.peakHours.includes(item.hour) ? 'peak' : item.lunchBreak ? 'lunch' : 'normal',
+      tip: <><b>{hourLabel(item.hour)}{item.lunchBreak ? ' · lunch' : ''}</b>{item.appointments} appointment{item.appointments === 1 ? '' : 's'}<br />{item.slotsOffered} slot{item.slotsOffered === 1 ? '' : 's'} offered<br />{item.noShows} no-show{item.noShows === 1 ? '' : 's'}</>,
+    }))} />
 }
 
 export function AnalyticsInsights({ data }: { data: AnalyticsDashboard }) {
-  const weekdayMax = Math.max(1, ...data.weekdayDemand.map(item => item.appointments))
   const diagnosisMax = Math.max(1, ...data.topDiagnoses.map(item => item.count))
   return <section className="insights" aria-label="Scheduling insights">
     <div className="insights-heading"><h2>Scheduling insights</h2><p>{suggestion(data)}</p></div>
@@ -60,9 +63,10 @@ export function AnalyticsInsights({ data }: { data: AnalyticsDashboard }) {
     </div>
     <div className="insights-grid">
       <article className="insight-card">
-        <h3>Peak hours</h3><p>Appointments by start time, excluding cancelled and rejected ones. Hover over a bar for details.</p>
+        <h3>Peak hours</h3><p>Appointments by start time within the clinic's opening hours, excluding cancelled and rejected ones. Hover over a bar for details.</p>
         {data.hourlyDemand.length ? <>
           <HourlyChart data={data} />
+          {data.outsideHoursAppointments ? <p className="chart-note">{data.outsideHoursAppointments} appointment{data.outsideHoursAppointments === 1 ? '' : 's'} started outside opening hours (for example walk-ins before opening or bookings made under earlier hours), so {data.outsideHoursAppointments === 1 ? 'it is' : 'they are'} not shown and do not count towards the peak.</p> : null}
           <details className="insight-table-toggle"><summary>View as table</summary><div className="insight-table-scroll"><table className="insight-table">
             <thead><tr><th scope="col">Hour</th><th scope="col">Appointments</th><th scope="col">Slots offered</th><th scope="col">No-shows</th></tr></thead>
             <tbody>{data.hourlyDemand.map(item => <tr key={item.hour}><td>{hourLabel(item.hour)}</td><td>{item.appointments}</td><td>{item.slotsOffered}</td><td>{item.noShows}</td></tr>)}</tbody>
@@ -71,9 +75,8 @@ export function AnalyticsInsights({ data }: { data: AnalyticsDashboard }) {
       </article>
       <article className="insight-card">
         <h3>Busiest days</h3><p>Appointments by day of the week.</p>
-        <div className="demand-day-rows">{data.weekdayDemand.map(item => <div className={data.busiestDays.includes(item.day) ? 'demand-day-row peak' : 'demand-day-row'} key={item.day}>
-          <span>{item.day}</span><div className="outcome-track"><span style={{ width: `${item.appointments / weekdayMax * 100}%` }} /></div><b>{item.appointments}</b>
-        </div>)}</div>
+        <BarRows valueTitle="Number of appointments" legend={[{ label: 'Busiest day', tone: 'peak' }, { label: 'Other days', tone: 'normal' }]}
+          rows={data.weekdayDemand.map(item => ({ key: item.day, label: item.day, value: item.appointments, highlight: data.busiestDays.includes(item.day) }))} />
       </article>
     </div>
     <div className="insights-grid even">

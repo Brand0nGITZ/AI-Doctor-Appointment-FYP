@@ -23,6 +23,8 @@ class AppointmentDecisionAlertsTest {
     @Test
     void rejectionAlertKeepsTheClinicReasonOffTheLockScreen() {
         Appointment appointment = appointment(record);
+        // Only requests made before instant booking can still be rejected.
+        org.springframework.test.util.ReflectionTestUtils.setField(appointment, "status", "PENDING_REVIEW");
         appointment.reject(new AppUser("uid", "clinic@example.com", "Admin", "+6012"), "Patient has heart trouble");
 
         Alert alert = AppointmentDecisionAlerts.alertFor(appointment, Decision.REJECTED).orElseThrow();

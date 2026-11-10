@@ -45,6 +45,17 @@ const dashboard: AnalyticsDashboard = {
 }
 
 describe('exportAnalyticsPdf', () => {
+  it('groups the trend by week and notes visits outside opening hours', async () => {
+    const days = Array.from({ length: 20 }, (_, index) => ({ date: `2026-11-${String(index + 1).padStart(2, '0')}`, count: 1 }))
+
+    await exportAnalyticsPdf({ ...dashboard, dailyCompleted: days, openingHour: 9, closingHour: 17, outsideHoursAppointments: 2 }, 'BrightCare', 'week')
+
+    for (const expected of ['Completed appointments by week', 'Week (Monday to Sunday)', '2–8 Nov', 'Hour of the day (clinic open 09:00–18:00)',
+      '2 appointment(s) started outside opening hours and are not shown in this chart.']) expect(pdf.written).toContain(expected)
+    // The next test counts saved reports from zero.
+    pdf.saved = 0
+  })
+
   it('builds a report with the insights, including when a period has no data', async () => {
     await exportAnalyticsPdf({ ...dashboard, dailyCompleted: Array.from({ length: 60 }, (_, day) => ({ date: `day-${day}`, count: day })) }, 'BrightCare')
     await exportAnalyticsPdf({ ...dashboard, hourlyDemand: [], peakHours: [], busiestDays: [], doctorWorkload: [], topDiagnoses: [] }, 'BrightCare')
@@ -53,7 +64,7 @@ describe('exportAnalyticsPdf', () => {
 
     expect(pdf.saved).toBe(4)
     expect(pdf.written).toContain('No appointments')
-    for (const expected of ['Scheduling insights', 'Appointments by hour', 'Appointments by day', 'Doctor workload', 'Most common diagnoses', 'Daily completed appointments', 'Completed', 'Peak 7', 'Monday', '10:00–11:00', 'Not enough data']) expect(pdf.written).toContain(expected)
+    for (const expected of ['Scheduling insights', 'Appointments by hour', 'Appointments by day', 'Doctor workload', 'Most common diagnoses', 'Completed appointments by day', 'Completed', 'Peak 7', 'Hour of the day', 'Appointments', 'Peak hour', 'Other hours', 'Completed appointments', 'Monday', '10:00–11:00', 'Not enough data']) expect(pdf.written).toContain(expected)
   })
 })
 

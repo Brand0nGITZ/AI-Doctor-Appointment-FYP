@@ -14,6 +14,8 @@ public class ClinicScheduleException {
     @Column(name = "is_open", nullable = false) private boolean open;
     @Column(name = "start_time") private LocalTime startTime;
     @Column(name = "end_time") private LocalTime endTime;
+    @Column(name = "break_start") private LocalTime breakStart;
+    @Column(name = "break_end") private LocalTime breakEnd;
     @Column(length = 200) private String note;
     @Column(name = "created_at", nullable = false) private Instant createdAt;
     @Column(name = "updated_at", nullable = false) private Instant updatedAt;
@@ -27,7 +29,12 @@ public class ClinicScheduleException {
     }
 
     public void update(boolean open, LocalTime startTime, LocalTime endTime, String note) {
+        update(open, startTime, endTime, null, null, note);
+    }
+
+    public void update(boolean open, LocalTime startTime, LocalTime endTime, LocalTime breakStart, LocalTime breakEnd, String note) {
         this.open = open; this.startTime = open ? startTime : null; this.endTime = open ? endTime : null;
+        this.breakStart = open ? breakStart : null; this.breakEnd = open ? breakEnd : null;
         this.note = note == null || note.isBlank() ? null : note.trim(); this.updatedAt = Instant.now();
     }
 
@@ -37,5 +44,7 @@ public class ClinicScheduleException {
     public boolean isOpen() { return open; }
     public LocalTime getStartTime() { return startTime; }
     public LocalTime getEndTime() { return endTime; }
+    public LocalTime getBreakStart() { return breakStart; }
+    public LocalTime getBreakEnd() { return breakEnd; }
     public String getNote() { return note; }
 }

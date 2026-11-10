@@ -14,5 +14,16 @@ public record ClinicRegistrationRequest(
         @NotBlank @Size(max = 20) String postcode,
         @NotEmpty List<@NotBlank @Size(max = 80) String> specialities,
         @Size(max = 2000) String description,
-        @NotBlank @Size(max = 4000) String operatingHours
-) {}
+        @NotBlank @Size(max = 4000) String operatingHours,
+        /** The clinic owner or person in charge, so CareLink can contact them without searching SSM. */
+        @NotBlank(message = "Enter the owner or person in charge.") @Size(max = 150) String ownerName,
+        @NotBlank(message = "Enter the owner's email.") @Email(message = "Enter a valid email for the owner.") @Size(max = 255) String ownerEmail,
+        @NotBlank(message = "Enter the owner's phone number.") @Size(max = 30) String ownerPhone
+) {
+    public ClinicRegistrationRequest(String clinicName, String registrationNumber, String clinicEmail, String phoneNumber,
+                                     String address, String city, String state, String postcode, List<String> specialities,
+                                     String description, String operatingHours) {
+        this(clinicName, registrationNumber, clinicEmail, phoneNumber, address, city, state, postcode, specialities,
+                description, operatingHours, null, null, null);
+    }
+}

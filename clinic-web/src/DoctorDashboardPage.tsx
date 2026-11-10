@@ -30,7 +30,7 @@ export function DoctorDashboardPage() {
   const activeQueue = data?.appointments.filter(item => item.status !== 'COMPLETED') || []
   return <DoctorLayout><section className="doctor-dashboard">
     <span className="eyebrow">Doctor workspace</span><h1>{data ? `Welcome, ${data.doctorName}` : 'Patient queue'}</h1>
-    <p>{data?.clinicName} · Only approved appointments assigned to you are shown.</p>
+    <p>{data?.clinicName} · Only appointments assigned to you are shown, once the patient has checked in or arrived as a walk-in.</p>
     {error && <div className="alert error">{error}</div>}
     <div className="doctor-stats"><article><span>Total today</span><strong>{data?.total ?? '—'}</strong></article><article><span>Waiting</span><strong>{data?.waiting ?? '—'}</strong></article><article><span>Completed</span><strong>{data?.completed ?? '—'}</strong></article></div>
     <section className="current-patient-card"><span className="eyebrow">Current patient</span>{data?.currentPatient ? <><h2>{data.currentPatient.patientName}</h2><p>{data.currentPatient.visitReason}</p><small>Queue {data.currentPatient.queueNumber} · {data.currentPatient.date} at {data.currentPatient.startTime.slice(0, 5)} · {data.currentPatient.phone}</small><button type="button" className="primary" onClick={() => navigate(`/doctor/consultation?appointmentId=${data.currentPatient?.id}`)}>Continue diagnosis & prescription</button></> : <><h2>No consultation in progress</h2><p>Start the next patient from your queue below.</p></>}</section>

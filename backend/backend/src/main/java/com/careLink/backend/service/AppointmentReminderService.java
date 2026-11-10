@@ -63,7 +63,7 @@ public class AppointmentReminderService {
 
     private AppointmentReminder deliver(Appointment appointment, String type, Instant start, Instant now) {
         Duration lead = HOUR_BEFORE.equals(type) ? HOUR_BEFORE_LEAD : DAY_BEFORE_LEAD;
-        // An online booking is only confirmed once the clinic approves it.
+        // Older requests were confirmed when the clinic approved them; newer bookings are confirmed when made.
         Instant confirmedAt = appointment.getReviewedAt() == null ? appointment.getCreatedAt() : appointment.getReviewedAt();
         if (confirmedAt.isAfter(start.minus(lead))) {
             return new AppointmentReminder(appointment, type, SKIPPED, "Confirmed after the reminder time.");

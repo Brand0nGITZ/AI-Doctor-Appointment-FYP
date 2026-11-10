@@ -39,6 +39,9 @@ void main() {
       // A 9:00-9:30 AM booking in Malaysia: check-in opens at 8:30 and closes at 9:30.
       attendanceValidFrom: DateTime.utc(2026, 11, 2, 0, 30),
       attendanceValidUntil: DateTime.utc(2026, 11, 2, 1, 30),
+      attendancePatientName: 'Siti Aminah',
+      attendanceClinicName: 'Amy Family',
+      attendanceHash: 'test-signature',
     );
 
     await tester.pumpWidget(MaterialApp(
@@ -54,8 +57,14 @@ void main() {
 
     expect(find.text('Clinic check-in QR'), findsOneWidget);
     expect(find.text('Check-in open 8:30 AM – 9:30 AM'), findsOneWidget);
+    expect(find.text('Siti Aminah'), findsOneWidget);
+    expect(find.text('Amy Family'), findsOneWidget);
+    expect(find.text('Mon, 2 Nov, 2:20 AM - 2:50 AM'), findsOneWidget);
+    expect(find.text('Verification hash (HMAC-SHA256)'), findsOneWidget);
+    expect(find.text('test-signature'), findsOneWidget);
     expect(find.text("Can't scan? Give reception this code:"), findsOneWidget);
-    expect(find.byType(SelectableText), findsOneWidget);
+    // The backup reference and the verification hash can both be copied.
+    expect(find.byType(SelectableText), findsNWidgets(2));
     expect(find.byType(AlertDialog), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

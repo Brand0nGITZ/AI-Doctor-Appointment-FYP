@@ -21,6 +21,8 @@ public class Clinic {
     @Column(nullable = false, columnDefinition = "text") private String specialities;
     @Column(columnDefinition = "text") private String description;
     @Column(name = "operating_hours", nullable = false, columnDefinition = "text") private String operatingHours;
+    /** Weekly lunch breaks in the same "Monday: 13:00-14:00; ..." format as operatingHours. Null means no breaks. */
+    @Column(name = "break_hours", columnDefinition = "text") private String breakHours;
     @Column(nullable = false, length = 50) private String timezone;
     @Enumerated(EnumType.STRING)
     @Column(name = "verification_status", nullable = false, length = 20) private VerificationStatus verificationStatus;
@@ -28,6 +30,17 @@ public class Clinic {
     @Column(name = "credential_object_path", nullable = false, columnDefinition = "text") private String credentialObjectPath;
     @Column(name = "practice_licence_object_path", columnDefinition = "text") private String practiceLicenceObjectPath;
     @Column(name = "is_active", nullable = false) private boolean active;
+    /** The clinic owner or person in charge, recorded at registration so no registry search is needed. */
+    @Column(name = "owner_name", length = 150) private String ownerName;
+    @Column(name = "owner_email", length = 255) private String ownerEmail;
+    @Column(name = "owner_phone", length = 30) private String ownerPhone;
+    /** The system's own check of the uploaded documents: RUNNING, PASSED, FAILED or UNAVAILABLE. */
+    @Column(name = "auto_check_status", length = 20) private String autoCheckStatus;
+    /** One finding per line, e.g. "SSM number matches the form". */
+    @Column(name = "auto_check_notes", columnDefinition = "text") private String autoCheckNotes;
+    /** JSON of the fields read from the SSM certificate. */
+    @Column(name = "ssm_details", columnDefinition = "text") private String ssmDetails;
+    @Column(name = "auto_checked_at") private Instant autoCheckedAt;
     @Column(name = "created_at", nullable = false) private Instant createdAt;
     @Column(name = "updated_at", nullable = false) private Instant updatedAt;
 
@@ -76,6 +89,11 @@ public class Clinic {
     public List<String> getSpecialities() { return specialities == null || specialities.isBlank() ? List.of() : Arrays.asList(specialities.split(",")); }
     public String getDescription() { return description; }
     public String getOperatingHours() { return operatingHours; }
+    public String getBreakHours() { return breakHours; }
+    public void updateBreakHours(String breakHours) {
+        this.breakHours = breakHours == null || breakHours.isBlank() ? null : breakHours.trim();
+        this.updatedAt = Instant.now();
+    }
     public String getCredentialObjectPath() { return credentialObjectPath; }
     public String getPracticeLicenceObjectPath() { return practiceLicenceObjectPath; }
     public VerificationStatus getVerificationStatus() { return verificationStatus; }
@@ -93,6 +111,50 @@ public class Clinic {
         this.operatingHours = operatingHours.trim();
         this.updatedAt = Instant.now();
     }
+    public String getOwnerName() { return ownerName; }
+    public String getOwnerEmail() { return ownerEmail; }
+    public String getOwnerPhone() { return ownerPhone; }
+    public String getAutoCheckStatus() { return autoCheckStatus; }
+    public String getAutoCheckNotes() { return autoCheckNotes; }
+    public String getSsmDetails() { return ssmDetails; }
+    public Instant getAutoCheckedAt() { return autoCheckedAt; }
+
+    public void recordOwner(String name, String email, String phone) {
+        this.ownerName = blankToNull(name);
+        this.ownerEmail = email == null || email.isBlank() ? null : email.trim().toLowerCase();
+        this.ownerPhone = blankToNull(phone);
+        this.updatedAt = Instant.now();
+    }
+
+    public void correctRegistrationNumber(String registrationNumber) {
+        this.registrationNumber = registrationNumber;
+        this.updatedAt = Instant.now();
+    }
+
+    public void startAutomaticCheck() {
+        this.autoCheckStatus = "RUNNING";
+        this.updatedAt = Instant.now();
+    }
+
+    public void recordAutomaticCheck(String status, String notes, String ssmDetails) {
+        this.autoCheckStatus = status;
+        this.autoCheckNotes = notes;
+        this.ssmDetails = ssmDetails;
+        this.autoCheckedAt = Instant.now();
+        this.updatedAt = this.autoCheckedAt;
+    }
+
+    /** New documents from a clinic asked for more information; either may be kept as it was. */
+    public void replaceCredentials(String credentialObjectPath, String practiceLicenceObjectPath) {
+        if (credentialObjectPath != null) this.credentialObjectPath = credentialObjectPath;
+        if (practiceLicenceObjectPath != null) this.practiceLicenceObjectPath = practiceLicenceObjectPath;
+        this.verificationStatus = VerificationStatus.PENDING;
+        this.rejectionReason = null;
+        this.updatedAt = Instant.now();
+    }
+
+    private static String blankToNull(String value) { return value == null || value.isBlank() ? null : value.trim(); }
+
     public void setVerificationStatus(VerificationStatus status, String rejectionReason) {
         this.verificationStatus = status;
         this.rejectionReason = rejectionReason;

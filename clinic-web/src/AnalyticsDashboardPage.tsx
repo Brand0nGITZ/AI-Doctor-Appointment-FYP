@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import axios from 'axios'
 import { api } from './api'
 import { AnalyticsInsights } from './AnalyticsInsights'
+import { ColumnChart } from './AnalyticsCharts'
+import { GROUPING_LABEL, defaultGrouping, groupTrend, type TrendGrouping } from './analyticsTrend'
 import { ClinicLayout } from './ClinicLayout'
 import { useAuth } from './AuthContext'
 import { exportAnalyticsCsv, exportAnalyticsPdf } from './analyticsExport'
@@ -29,13 +31,14 @@ export function AnalyticsDashboardPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [exporting, setExporting] = useState<'pdf' | 'csv' | ''>('')
+  const [grouping, setGrouping] = useState<TrendGrouping | null>(null)
 
   async function exportReport(format: 'pdf' | 'csv') {
     if (!data) return
     setExporting(format); setError('')
     try {
       if (format === 'csv') exportAnalyticsCsv(data, profile?.name || 'Clinic')
-      else await exportAnalyticsPdf(data, profile?.name || 'Clinic')
+      else await exportAnalyticsPdf(data, profile?.name || 'Clinic', trendGrouping)
     } catch {
       setError(`The ${format.toUpperCase()} report could not be generated.`)
     } finally { setExporting('') }
@@ -52,16 +55,9 @@ export function AnalyticsDashboardPage() {
 
   useEffect(() => { void load() }, [load])
 
-  const chart = useMemo(() => {
-    const points = data?.dailyCompleted || []
-    const max = Math.max(1, ...points.map(point => point.count))
-    return points.map((point, index) => ({
-      ...point,
-      x: points.length === 1 ? 50 : (index / (points.length - 1)) * 100,
-      y: 92 - (point.count / max) * 76,
-    }))
-  }, [data])
-  const polyline = chart.map(point => `${point.x},${point.y}`).join(' ')
+  // Grouping follows the length of the range until staff pick one themselves.
+  const trendGrouping = grouping || defaultGrouping(data?.dailyCompleted.length || 0)
+  const trend = useMemo(() => groupTrend(data?.dailyCompleted || [], trendGrouping), [data, trendGrouping])
   const outcomeMax = Math.max(1, data?.appointments || 0)
 
   return <ClinicLayout><section className="analytics-page">
@@ -87,15 +83,15 @@ export function AnalyticsDashboardPage() {
       </div>
       <div className="analytics-grid">
         <article className="analytics-card trend-card">
-          <header><div><h2>Appointment trend</h2><p>Daily completed appointments</p></div><span>{range.from} — {range.to}</span></header>
-          <div className="trend-chart" aria-label="Daily completed appointments chart">
-            {chart.length ? <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img">
-              <line x1="0" y1="92" x2="100" y2="92" className="chart-axis" />
-              <polyline points={polyline} className="chart-line" />
-              {chart.map(point => <circle key={point.date} cx={point.x} cy={point.y} r="1.4"><title>{point.date}: {point.count} completed</title></circle>)}
-            </svg> : null}
-            <div className="chart-labels"><span>{chart.at(0)?.date || range.from}</span><span>{chart.at(-1)?.date || range.to}</span></div>
-          </div>
+          <header><div><h2>Appointment trend</h2><p>Completed appointments per {trendGrouping}</p></div>
+            <div className="trend-grouping" role="group" aria-label="Group the trend by">{(['day', 'week', 'month'] as TrendGrouping[]).map(option => <button key={option} type="button" aria-pressed={trendGrouping === option} className={trendGrouping === option ? 'active' : ''} onClick={() => setGrouping(option)}>{option[0].toUpperCase() + option.slice(1)}</button>)}</div></header>
+          {trend.length ? <ColumnChart
+            ariaLabel={`Completed appointments per ${trendGrouping}, ${range.from} to ${range.to}`}
+            yTitle="Completed appointments"
+            xTitle={`${GROUPING_LABEL[trendGrouping]}, ${range.from} to ${range.to}`}
+            legend={[{ label: 'Completed appointments', tone: 'normal' }]}
+            bars={trend.map(bucket => ({ key: bucket.from, label: bucket.label, value: bucket.count,
+              tip: <><b>{bucket.label}</b>{bucket.count} completed</> }))} /> : <div className="insight-empty">No completed appointments in this period.</div>}
         </article>
         <article className="analytics-card outcomes-card">
           <header><div><h2>Appointment outcomes</h2><p>Current status breakdown</p></div></header>

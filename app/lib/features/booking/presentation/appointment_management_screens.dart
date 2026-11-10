@@ -58,7 +58,7 @@ class _RescheduleAppointmentScreenState
       context.go('/appointments/details', extra: updated);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Appointment moved. The clinic will review the new time.'),
+          content: Text('Appointment moved. Your new time is confirmed.'),
         ),
       );
     } catch (error) {
@@ -193,8 +193,8 @@ class _RescheduleAppointmentScreenState
         const SizedBox(height: 12),
         const _NoticeCard(
           title: 'Your current slot is still reserved',
-          body: 'It only changes when you confirm. The clinic then reviews '
-              'the new time, and your attendance QR returns once it is approved.',
+          body: 'It only changes when you confirm. The new time is confirmed '
+              'straight away, and you get a new attendance QR for it.',
           background: Color(0xFFFFFBEB),
           titleColor: Color(0xFFB45309),
         ),

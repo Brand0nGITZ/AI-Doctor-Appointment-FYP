@@ -40,17 +40,17 @@ describe('ClinicAppointmentNotifications', () => {
     const range = apiMocks.get.mock.calls[0][1].params
     const rangeDays = (new Date(range.to).getTime() - new Date(range.from).getTime()) / 86_400_000
     expect(rangeDays).toBeLessThanOrEqual(93)
-    expect(screen.queryByText('Appointment request')).toBeNull()
+    expect(screen.queryByText('New booking')).toBeNull()
 
     fireEvent.focus(window)
 
     expect(await screen.findByText('Appointment cancellation')).toBeTruthy()
-    expect(screen.getByText('Appointment request')).toBeTruthy()
-    expect(screen.getByText('An appointment request was made for 08/11/2026.')).toBeTruthy()
+    expect(screen.getByText('New booking')).toBeTruthy()
+    expect(screen.getByText('A new appointment was booked for 08/11/2026.')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss cancellation from Aisha Rahman' }))
     expect(screen.queryByText('Appointment cancellation')).toBeNull()
-    expect(screen.getByText('Appointment request')).toBeTruthy()
+    expect(screen.getByText('New booking')).toBeTruthy()
   })
 
   it('shows a recent request when the dashboard opens after the booking was made', async () => {
@@ -58,7 +58,7 @@ describe('ClinicAppointmentNotifications', () => {
 
     render(<ClinicAppointmentNotifications clinicId="clinic-1" />)
 
-    expect(await screen.findByText('Appointment request')).toBeTruthy()
-    expect(screen.getByText('An appointment request was made for 08/11/2026.')).toBeTruthy()
+    expect(await screen.findByText('New booking')).toBeTruthy()
+    expect(screen.getByText('A new appointment was booked for 08/11/2026.')).toBeTruthy()
   })
 })

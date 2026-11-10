@@ -36,11 +36,11 @@ class AppointmentSlotServiceTest {
     }
 
     @Test
-    void rejectsSlotsLongerThanThirtyMinutes() {
-        AppointmentSlotRequest request = request("Dr. Aisha Rahman", LocalTime.of(9, 0), LocalTime.of(9, 31));
+    void rejectsSlotsLongerThanTwentyMinutes() {
+        AppointmentSlotRequest request = request("Dr. Aisha Rahman", LocalTime.of(9, 0), LocalTime.of(9, 30));
         ApiException error = assertThrows(ApiException.class, () -> service.create(principal, request));
         assertEquals(400, error.getStatus().value());
-        assertTrue(error.getMessage().contains("30 minutes"));
+        assertTrue(error.getMessage().contains("20 minutes"));
     }
 
     @Test
@@ -55,12 +55,12 @@ class AppointmentSlotServiceTest {
     @Test
     void rejectsOverlappingSlotForSameDoctor() {
         when(slots.hasOverlap(any(), any(), eq("Dr. Daniel Lee"), any(), any(), any())).thenReturn(true);
-        AppointmentSlotRequest request = request("Dr. Daniel Lee", LocalTime.of(10, 0), LocalTime.of(10, 30));
+        AppointmentSlotRequest request = request("Dr. Daniel Lee", LocalTime.of(10, 0), LocalTime.of(10, 20));
         ApiException error = assertThrows(ApiException.class, () -> service.create(principal, request));
         assertEquals(409, error.getStatus().value());
-        assertTrue(error.getMessage().contains("15-minute buffer"));
+        assertTrue(error.getMessage().contains("10-minute buffer"));
         verify(slots).hasOverlap(clinic.getId(), request.date(), "Dr. Daniel Lee",
-                LocalTime.of(9, 45), LocalTime.of(10, 45), new UUID(0L, 0L));
+                LocalTime.of(9, 50), LocalTime.of(10, 30), new UUID(0L, 0L));
     }
 
     @Test
@@ -80,7 +80,7 @@ class AppointmentSlotServiceTest {
     void newSlotsAlwaysAllowOnePatientEvenIfClientSendsAnotherCapacity() {
         when(slots.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        var created = service.create(principal, request("Dr. Daniel Lee", LocalTime.of(11, 0), LocalTime.of(11, 30)));
+        var created = service.create(principal, request("Dr. Daniel Lee", LocalTime.of(11, 0), LocalTime.of(11, 20)));
 
         assertEquals(1, created.capacity());
     }

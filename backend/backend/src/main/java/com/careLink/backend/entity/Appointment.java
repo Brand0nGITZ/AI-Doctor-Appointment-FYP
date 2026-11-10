@@ -51,12 +51,16 @@ public class Appointment {
         this.doctorStaff = doctorStaff;
         this.doctorName = doctorName.trim(); this.date = date; this.startTime = startTime; this.endTime = endTime;
         this.bookingSource = bookingSource; this.visitReason = visitReason.trim(); this.queueNumber = queueNumber;
-        this.status = "ONLINE".equals(bookingSource) ? "PENDING_REVIEW" : "WAITING";
+        // Booking an open slot confirms it straight away; online patients get their attendance QR at once.
+        this.status = "WAITING";
         this.arrivalTime = arrivalTime; this.createdAt = Instant.now(); this.updatedAt = this.createdAt;
+        if ("ONLINE".equals(bookingSource)) this.attendanceQrIssuedAt = this.createdAt;
     }
 
     public void linkTriage(AiConsultation consultation) { this.triageConsultation = consultation; }
+    /** Only requests made before instant booking still need approval; approving a confirmed booking changes nothing. */
     public void approve(AppUser reviewer) {
+        if ("WAITING".equals(status) && attendanceQrIssuedAt != null) return;
         requireStatus("PENDING_REVIEW"); this.status = "WAITING"; reviewedBy = reviewer; reviewedAt = Instant.now();
         attendanceQrIssuedAt = reviewedAt; updatedAt = reviewedAt;
     }
@@ -66,12 +70,12 @@ public class Appointment {
     public void startConsultation() {
         requireStatus("WAITING"); this.status = "IN_CONSULTATION"; consultationStartedAt = Instant.now(); updatedAt = consultationStartedAt;
     }
-    /** The clinic approved the old time, so the new one needs its own review and the old attendance QR stops working. */
+    /** The new time is confirmed at once. A fresh attendance QR is issued, so the QR for the old time stops working. */
     public void moveTo(AppointmentSlot newSlot, int newQueueNumber) {
         slot = newSlot; doctorStaff = newSlot.getDoctorStaff(); doctorName = newSlot.getDoctorName();
         date = newSlot.getDate(); startTime = newSlot.getStartTime(); endTime = newSlot.getEndTime();
-        queueNumber = newQueueNumber; status = "PENDING_REVIEW"; reviewReason = null; reviewedAt = null;
-        reviewedBy = null; attendanceQrIssuedAt = null; updatedAt = Instant.now();
+        queueNumber = newQueueNumber; status = "WAITING"; reviewReason = null; reviewedAt = null;
+        reviewedBy = null; updatedAt = Instant.now(); attendanceQrIssuedAt = updatedAt;
     }
     public void complete() { this.status = "COMPLETED"; this.consultationCompletedAt = Instant.now(); this.updatedAt = Instant.now(); }
     public void cancel() { this.status = "CANCELLED"; this.updatedAt = Instant.now(); }

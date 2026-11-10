@@ -202,6 +202,9 @@ class AppointmentDraft {
     this.checkedInAt,
     this.decisionMessage,
     this.upcoming = true,
+    this.attendancePatientName,
+    this.attendanceClinicName,
+    this.attendanceHash,
   });
 
   final DoctorOption doctor;
@@ -220,6 +223,12 @@ class AppointmentDraft {
   final DateTime? attendanceValidUntil;
   final DateTime? checkedInAt;
   final String? decisionMessage;
+
+  /// Readable details shown beside the attendance QR. [attendanceHash] is the
+  /// HMAC-SHA256 signature inside the QR, which reception also sees on check-in.
+  final String? attendancePatientName;
+  final String? attendanceClinicName;
+  final String? attendanceHash;
 
   /// False once the visit is over, cancelled, rejected or missed. The backend
   /// decides this, so a wrong phone clock cannot change it.

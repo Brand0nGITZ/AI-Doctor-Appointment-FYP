@@ -10,6 +10,7 @@ import { TreatmentManagementPage } from './TreatmentManagementPage'
 import { AnalyticsDashboardPage } from './AnalyticsDashboardPage'
 import { AdminAuditPage, AdminLoginPage, AdminQueuePage, AdminReviewPage, VerifiedClinicsPage } from './AdminPages'
 import { ClinicRegistrationPage } from './ClinicRegistrationPage'
+import { RegistrationStatusPage } from './RegistrationStatusPage'
 import { DoctorsPage } from './DoctorsPage'
 import { DoctorDashboardPage } from './DoctorDashboardPage'
 import { DoctorMedicalRecordsPage } from './DoctorMedicalRecordsPage'
@@ -131,10 +132,7 @@ function ForgotPasswordPage() {
 }
 
 function StatusPage() {
-  const { profile, logout } = useAuth()
-  if (!profile) return null
-  const rejected = profile.verificationStatus === 'REJECTED'
-  return <div className="portal-page status-page"><nav><Link className="brand dark" to="/"><span className="brand-mark" />CareLink</Link><div className="status-account"><span>{profile.name}</span><button className="text-button" onClick={logout}>Sign out</button></div></nav><main className="status-content"><header className="status-header"><span className="eyebrow">Clinic verification</span><h1>Application status</h1><p>Track the administrator’s decision and any required next step.</p></header><div className={`status-badge ${rejected ? 'rejected' : 'pending'}`}>{rejected ? 'Rejected' : 'Pending review'}</div><section className={`status-card ${rejected ? 'rejected' : 'pending'}`}><div className="status-card-title"><div className="status-symbol">{rejected ? '×' : '⌛'}</div><div><h2>{rejected ? 'Registration rejected' : 'Registration under review'}</h2><p>Registration {profile.registrationNumber} · {profile.name}</p></div></div>{rejected ? <><h3>Reason from administrator</h3><div className="reason-box"><p>{profile.rejectionReason || 'No reason was provided. Please contact the system administrator.'}</p></div><h3>What you can do</h3><ol className="next-steps"><li>Review the rejection reason above.</li><li>Prepare a valid replacement credential.</li><li>Contact the CareLink administrator before resubmitting.</li></ol></> : <><div className="pending-message"><strong>Your application was received successfully.</strong><p>Your clinic details and credentials are waiting for administrator review.</p></div><h3>What happens next</h3><ol className="next-steps"><li>An administrator reviews your clinic information.</li><li>Your verification status is updated.</li><li>Verified clinics receive dashboard access after their next sign-in.</li></ol></>}<button className="primary status-action" onClick={logout}>Sign out</button></section></main></div>
+  return <RegistrationStatusPage />
 }
 
 function NotFoundPage() {

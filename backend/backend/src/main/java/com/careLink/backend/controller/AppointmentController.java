@@ -50,7 +50,7 @@ public class AppointmentController {
 
     @PatchMapping("/{appointmentId}/cancel")
     AppointmentResponse cancel(@AuthenticationPrincipal ClinicPrincipal principal, @PathVariable java.util.UUID appointmentId,
-                               @Valid @RequestBody AppointmentDecisionRequest request) {
-        access.verifiedAdminClinic(principal); return service.cancelByClinic(principal, appointmentId, request.reason());
+                               @Valid @RequestBody ClinicCancellationRequest request) {
+        access.verifiedAdminClinic(principal); return service.cancelByClinic(principal, appointmentId, request.category(), request.reason());
     }
 }

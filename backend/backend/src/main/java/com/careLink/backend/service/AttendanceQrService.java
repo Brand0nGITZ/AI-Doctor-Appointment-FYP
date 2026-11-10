@@ -47,6 +47,10 @@ public class AttendanceQrService {
     }
 
     public AttendanceQrResponse patientQr(Appointment appointment) {
+        return qrState(appointment).withDetails(appointment.getPatient().getFullName(), appointment.getClinic().getName());
+    }
+
+    private AttendanceQrResponse qrState(Appointment appointment) {
         Instant validFrom = validFrom(appointment);
         Instant validUntil = validUntil(appointment);
         if (appointment.getAttendanceCheckedInAt() != null)
@@ -62,6 +66,9 @@ public class AttendanceQrService {
         if ("COMPLETED".equals(appointment.getStatus()) || Instant.now().isAfter(validUntil))
             return new AttendanceQrResponse("EXPIRED", null, validFrom, validUntil, null,
                     "The attendance QR is no longer available because the check-in window has ended.");
+        if (key == null)
+            return new AttendanceQrResponse("UNAVAILABLE", null, validFrom, validUntil, null,
+                    "The attendance QR is not available right now. Show your appointment reference at the clinic.");
         return new AttendanceQrResponse("AVAILABLE", payload(appointment), validFrom, validUntil, null,
                 "Show this QR at the clinic from 30 minutes before your appointment until it ends. After that, it is marked as a no-show.");
     }
@@ -93,9 +100,9 @@ public class AttendanceQrService {
 
         appointment.checkIn(admin.getUser(), now);
         return new AttendanceCheckInResponse(appointment.getId(), appointment.getPatient().getReference(),
-                appointment.getPatient().getFullName(), appointment.getDoctorName(), appointment.getDate(),
-                appointment.getStartTime(), appointment.getEndTime(), appointment.getQueueNumber(), now,
-                "Attendance confirmed. The patient is checked in and ready for the queue.");
+                appointment.getPatient().getFullName(), appointment.getClinic().getName(), appointment.getDoctorName(),
+                appointment.getDate(), appointment.getStartTime(), appointment.getEndTime(), appointment.getQueueNumber(),
+                now, verificationHash(appointment), "Attendance confirmed. The patient is checked in and ready for the queue.");
     }
 
     private Appointment findBySignedQr(String payload, UUID clinicId) {
@@ -139,6 +146,12 @@ public class AttendanceQrService {
         long issuedAt = appointment.getAttendanceQrIssuedAt().toEpochMilli();
         String unsigned = PREFIX + "|" + appointment.getId() + "|" + issuedAt;
         return unsigned + "|" + signature(appointment, unsigned);
+    }
+
+    /** The HMAC-SHA256 signature the patient's QR carries, shown to staff so the two can be compared. */
+    private String verificationHash(Appointment appointment) {
+        if (key == null || appointment.getAttendanceQrIssuedAt() == null) return null;
+        return signature(appointment, PREFIX + "|" + appointment.getId() + "|" + appointment.getAttendanceQrIssuedAt().toEpochMilli());
     }
 
     private boolean validSignature(Appointment appointment, String supplied) {

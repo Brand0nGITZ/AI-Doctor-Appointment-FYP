@@ -120,7 +120,11 @@ class AppointmentNoShowServiceTest {
     @Test
     void walkInsAndUnapprovedRequestsAreLeftAlone() {
         Appointment walkIn = appointments.save(booking(DAY, "WALK_IN"));
-        Appointment pending = appointments.save(booking(DAY, "ONLINE"));
+        // A request made before instant booking, never approved, so it never had a QR to check in with.
+        Appointment request = booking(DAY, "ONLINE");
+        org.springframework.test.util.ReflectionTestUtils.setField(request, "status", "PENDING_REVIEW");
+        org.springframework.test.util.ReflectionTestUtils.setField(request, "attendanceQrIssuedAt", null);
+        Appointment pending = appointments.save(request);
 
         sweepAt(DAY, LocalTime.of(9, 0));
 

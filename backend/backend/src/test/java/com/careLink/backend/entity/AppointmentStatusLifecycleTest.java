@@ -12,28 +12,45 @@ import org.junit.jupiter.api.Test;
 
 class AppointmentStatusLifecycleTest {
     @Test
-    void onlineAppointmentIsPendingUntilClinicApprovesIt() {
+    void anOnlineBookingIsConfirmedAtOnceWithItsAttendanceQr() {
         Appointment appointment = onlineAppointment();
 
-        assertEquals("PENDING_REVIEW", appointment.getStatus());
+        assertEquals("WAITING", appointment.getStatus());
+        assertNotNull(appointment.getAttendanceQrIssuedAt());
         assertStatusSynced(appointment);
+
+        // Approving a booking that is already confirmed changes nothing.
+        appointment.approve(reviewer());
+        assertEquals("WAITING", appointment.getStatus());
+    }
+
+    @Test
+    void anOlderRequestStillWaitingForReviewCanBeApproved() {
+        Appointment appointment = legacyRequest();
 
         appointment.approve(reviewer());
 
         assertEquals("WAITING", appointment.getStatus());
         assertNotNull(appointment.getAttendanceQrIssuedAt());
-        assertStatusSynced(appointment);
     }
 
     @Test
     void clinicCanRejectAPendingOnlineAppointment() {
-        Appointment appointment = onlineAppointment();
+        Appointment appointment = legacyRequest();
 
         appointment.reject(reviewer(), "Doctor unavailable");
 
         assertEquals("REJECTED", appointment.getStatus());
         assertEquals("Doctor unavailable", appointment.getReviewReason());
         assertStatusSynced(appointment);
+    }
+
+    /** A request made before instant booking, still waiting for the clinic. */
+    private Appointment legacyRequest() {
+        Appointment appointment = onlineAppointment();
+        org.springframework.test.util.ReflectionTestUtils.setField(appointment, "status", "PENDING_REVIEW");
+        org.springframework.test.util.ReflectionTestUtils.setField(appointment, "attendanceQrIssuedAt", null);
+        return appointment;
     }
 
     private Appointment onlineAppointment() {

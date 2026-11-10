@@ -1,4 +1,5 @@
 import { hourLabel, listLabel, minutesLabel, peakTimeLabel } from './AnalyticsInsights'
+import { GROUPING_LABEL, defaultGrouping, groupTrend, type TrendGrouping } from './analyticsTrend'
 import type { AnalyticsDashboard } from './types'
 
 function csvCell(value: string | number) {
@@ -76,12 +77,30 @@ function pieChart(document: Pdf, x: number, y: number, radius: number, slices: {
 }
 
 /** Vertical bars from a shared baseline. Long ranges label only some bars so the text never collides. */
-function columnChart(document: Pdf, x: number, y: number, width: number, height: number, items: { label: string; value: number; peak?: boolean }[]) {
+/** A row of coloured squares naming what each bar colour means. */
+function chartLegend(document: Pdf, x: number, y: number, items: { label: string; colour: Rgb }[]) {
+  document.setFontSize(7.5)
+  let at = x
+  for (const item of items) {
+    document.setFillColor(...item.colour); document.roundedRect(at, y - 2.6, 3, 3, 0.5, 0.5, 'F')
+    document.setTextColor(...MUTED); document.text(item.label, at + 4.5, y)
+    at += 4.5 + document.getTextWidth(item.label) + 7
+  }
+}
+
+/** Vertical bars from a shared baseline, with titled axes. Long ranges label only some bars so the text never collides. */
+function columnChart(document: Pdf, x: number, y: number, width: number, height: number, items: { label: string; value: number; peak?: boolean }[],
+  axes: { x: string; y: string }) {
+  // Room on the left for the y-axis title and on the bottom for the x-axis title.
+  document.setFontSize(7); document.setTextColor(...MUTED)
+  document.text(axes.y, x + 2, y + (height - 12) / 2 + 5, { angle: 90, align: 'center' })
+  x += 7; width -= 7
   const max = Math.max(1, ...items.map(item => item.value))
   const slot = width / Math.max(1, items.length)
   const bar = Math.min(slot * 0.72, 11)
   const plot = height - 12
   const base = y + plot + 5
+  document.setTextColor(...MUTED); document.text(axes.x, x + width / 2, base + 10, { align: 'center' })
   const showEveryValue = slot >= 6
   const labelEvery = Math.max(1, Math.ceil(13 / slot))
   document.setFontSize(7)
@@ -151,7 +170,9 @@ export function exportAnalyticsCsv(data: AnalyticsDashboard, clinicName: string)
   download(new Blob([analyticsCsvContent(data, clinicName)], { type: 'text/csv;charset=utf-8' }), filename(data, 'csv'))
 }
 
-export async function exportAnalyticsPdf(data: AnalyticsDashboard, clinicName: string) {
+/** {@code grouping} matches the trend chart on screen; by default it follows the length of the range. */
+export async function exportAnalyticsPdf(data: AnalyticsDashboard, clinicName: string,
+  grouping: TrendGrouping = defaultGrouping(data.dailyCompleted.length)) {
   const { jsPDF } = await import('jspdf')
   const document = new jsPDF({ unit: 'mm', format: 'a4' })
   const pageWidth = document.internal.pageSize.getWidth()
@@ -233,9 +254,19 @@ export async function exportAnalyticsPdf(data: AnalyticsDashboard, clinicName: s
     ['Average wait', minutesLabel(data.averageWaitMinutes)], ['Average consultation', minutesLabel(data.averageConsultationMinutes)],
   ])
   if (data.hourlyDemand.length) {
-    section('Appointments by hour', 60)
-    columnChart(document, margin, y, contentWidth, 50, data.hourlyDemand.map(item => ({ label: item.hour.toString().padStart(2, '0'), value: item.appointments, peak: data.peakHours.includes(item.hour) })))
+    section('Appointments by hour', 72)
+    chartLegend(document, margin, y, [{ label: 'Peak hour', colour: BAR_PEAK }, { label: 'Other hours', colour: BAR }])
+    y += 6
+    const opening = data.openingHour == null || data.closingHour == null ? ''
+      : ` (clinic open ${String(data.openingHour).padStart(2, '0')}:00–${String((data.closingHour + 1) % 24).padStart(2, '0')}:00)`
+    columnChart(document, margin, y, contentWidth, 52, data.hourlyDemand.map(item => ({ label: item.hour.toString().padStart(2, '0'), value: item.appointments, peak: data.peakHours.includes(item.hour) })),
+      { x: `Hour of the day${opening}`, y: 'Appointments' })
     y += 60
+    if (data.outsideHoursAppointments) {
+      document.setFontSize(8); document.setTextColor(...MUTED)
+      document.text(`${data.outsideHoursAppointments} appointment(s) started outside opening hours and are not shown in this chart.`, margin, y)
+      y += 12
+    }
   }
   section('Appointments by day', 62)
   barList(document, margin, y, contentWidth, data.weekdayDemand.map(item => ({ label: item.day, value: item.appointments, peak: data.busiestDays.includes(item.day) })))
@@ -246,8 +277,12 @@ export async function exportAnalyticsPdf(data: AnalyticsDashboard, clinicName: s
     barList(document, margin, y, contentWidth, data.topDiagnoses.map(item => ({ label: item.diagnosis, value: item.count })), 66)
     y += data.topDiagnoses.length * 8 + 8
   }
-  section('Daily completed appointments', 56)
-  columnChart(document, margin, y, contentWidth, 46, data.dailyCompleted.map(item => ({ label: item.date.slice(5).split('-').reverse().join('/'), value: item.count })))
+  const trend = groupTrend(data.dailyCompleted, grouping)
+  section(`Completed appointments by ${grouping}`, 66)
+  chartLegend(document, margin, y, [{ label: 'Completed appointments', colour: BAR }])
+  y += 6
+  columnChart(document, margin, y, contentWidth, 52, trend.map(item => ({ label: item.label, value: item.count })),
+    { x: GROUPING_LABEL[grouping], y: 'Completed' })
 
   const pages = document.getNumberOfPages()
   for (let page = 1; page <= pages; page += 1) {

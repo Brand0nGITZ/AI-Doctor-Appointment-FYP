@@ -17,16 +17,19 @@ import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.format.TextStyle;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.OptionalDouble;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -79,7 +82,9 @@ public class AnalyticsService {
                 .filter(visit -> !"CANCELLED".equals(visit.getStatus()) && !"REJECTED".equals(visit.getStatus())).toList();
         List<AppointmentSlot> offered = slots.findByClinicIdAndDateBetweenOrderByDateAscStartTimeAsc(clinic.getId(), from, to)
                 .stream().filter(slot -> slot.isAvailable() || slot.getBookedCount() > 0).toList();
-        List<AnalyticsDashboardResponse.HourlyDemand> hourly = hourlyDemand(demand, offered);
+        OpeningWindow window = openingWindow(clinic);
+        List<AnalyticsDashboardResponse.HourlyDemand> hourly = hourlyDemand(demand, offered, window);
+        long outsideHours = window == null ? 0 : demand.stream().filter(visit -> !window.includes(visit.getStartTime().getHour())).count();
         List<AnalyticsDashboardResponse.WeekdayDemand> weekdays = Arrays.stream(DayOfWeek.values())
                 .map(day -> new AnalyticsDashboardResponse.WeekdayDemand(day.getDisplayName(TextStyle.FULL, Locale.ENGLISH),
                         demand.stream().filter(visit -> visit.getDate().getDayOfWeek() == day).count())).toList();
@@ -101,16 +106,47 @@ public class AnalyticsService {
                 visits.stream().filter(visit -> "WALK_IN".equals(visit.getBookingSource())).count(),
                 averageMinutes(visits.stream().map(visit -> minutesBetween(visit.getArrivalTime(), visit.getConsultationStartedAt()))),
                 averageMinutes(visits.stream().map(visit -> minutesBetween(visit.getConsultationStartedAt(), visit.getConsultationCompletedAt()))),
-                doctorWorkload(demand), topDiagnoses(treatments.findByClinicIdAndVisitDateBetween(clinic.getId(), from, to)));
+                doctorWorkload(demand), topDiagnoses(treatments.findByClinicIdAndVisitDateBetween(clinic.getId(), from, to)),
+                window == null ? null : window.first(), window == null ? null : window.last(), outsideHours);
     }
 
-    /** Every hour from the first to the last with an appointment or a slot, so quiet hours still show as gaps. */
-    private static List<AnalyticsDashboardResponse.HourlyDemand> hourlyDemand(List<Appointment> demand, List<AppointmentSlot> offered) {
+    /** The hours the clinic opens across its weekly schedule, and the hours a lunch break fully covers. */
+    record OpeningWindow(int first, int last, Set<Integer> lunchHours) {
+        boolean includes(int hour) { return hour >= first && hour <= last; }
+    }
+
+    static OpeningWindow openingWindow(Clinic clinic) {
+        Integer first = null, last = null;
+        Set<Integer> lunch = new HashSet<>();
+        for (DayOfWeek day : DayOfWeek.values()) {
+            var hours = ClinicHours.weekly(clinic.getOperatingHours(), clinic.getBreakHours(), day);
+            if (hours.isEmpty()) continue;
+            int open = hours.get().start().getHour();
+            int close = hours.get().end().minusMinutes(1).getHour();
+            first = first == null ? open : Math.min(first, open);
+            last = last == null ? close : Math.max(last, close);
+            if (hours.get().hasBreak())
+                for (int hour = 0; hour < 24; hour++)
+                    if (!hours.get().breakStart().isAfter(LocalTime.of(hour, 0))
+                            && (hour == 23 || !hours.get().breakEnd().isBefore(LocalTime.of(hour + 1, 0)))) lunch.add(hour);
+        }
+        return first == null ? null : new OpeningWindow(first, last, lunch);
+    }
+
+    /**
+     * Every hour the clinic is open, so quiet hours still show as gaps and nothing appears before opening.
+     * Without readable opening hours, it falls back to the first and last hour with an appointment or a slot.
+     */
+    private static List<AnalyticsDashboardResponse.HourlyDemand> hourlyDemand(List<Appointment> demand, List<AppointmentSlot> offered,
+                                                                             OpeningWindow window) {
         Map<Integer, Long> booked = demand.stream().collect(Collectors.groupingBy(visit -> visit.getStartTime().getHour(), Collectors.counting()));
         Map<Integer, Long> noShows = demand.stream().filter(visit -> "NO_SHOW".equals(visit.getStatus()))
                 .collect(Collectors.groupingBy(visit -> visit.getStartTime().getHour(), Collectors.counting()));
         Map<Integer, Long> capacity = offered.stream().collect(Collectors.groupingBy(slot -> slot.getStartTime().getHour(),
                 Collectors.summingLong(AppointmentSlot::getCapacity)));
+        if (window != null) return IntStream.rangeClosed(window.first(), window.last())
+                .mapToObj(hour -> new AnalyticsDashboardResponse.HourlyDemand(hour, booked.getOrDefault(hour, 0L),
+                        noShows.getOrDefault(hour, 0L), capacity.getOrDefault(hour, 0L), window.lunchHours().contains(hour))).toList();
         List<Integer> hours = Stream.concat(booked.keySet().stream(), capacity.keySet().stream()).sorted().toList();
         if (hours.isEmpty()) return List.of();
         return IntStream.rangeClosed(hours.get(0), hours.get(hours.size() - 1))

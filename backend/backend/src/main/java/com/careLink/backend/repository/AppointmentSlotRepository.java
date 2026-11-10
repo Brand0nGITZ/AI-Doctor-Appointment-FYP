@@ -18,6 +18,9 @@ public interface AppointmentSlotRepository extends JpaRepository<AppointmentSlot
 
     Optional<AppointmentSlot> findByIdAndClinicId(UUID id, UUID clinicId);
 
+    /** Slots from a date onwards, for checking new weekly hours against what is already scheduled. */
+    List<AppointmentSlot> findByClinicIdAndDateGreaterThanEqual(UUID clinicId, LocalDate from);
+
     @Query("""
             select s from AppointmentSlot s join fetch s.clinic c
             where c.active = true and c.verificationStatus = com.careLink.backend.entity.VerificationStatus.VERIFIED

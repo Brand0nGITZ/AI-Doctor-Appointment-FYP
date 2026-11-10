@@ -84,7 +84,7 @@ class PatientBookingClashIntegrationTest {
 
         assertEquals(target.getId(), moved.slotId());
         assertEquals(LocalTime.of(11, 0), moved.startTime());
-        assertEquals("PENDING_REVIEW", moved.status());
+        assertEquals("WAITING", moved.status());
         assertEquals(0, slots.findById(visit.slot().getId()).orElseThrow().getBookedCount());
         assertEquals(1, slots.findById(target.getId()).orElseThrow().getBookedCount());
     }

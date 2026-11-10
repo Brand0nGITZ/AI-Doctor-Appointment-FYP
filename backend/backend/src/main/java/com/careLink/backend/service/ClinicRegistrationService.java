@@ -5,11 +5,16 @@ import com.careLink.backend.entity.*;
 import com.careLink.backend.exception.ApiException;
 import com.careLink.backend.repository.*;
 import com.careLink.backend.security.ClinicPrincipal;
+import java.io.IOException;
 import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
@@ -20,9 +25,18 @@ public class ClinicRegistrationService {
     private final ClinicRepository clinics;
     private final ClinicStaffRepository staff;
     private final CredentialStorageService storage;
+    private final ClinicVerificationService verification;
+    private final OcrProcessor ocr;
+
+    @Autowired
+    public ClinicRegistrationService(AppUserRepository users, ClinicRepository clinics, ClinicStaffRepository staff,
+                                     CredentialStorageService storage, ClinicVerificationService verification, OcrProcessor ocr) {
+        this.users = users; this.clinics = clinics; this.staff = staff; this.storage = storage;
+        this.verification = verification; this.ocr = ocr;
+    }
 
     public ClinicRegistrationService(AppUserRepository users, ClinicRepository clinics, ClinicStaffRepository staff, CredentialStorageService storage) {
-        this.users = users; this.clinics = clinics; this.staff = staff; this.storage = storage;
+        this(users, clinics, staff, storage, null, null);
     }
 
     @Transactional
@@ -48,18 +62,94 @@ public class ClinicRegistrationService {
         try {
             if (practiceLicence != null) practiceLicencePath = storage.upload(principal.uid(), practiceLicence);
             AppUser user = users.save(new AppUser(principal.uid(), principal.email().toLowerCase(Locale.ROOT), request.clinicName().trim() + " Administrator", request.phoneNumber().trim()));
-            Clinic clinic = clinics.save(new Clinic(request.clinicName().trim(), registrationNumber, request.phoneNumber().trim(),
+            Clinic clinic = new Clinic(request.clinicName().trim(), registrationNumber, request.phoneNumber().trim(),
                     principal.email().toLowerCase(Locale.ROOT), request.address().trim(), request.city().trim(), request.state().trim(),
                     request.postcode().trim(), request.specialities().stream().map(String::trim).toList(),
                     request.description() == null ? null : request.description().trim(), request.operatingHours().trim(),
-                    objectPath, practiceLicencePath));
+                    objectPath, practiceLicencePath);
+            clinic.recordOwner(request.ownerName(), request.ownerEmail(), request.ownerPhone());
+            clinic = clinics.save(clinic);
             staff.save(new ClinicStaff(user, clinic));
+            verifyAfterCommit(clinic.getId());
             return ClinicProfileResponse.from(clinic);
         } catch (RuntimeException exception) {
             storage.deleteQuietly(objectPath);
             storage.deleteQuietly(practiceLicencePath);
             throw exception;
         }
+    }
+
+    /**
+     * Replaces the documents of an application that was asked for more information, optionally correcting the SSM
+     * number, then checks the application again.
+     */
+    @Transactional
+    public ClinicProfileResponse resubmit(ClinicPrincipal principal, String registrationNumber,
+                                          MultipartFile businessRegistration, MultipartFile practiceLicence) {
+        ClinicStaff membership = staff.findByUserFirebaseUid(principal.uid())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "No clinic registration exists for this account."));
+        if (!"ADMIN".equals(membership.getStaffRole()))
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only the clinic administrator can update the registration.");
+        Clinic clinic = membership.getClinic();
+        if (clinic.getVerificationStatus() != VerificationStatus.ADDITIONAL_INFO)
+            throw new ApiException(HttpStatus.CONFLICT, "Documents can only be updated when CareLink has asked for more information.");
+        boolean hasBusiness = businessRegistration != null && !businessRegistration.isEmpty();
+        boolean hasLicence = practiceLicence != null && !practiceLicence.isEmpty();
+        String number = registrationNumber == null ? "" : registrationNumber.trim().toUpperCase(Locale.ROOT);
+        boolean newNumber = !number.isEmpty() && !number.equalsIgnoreCase(clinic.getRegistrationNumber());
+        if (!hasBusiness && !hasLicence && !newNumber)
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Upload at least one corrected document, or correct the SSM number.");
+        if (hasBusiness) validateCredential(businessRegistration, "Business registration certificate");
+        if (hasLicence) validateCredential(practiceLicence, "Medical practice licence");
+        if (newNumber && clinics.existsByRegistrationNumberIgnoreCase(number))
+            throw new ApiException(HttpStatus.CONFLICT, "This clinic registration number is already registered.");
+
+        String oldBusiness = clinic.getCredentialObjectPath(), oldLicence = clinic.getPracticeLicenceObjectPath();
+        String businessPath = hasBusiness ? storage.upload(principal.uid(), businessRegistration) : null;
+        String licencePath = null;
+        try {
+            if (hasLicence) licencePath = storage.upload(principal.uid(), practiceLicence);
+        } catch (RuntimeException exception) {
+            storage.deleteQuietly(businessPath);
+            throw exception;
+        }
+        if (newNumber) clinic.correctRegistrationNumber(number);
+        clinic.replaceCredentials(businessPath, licencePath);
+        String replacedBusiness = hasBusiness ? oldBusiness : null, replacedLicence = hasLicence ? oldLicence : null;
+        afterCommit(() -> {
+            storage.deleteQuietly(replacedBusiness);
+            storage.deleteQuietly(replacedLicence);
+        });
+        verifyAfterCommit(clinic.getId());
+        return ClinicProfileResponse.from(membership);
+    }
+
+    /** Reads an SSM document so the registration form can be filled in from it. Nothing is stored. */
+    public SsmExtractionResponse readSsm(MultipartFile file) {
+        validateCredential(file, "SSM document");
+        if (ocr == null) throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Document reading is not available.");
+        try {
+            String text = ocr.extract(file.getOriginalFilename() == null ? "ssm" : file.getOriginalFilename(),
+                    file.getContentType(), file.getBytes()).text();
+            return SsmExtractionResponse.from(SsmDocumentReader.read(text));
+        } catch (IOException exception) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "The SSM document could not be read.");
+        } catch (RuntimeException exception) {
+            if (exception instanceof ApiException api) throw api;
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "The document reader is busy or offline. Fill in the details yourself, or try again in a minute.");
+        }
+    }
+
+    private void verifyAfterCommit(UUID clinicId) {
+        if (verification != null) afterCommit(() -> verification.verifyInBackground(clinicId));
+    }
+
+    private static void afterCommit(Runnable task) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) { task.run(); return; }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() { task.run(); }
+        });
     }
 
     static void validateCredential(MultipartFile file) {

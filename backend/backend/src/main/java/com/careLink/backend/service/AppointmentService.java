@@ -15,7 +15,16 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AppointmentService {
     public static final List<String> DOCTORS = List.of("Dr. Aisha Rahman", "Dr. Daniel Lee", "Dr. Nur Izzati");
-    private static final int WALK_IN_MINUTES = 15;
+    /** Walk-ins take a slot the clinic created that no one has booked, so they follow the same 20-minute slot rules. */
+    private static final int WALK_IN_MINUTES = AppointmentSlotService.SLOT_MINUTES;
+    private static final int BUFFER_MINUTES = AppointmentSlotService.DOCTOR_BUFFER_MINUTES;
+    /** A clinic may cancel an online booking only up to this long before it starts. */
+    static final Duration CLINIC_CANCEL_NOTICE = Duration.ofHours(1);
+    public static final List<String> CANCELLATION_REASONS = List.of("Doctor unavailable", "Clinic emergency closure",
+            "Staff meeting or training", "Equipment or facility problem", "Schedule change", "Other");
+    private static final ZoneId CLINIC_ZONE = ZoneId.of("Asia/Kuala_Lumpur");
+    private static final java.time.format.DateTimeFormatter CUTOFF_TIME =
+            java.time.format.DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH);
     private final AppointmentRepository appointments;
     private final AppointmentSlotRepository slots;
     private final ClinicPatientRepository patients;
@@ -48,26 +57,13 @@ public class AppointmentService {
         List<String> doctorNames = registeredDoctors.isEmpty() ? DOCTORS
                 : registeredDoctors.stream().map(member -> member.getUser().getFullName()).toList();
         List<WalkInOptionsResponse.DoctorOption> doctorOptions = doctorNames.stream().map(doctor -> {
-            Map<LocalTime, WalkInOptionsResponse.AvailableTime> timesByStart = new TreeMap<>();
-            daySlots.stream()
-                    .filter(slot -> slot.getDoctorName().equals(doctor) && slot.isAvailable() && slot.getBookedCount() < slot.getCapacity())
-                    .flatMap(slot -> fifteenMinuteStarts(slot, arrivalTime).stream())
-                    .filter(time -> !appointments.hasDoctorOverlap(clinic.getId(), date, doctor, time.startTime(), time.endTime()))
-                    .forEach(time -> timesByStart.put(time.startTime(), time));
-
-            LocalTime directStart = roundUpQuarterHour(arrivalTime);
-            LocalTime directEnd = directStart.plusMinutes(WALK_IN_MINUTES);
-            if (directEnd.isAfter(directStart)
-                    && !appointments.hasDoctorOverlap(clinic.getId(), date, doctor, directStart, directEnd)) {
-                AppointmentSlot publishedSlot = daySlots.stream()
-                        .filter(slot -> slot.getDoctorName().equals(doctor) && slot.isAvailable()
-                                && slot.getBookedCount() < slot.getCapacity()
-                                && !directStart.isBefore(slot.getStartTime()) && !directEnd.isAfter(slot.getEndTime()))
-                        .findFirst().orElse(null);
-                timesByStart.put(directStart, new WalkInOptionsResponse.AvailableTime(
-                        publishedSlot == null ? null : publishedSlot.getId(), directStart, directEnd));
-            }
-            List<WalkInOptionsResponse.AvailableTime> times = List.copyOf(timesByStart.values());
+            // Only created slots that are still open, not booked, and not over by the time the patient arrives.
+            List<WalkInOptionsResponse.AvailableTime> times = daySlots.stream()
+                    .filter(slot -> slot.getDoctorName().equals(doctor) && openForWalkIn(slot, arrivalTime))
+                    .filter(slot -> !doctorBusy(clinic.getId(), date, doctor, slot.getStartTime(), slot.getEndTime()))
+                    .sorted(Comparator.comparing(AppointmentSlot::getStartTime))
+                    .map(slot -> new WalkInOptionsResponse.AvailableTime(slot.getId(), slot.getStartTime(), slot.getEndTime()))
+                    .toList();
             return new WalkInOptionsResponse.DoctorOption(doctor, !times.isEmpty(), times);
         }).sorted(Comparator.comparing(WalkInOptionsResponse.DoctorOption::available).reversed()
                 .thenComparing(option -> option.availableTimes().isEmpty() ? LocalTime.MAX : option.availableTimes().get(0).startTime()))
@@ -85,21 +81,18 @@ public class AppointmentService {
                 .findFirst().orElse(null);
         if (doctorStaff == null && (!registeredDoctors.isEmpty() || !DOCTORS.contains(request.doctorName().trim())))
             throw new ApiException(HttpStatus.BAD_REQUEST, "Select a doctor from the available doctor list.");
-        LocalTime endTime = request.startTime().plusMinutes(WALK_IN_MINUTES);
-        if (!endTime.isAfter(request.startTime()) || request.startTime().isBefore(roundUpQuarterHour(request.arrivalTime())))
-            throw new ApiException(HttpStatus.CONFLICT, "That doctor and 15-minute time are no longer available. Choose another option.");
-        AppointmentSlot slot = null;
-        if (request.slotId() != null) {
-            slot = slots.findByIdAndClinicId(request.slotId(), clinic.getId())
-                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "The selected online appointment slot was not found."));
-            if (!slot.isAvailable() || slot.getBookedCount() >= slot.getCapacity()
-                    || !slot.getDate().equals(request.appointmentDate())
-                    || !slot.getDoctorName().equals(request.doctorName().trim())
-                    || request.startTime().isBefore(slot.getStartTime()) || endTime.isAfter(slot.getEndTime()))
-                throw new ApiException(HttpStatus.CONFLICT, "That published slot is no longer available. Choose another option.");
-            if (slot.getDoctorStaff() != null) doctorStaff = slot.getDoctorStaff();
-        }
-        if (appointments.hasDoctorOverlap(clinic.getId(), request.appointmentDate(), request.doctorName().trim(), request.startTime(), endTime))
+        if (request.slotId() == null)
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Choose one of the clinic's open appointment slots for this walk-in.");
+        AppointmentSlot slot = slots.findByIdAndClinicId(request.slotId(), clinic.getId())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "The selected appointment slot was not found."));
+        if (!openForWalkIn(slot, request.arrivalTime())
+                || !slot.getDate().equals(request.appointmentDate())
+                || !slot.getDoctorName().equals(request.doctorName().trim())
+                || !slot.getStartTime().equals(request.startTime()))
+            throw new ApiException(HttpStatus.CONFLICT, "That slot is no longer available. Choose another option.");
+        if (slot.getDoctorStaff() != null) doctorStaff = slot.getDoctorStaff();
+        LocalTime endTime = slot.getEndTime();
+        if (doctorBusy(clinic.getId(), request.appointmentDate(), request.doctorName().trim(), request.startTime(), endTime))
             throw new ApiException(HttpStatus.CONFLICT, "That doctor already has a patient at the selected time.");
 
         PatientRecord patientRecord = patientRecords.findByIcNumber(request.icNumber().trim())
@@ -121,7 +114,7 @@ public class AppointmentService {
         Instant arrival = ZonedDateTime.of(request.appointmentDate(), request.arrivalTime(), ZoneId.of("Asia/Kuala_Lumpur")).toInstant();
         Appointment appointment = new Appointment(clinic, patient, slot, doctorStaff, request.doctorName(), request.appointmentDate(),
                 request.startTime(), endTime, "WALK_IN", request.visitReason(), queueNumber, arrival);
-        if (slot != null) slot.book();
+        slot.book();
         return AppointmentResponse.from(appointments.save(appointment));
     }
 
@@ -147,10 +140,23 @@ public class AppointmentService {
     }
 
     @Transactional
-    public AppointmentResponse cancelByClinic(ClinicPrincipal principal, UUID appointmentId, String reason) {
+    public AppointmentResponse cancelByClinic(ClinicPrincipal principal, UUID appointmentId, String category, String reason) {
         ClinicStaff admin = verifiedAdmin(principal);
+        String chosen = CANCELLATION_REASONS.stream().filter(option -> option.equalsIgnoreCase(category == null ? "" : category.trim()))
+                .findFirst().orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Choose one of the listed cancellation reasons."));
+        if (reason == null || reason.isBlank())
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Enter a message for the patient.");
         Appointment appointment = findOwned(appointmentId, admin.getClinic().getId());
-        try { appointment.cancel(admin.getUser(), reason); }
+        // Patients need time to rearrange their day, so online bookings close to clinic cancellation an hour before.
+        if ("ONLINE".equals(appointment.getBookingSource())) {
+            LocalDateTime start = appointment.getDate().atTime(appointment.getStartTime());
+            LocalDateTime cutoff = start.minus(CLINIC_CANCEL_NOTICE);
+            if (!LocalDateTime.now(CLINIC_ZONE).isBefore(cutoff))
+                throw new ApiException(HttpStatus.CONFLICT, "Clinics can only cancel a booking at least 1 hour before it starts. "
+                        + "This one starts at " + appointment.getStartTime().format(CUTOFF_TIME) + ", so cancellation closed at "
+                        + cutoff.toLocalTime().format(CUTOFF_TIME) + ".");
+        }
+        try { appointment.cancel(admin.getUser(), chosen + ": " + reason.trim()); }
         catch (IllegalStateException exception) { throw new ApiException(HttpStatus.CONFLICT, exception.getMessage()); }
         releaseSlot(appointment);
         alertPatient(appointment, AppointmentDecisionAlerts.Decision.CANCELLED);
@@ -179,20 +185,16 @@ public class AppointmentService {
         return membership;
     }
 
-    private List<WalkInOptionsResponse.AvailableTime> fifteenMinuteStarts(AppointmentSlot slot, LocalTime arrivalTime) {
-        List<WalkInOptionsResponse.AvailableTime> result = new ArrayList<>();
-        LocalTime start = slot.getStartTime().isBefore(arrivalTime) ? roundUpQuarterHour(arrivalTime) : slot.getStartTime();
-        while (!start.plusMinutes(WALK_IN_MINUTES).isAfter(slot.getEndTime())) {
-            result.add(new WalkInOptionsResponse.AvailableTime(slot.getId(), start, start.plusMinutes(WALK_IN_MINUTES)));
-            start = start.plusMinutes(WALK_IN_MINUTES);
-        }
-        return result;
+    /** A created slot a walk-in can take: bookable, not booked online, and not already over when the patient arrives. */
+    private static boolean openForWalkIn(AppointmentSlot slot, LocalTime arrivalTime) {
+        return slot.isAvailable() && slot.getBookedCount() < slot.getCapacity() && slot.getEndTime().isAfter(arrivalTime);
     }
 
-    private static LocalTime roundUpQuarterHour(LocalTime time) {
-        int minutes = time.getHour() * 60 + time.getMinute();
-        int rounded = ((minutes + 14) / 15) * 15;
-        return LocalTime.of((rounded / 60) % 24, rounded % 60);
+    /** True when the doctor has a patient during this time or within the 10-minute buffer around it. */
+    private boolean doctorBusy(UUID clinicId, LocalDate date, String doctor, LocalTime start, LocalTime end) {
+        LocalTime from = start.toSecondOfDay() < BUFFER_MINUTES * 60 ? LocalTime.MIN : start.minusMinutes(BUFFER_MINUTES);
+        LocalTime to = end.toSecondOfDay() > LocalTime.MAX.toSecondOfDay() - BUFFER_MINUTES * 60 ? LocalTime.MAX : end.plusMinutes(BUFFER_MINUTES);
+        return appointments.hasDoctorOverlap(clinicId, date, doctor, from, to);
     }
 
     private static String nextReference() { return "PT-WI-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(); }

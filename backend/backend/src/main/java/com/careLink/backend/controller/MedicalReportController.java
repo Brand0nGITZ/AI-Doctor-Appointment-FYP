@@ -30,12 +30,19 @@ public class MedicalReportController {
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     public MedicalReportResponse upload(@AuthenticationPrincipal ClinicPrincipal principal,
-            @RequestPart MultipartFile file, @RequestParam(required = false) String title,
+            @RequestPart(value = "file", required = false) MultipartFile file,
+            @RequestPart(value = "files", required = false) java.util.List<MultipartFile> files,
+            @RequestParam(required = false) String title,
             @RequestParam(required = false) String provider,
             @RequestParam(required = false) LocalDate reportDate,
             @RequestParam(required = false) String category,
             @RequestParam(defaultValue = "false") boolean consentToProcess) {
-        return service.upload(principal, file, title, provider, reportDate, category, consentToProcess);
+        // "files" carries several photos of one report's pages, in order; they are stored as one PDF.
+        java.util.List<MultipartFile> pages = new java.util.ArrayList<>();
+        if (file != null) pages.add(file);
+        if (files != null) pages.addAll(files);
+        return service.upload(principal, com.careLink.backend.service.ReportPageCombiner.combine(pages), title, provider,
+                reportDate, category, consentToProcess);
     }
 
     @PatchMapping("/{id}")

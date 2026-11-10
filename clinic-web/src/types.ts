@@ -3,17 +3,31 @@ export type VerificationStatus = 'PENDING' | 'ADDITIONAL_INFO' | 'VERIFIED' | 'R
 export interface ClinicProfile {
   clinicId: string; name: string; registrationNumber: string; email: string; phone: string;
   address: string; city: string; state: string; postcode: string; specialities: string[];
-  description?: string; operatingHours: string; verificationStatus: VerificationStatus; rejectionReason?: string;
+  description?: string; operatingHours: string; breakHours?: string | null; verificationStatus: VerificationStatus; rejectionReason?: string;
+  /** Set after saving: unbooked slots removed because they no longer fit the new hours. */
+  slotsRemoved?: number;
   staffId?: string; staffRole: 'ADMIN' | 'DOCTOR'; mustChangePassword: boolean;
   accountName: string; accountEmail: string;
 }
 
 export interface ClinicProfileUpdateInput {
-  phone: string; email: string; specialities: string[]; description: string; operatingHours: string;
+  phone: string; email: string; specialities: string[]; description: string; operatingHours: string; breakHours: string;
 }
 
 export interface ClinicScheduleException {
-  date: string; open: boolean; startTime?: string; endTime?: string; note?: string;
+  date: string; open: boolean; startTime?: string; endTime?: string; breakStart?: string; breakEnd?: string; note?: string;
+  /** Unbooked slots removed when saving, because they no longer fit the new hours. */
+  slotsRemoved?: number;
+}
+
+/** How many slots a batch created, and why the others were skipped. */
+export interface SlotBatchResult { created: number; skipped: number; skippedReasons: string[] }
+
+/** Fields read from an uploaded SSM document by the backend. Any may be missing. */
+export interface SsmExtraction {
+  recognised: boolean; registrationNumber?: string | null; oldRegistrationNumber?: string | null; entityName?: string | null;
+  address?: string | null; postcode?: string | null; city?: string | null; state?: string | null; ownerName?: string | null;
+  expiryDate?: string | null; message: string;
 }
 
 export interface ApiErrorBody { message?: string; validationErrors?: Record<string, string> }
@@ -26,6 +40,9 @@ export interface AdminClinicApplication {
   description?: string; operatingHours: string; verificationStatus: VerificationStatus;
   rejectionReason?: string; credentialAvailable: boolean; practiceLicenceAvailable: boolean;
   submittedAt: string; updatedAt: string;
+  ownerName?: string | null; ownerEmail?: string | null; ownerPhone?: string | null;
+  /** The system's own document check: RUNNING, PASSED, FAILED or UNAVAILABLE. Missing for older applications. */
+  autoCheckStatus?: 'RUNNING' | 'PASSED' | 'FAILED' | 'UNAVAILABLE' | null; autoCheckNotes?: string[]; ssmDetails?: string | null; autoCheckedAt?: string | null;
 }
 
 export interface AppointmentSlot {
@@ -73,8 +90,10 @@ export interface QueueAppointment {
 }
 
 export interface AttendanceCheckInResult {
-  appointmentId: string; patientReference: string; patientName: string; doctorName: string;
-  date: string; startTime: string; endTime: string; queueNumber: number; checkedInAt: string; message: string;
+  appointmentId: string; patientReference: string; patientName: string; clinicName: string; doctorName: string;
+  date: string; startTime: string; endTime: string; queueNumber: number; checkedInAt: string;
+  /** The HMAC-SHA256 signature carried in the patient's QR, shown so staff can compare it with the patient's app. */
+  verificationHash?: string | null; message: string;
 }
 
 export interface AvailableTime { slotId: string | null; startTime: string; endTime: string }
@@ -129,9 +148,14 @@ export interface AnalyticsDashboard {
   averageWaitMinutes: number | null; averageConsultationMinutes: number | null;
   doctorWorkload: { doctorName: string; appointments: number; completed: number; noShows: number }[];
   topDiagnoses: { diagnosis: string; count: number }[];
+  /** The hourly chart runs from the clinic's earliest opening hour to its latest closing hour. */
+  openingHour?: number | null; closingHour?: number | null;
+  /** Appointments that started outside opening hours; they are left out of the hourly chart and the peak. */
+  outsideHoursAppointments?: number;
 }
 
-export interface HourlyDemand { hour: number; appointments: number; noShows: number; slotsOffered: number }
+/** {@code lunchBreak}: the clinic's lunch break covers this whole hour on at least one weekday. */
+export interface HourlyDemand { hour: number; appointments: number; noShows: number; slotsOffered: number; lunchBreak?: boolean }
 
 export interface ClinicInvoice {
   id: string; invoiceNumber: string; clinicName: string; patientName: string; doctorName: string;

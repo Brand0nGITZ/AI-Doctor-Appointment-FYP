@@ -82,6 +82,31 @@ class PatientBookingServiceTest {
     }
 
     @Test
+    void aSlotMoreThanThirtyDaysAheadCannotBeBooked() {
+        Clinic clinic = verifiedClinic();
+        LocalDate tooFar = LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur")).plusDays(31);
+        AppointmentSlot slot = slot(clinic, tooFar, 9);
+        when(slots.findByIdForBooking(slot.getId())).thenReturn(Optional.of(slot));
+
+        ApiException error = assertThrows(ApiException.class,
+                () -> service.book(principal, new PatientBookingRequest(slot.getId(), "Check-up", null)));
+
+        assertEquals(409, error.getStatus().value());
+        assertTrue(error.getMessage().contains("30 days ahead"));
+        verify(appointments, never()).save(any());
+    }
+
+    @Test
+    void patientsOnlySeeSlotsUpToThirtyDaysAhead() {
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur"));
+
+        service.doctors(principal, today, today.plusDays(60), null);
+
+        verify(slots).findAvailableForPatients(eq(today), eq(today.plusDays(30)), any(), any());
+        assertThrows(ApiException.class, () -> service.doctors(principal, today.plusDays(31), today.plusDays(40), null));
+    }
+
+    @Test
     void booksTheSelectedClinicSlotForTheSignedInPatient() {
         Clinic clinic = verifiedClinic();
         LocalDate date = LocalDate.now().plusDays(2);
@@ -99,7 +124,7 @@ class PatientBookingServiceTest {
 
         assertEquals(clinic.getId(), result.clinicId());
         assertEquals(slot.getId(), result.slotId());
-        assertEquals("PENDING_REVIEW", result.status());
+        assertEquals("WAITING", result.status());
         assertEquals("ONLINE", captureAppointment().getBookingSource());
         assertEquals(1, slot.getBookedCount());
     }
@@ -125,7 +150,7 @@ class PatientBookingServiceTest {
     }
 
     @Test
-    void approvedAppointmentMovedToANewTimeGoesBackToClinicReviewAndClearsItsReminders() {
+    void aBookingMovedToANewTimeStaysConfirmedWithANewQrAndClearsItsReminders() {
         Clinic clinic = verifiedClinic();
         LocalDate date = LocalDate.now().plusDays(2);
         AppointmentSlot oldSlot = new AppointmentSlot(clinic, date, LocalTime.of(9, 0), LocalTime.of(9, 30),
@@ -135,7 +160,8 @@ class PatientBookingServiceTest {
         oldSlot.book();
         Appointment appointment = new Appointment(clinic, mock(ClinicPatient.class), oldSlot, "Dr. Clinic", date,
                 oldSlot.getStartTime(), oldSlot.getEndTime(), "ONLINE", "Persistent cough", 1, null);
-        appointment.approve(mock(AppUser.class));
+        Instant issuedForOldTime = Instant.now().minusSeconds(60);
+        ReflectionTestUtils.setField(appointment, "attendanceQrIssuedAt", issuedForOldTime);
         when(appointments.findPatientAppointmentForUpdate(appointment.getId(), "patient-uid"))
                 .thenReturn(Optional.of(appointment));
         when(slots.findByIdForBooking(oldSlot.getId())).thenReturn(Optional.of(oldSlot));
@@ -145,9 +171,9 @@ class PatientBookingServiceTest {
 
         var result = service.reschedule(principal, appointment.getId(), new PatientRescheduleRequest(newSlot.getId()));
 
-        assertEquals("PENDING_REVIEW", result.status());
+        assertEquals("WAITING", result.status());
         assertEquals(newSlot.getDate(), result.date());
-        assertNull(appointment.getAttendanceQrIssuedAt());
+        assertTrue(appointment.getAttendanceQrIssuedAt().isAfter(issuedForOldTime), "A new QR replaces the one for the old time.");
         assertNull(appointment.getReviewedAt());
         assertEquals(0, oldSlot.getBookedCount());
         assertEquals(1, newSlot.getBookedCount());

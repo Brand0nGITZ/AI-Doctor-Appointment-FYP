@@ -61,19 +61,31 @@ class MedicalRecordsService {
     return MedicalRecord.fromJson(response.data!);
   }
 
+  /// Uploads one report: a single PDF or photo, or several photos of its pages
+  /// in order, which the backend combines into one PDF before reading it.
   Future<MedicalRecord> upload({
-    required PlatformFile file,
+    required List<PlatformFile> pages,
   }) async {
-    if (file.bytes == null) {
+    if (pages.isEmpty || pages.any((page) => page.bytes == null)) {
       throw StateError('The selected file could not be read.');
     }
-    final form = FormData.fromMap({
-      'file': MultipartFile.fromBytes(file.bytes!, filename: file.name),
-      'consentToProcess': true,
-    });
+    final parts = [
+      for (final page in pages)
+        MultipartFile.fromBytes(page.bytes!, filename: page.name),
+    ];
+    final form = FormData();
+    if (parts.length == 1) {
+      form.files.add(MapEntry('file', parts.single));
+    } else {
+      for (final part in parts) {
+        form.files.add(MapEntry('files', part));
+      }
+    }
+    form.fields.add(const MapEntry('consentToProcess', 'true'));
     final response = await _dio.post<Map<String, dynamic>>('/api/v1/records',
         data: form,
-        options: await _options(receiveTimeout: const Duration(minutes: 2)));
+        options: await _options(
+            receiveTimeout: Duration(minutes: pages.length > 1 ? 3 : 2)));
     revision.value++;
     return MedicalRecord.fromJson(response.data!);
   }

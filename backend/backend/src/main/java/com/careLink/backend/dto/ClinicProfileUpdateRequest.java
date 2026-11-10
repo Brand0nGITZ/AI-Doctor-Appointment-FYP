@@ -10,5 +10,11 @@ public record ClinicProfileUpdateRequest(
         @NotBlank @Email @Size(max = 255) String email,
         @NotEmpty List<@NotBlank @Size(max = 80) String> specialities,
         @Size(max = 2000) String description,
-        @NotBlank @Size(max = 4000) String operatingHours
-) {}
+        @NotBlank @Size(max = 4000) String operatingHours,
+        @Size(max = 4000) String breakHours
+) {
+    public ClinicProfileUpdateRequest(String phone, String email, List<String> specialities, String description,
+                                      String operatingHours) {
+        this(phone, email, specialities, description, operatingHours, null);
+    }
+}

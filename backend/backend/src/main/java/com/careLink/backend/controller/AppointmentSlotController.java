@@ -2,6 +2,8 @@ package com.careLink.backend.controller;
 
 import com.careLink.backend.dto.AppointmentSlotRequest;
 import com.careLink.backend.dto.AppointmentSlotResponse;
+import com.careLink.backend.dto.SlotBatchRequest;
+import com.careLink.backend.dto.SlotBatchResponse;
 import com.careLink.backend.security.ClinicPrincipal;
 import com.careLink.backend.service.AppointmentSlotService;
 import jakarta.validation.Valid;
@@ -28,6 +30,13 @@ public class AppointmentSlotController {
     ResponseEntity<AppointmentSlotResponse> create(@AuthenticationPrincipal ClinicPrincipal principal,
                                                     @Valid @RequestBody AppointmentSlotRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.create(principal, request));
+    }
+
+    /** Creates the same slots on every open day in a date range; closed days and slots outside hours are skipped. */
+    @PostMapping("/batch")
+    SlotBatchResponse createBatch(@AuthenticationPrincipal ClinicPrincipal principal,
+                                  @Valid @RequestBody SlotBatchRequest request) {
+        return service.createBatch(principal, request);
     }
 
     @PutMapping("/{slotId}")

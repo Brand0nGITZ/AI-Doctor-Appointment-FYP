@@ -23,4 +23,19 @@ public class ClinicRegistrationController {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(service.register(principal, request, businessRegistration, practiceLicence));
     }
+
+    /** Reads an SSM document to fill in the form. Open to visitors, who only create their account on submit. */
+    @PostMapping(path = "/ssm-extract", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    SsmExtractionResponse readSsm(@RequestPart("file") MultipartFile file) {
+        return service.readSsm(file);
+    }
+
+    /** Corrected documents for an application that CareLink asked for more information on. */
+    @PutMapping(path = "/documents", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    ClinicProfileResponse resubmit(@AuthenticationPrincipal ClinicPrincipal principal,
+                                   @RequestPart(value = "registrationNumber", required = false) String registrationNumber,
+                                   @RequestPart(value = "businessRegistration", required = false) MultipartFile businessRegistration,
+                                   @RequestPart(value = "practiceLicence", required = false) MultipartFile practiceLicence) {
+        return service.resubmit(principal, registrationNumber, businessRegistration, practiceLicence);
+    }
 }

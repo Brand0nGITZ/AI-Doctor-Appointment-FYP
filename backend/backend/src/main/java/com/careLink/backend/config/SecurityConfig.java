@@ -17,6 +17,8 @@ public class SecurityConfig {
     SecurityFilterChain securityFilterChain(HttpSecurity http, FirebaseAuthenticationFilter filter) throws Exception {
         http.csrf(csrf -> csrf.disable()).cors(cors -> {}).authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/v1/triage/**", "/error").permitAll()
+                // Clinics fill in the registration form from their SSM document before their account exists.
+                .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/clinic-registration/ssm-extract").permitAll()
                 // Stripe cannot send a Firebase token; the webhook verifies Stripe's signature instead.
                 .requestMatchers("/api/v1/payments/stripe/webhook", "/payments/return").permitAll()
                 .anyRequest().authenticated())

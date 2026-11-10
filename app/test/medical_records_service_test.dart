@@ -23,16 +23,47 @@ void main() {
 
     await expectLater(
       service.upload(
-        file: PlatformFile(
-          name: 'report.png',
-          size: 3,
-          bytes: Uint8List.fromList(const [1, 2, 3]),
-        ),
+        pages: [
+          PlatformFile(
+            name: 'report.png',
+            size: 3,
+            bytes: Uint8List.fromList(const [1, 2, 3]),
+          ),
+        ],
       ),
       throwsA(isA<DioException>()),
     );
 
     expect(capturedRequest?.receiveTimeout, const Duration(minutes: 2));
+    final form = capturedRequest?.data as FormData;
+    expect(form.files.map((entry) => entry.key), ['file']);
+  });
+
+  test('several page photos are sent together, in order, as one report',
+      () async {
+    final dio = Dio(BaseOptions(baseUrl: 'http://localhost'));
+    RequestOptions? capturedRequest;
+    dio.interceptors.add(InterceptorsWrapper(
+      onRequest: (options, handler) {
+        capturedRequest = options;
+        handler.reject(DioException(requestOptions: options));
+      },
+    ));
+    final service =
+        MedicalRecordsService(dio: dio, tokenProvider: () async => 'token');
+    PlatformFile page(String name) =>
+        PlatformFile(name: name, size: 1, bytes: Uint8List.fromList(const [1]));
+
+    await expectLater(
+      service.upload(pages: [page('p1.jpg'), page('p2.jpg'), page('p3.jpg')]),
+      throwsA(isA<DioException>()),
+    );
+
+    final form = capturedRequest?.data as FormData;
+    expect(form.files.map((entry) => entry.key), ['files', 'files', 'files']);
+    expect(form.files.map((entry) => entry.value.filename),
+        ['p1.jpg', 'p2.jpg', 'p3.jpg']);
+    expect(capturedRequest?.receiveTimeout, const Duration(minutes: 3));
   });
 
   test('timeout errors are not mislabeled as backend connection failures', () {

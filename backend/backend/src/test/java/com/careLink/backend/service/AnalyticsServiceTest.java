@@ -120,6 +120,38 @@ class AnalyticsServiceTest {
     }
 
     @Test
+    void theHourlyChartFollowsOpeningHoursAndCountsEarlierVisitsSeparately() {
+        ClinicAccessService access = mock(ClinicAccessService.class);
+        AppointmentRepository appointments = mock(AppointmentRepository.class);
+        AnalyticsService service = new AnalyticsService(access, appointments, mock(InvoiceRepository.class),
+                mock(AppointmentSlotRepository.class), mock(TreatmentRepository.class));
+        Clinic clinic = new Clinic("Clinic", "REG-HOURS", "+6012", "clinic@example.com", "Address", "City", "State", "50000",
+                List.of("General Practice"), null, "Monday: 09:00-18:00; Tuesday: 09:00-18:00; Saturday: 09:00-13:00; Sunday: Closed",
+                "credential.pdf");
+        clinic.updateBreakHours("Monday: 13:00-14:00");
+        ClinicPatient patient = new ClinicPatient(clinic, "PT-1", "Patient", "+6012", "900101-14-1001",
+                LocalDate.of(1990, 1, 1), "FEMALE", null, null);
+        ClinicPrincipal principal = new ClinicPrincipal("uid", "clinic@example.com");
+        LocalDate monday = LocalDate.of(2026, 11, 9);
+        // Three walk-ins before opening would otherwise make 8 AM look like the peak.
+        List<Appointment> visits = List.of(visit(clinic, patient, "Dr. Lee", monday, 8, "WALK_IN"),
+                visit(clinic, patient, "Dr. Lee", monday, 8, "WALK_IN"), visit(clinic, patient, "Dr. Lee", monday, 8, "WALK_IN"),
+                visit(clinic, patient, "Dr. Lee", monday, 10, "ONLINE"), visit(clinic, patient, "Dr. Tan", monday, 10, "ONLINE"));
+        when(access.verifiedClinic(principal)).thenReturn(clinic);
+        when(appointments.findByClinicIdAndDateBetweenOrderByDateAscStartTimeAsc(clinic.getId(), monday, monday)).thenReturn(visits);
+
+        var result = service.dashboard(principal, monday, monday);
+
+        assertEquals(9, result.openingHour());
+        assertEquals(17, result.closingHour());
+        assertEquals(9, result.hourlyDemand().getFirst().hour());
+        assertEquals(17, result.hourlyDemand().getLast().hour());
+        assertEquals(List.of(10), result.peakHours());
+        assertEquals(3, result.outsideHoursAppointments());
+        assertEquals(List.of(13), result.hourlyDemand().stream().filter(hour -> hour.lunchBreak()).map(hour -> hour.hour()).toList());
+    }
+
+    @Test
     void anEmptyPeriodHasNoPeakRatherThanAMadeUpOne() {
         ClinicAccessService access = mock(ClinicAccessService.class);
         AnalyticsService service = new AnalyticsService(access, mock(AppointmentRepository.class), mock(InvoiceRepository.class),

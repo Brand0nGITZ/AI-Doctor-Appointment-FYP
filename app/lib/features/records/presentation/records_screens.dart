@@ -260,32 +260,67 @@ class UploadMedicalReportScreen extends StatefulWidget {
 
 class _UploadMedicalReportScreenState extends State<UploadMedicalReportScreen> {
   final _service = MedicalRecordsService();
-  PlatformFile? _file;
+  static const _maxPages = 10;
+
+  /// The report's pages in upload order: one PDF, or one or more photos.
+  final List<PlatformFile> _pages = [];
   bool _busy = false;
   bool _consentToProcess = false;
 
+  bool _isPdf(PlatformFile file) => file.name.toLowerCase().endsWith('.pdf');
+
+  void _say(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// Adds the chosen files. A PDF already holds every page, so it replaces
+  /// anything chosen before; photos are added after the pages already chosen.
   Future<void> _selectFile() async {
     final result = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png'],
+      allowMultiple: true,
       withData: true,
     );
-    if (result == null) return;
-    final selected = result.files.single;
-    if (selected.size > 10 * 1024 * 1024) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('Medical report must not exceed 10 MB.')),
-        );
-      }
+    if (result == null || result.files.isEmpty) return;
+    final chosen = result.files;
+    if (chosen.any((file) => file.size > 10 * 1024 * 1024)) {
+      _say('Each page must be 10 MB or smaller.');
       return;
     }
-    setState(() => _file = selected);
+    final pdfs = chosen.where(_isPdf).toList();
+    if (pdfs.isNotEmpty) {
+      if (chosen.length > 1) {
+        _say('Choose one PDF on its own, or several photos of the pages.');
+        return;
+      }
+      setState(() => _pages
+        ..clear()
+        ..add(pdfs.single));
+      return;
+    }
+    final kept = _pages.where((page) => !_isPdf(page)).toList();
+    if (kept.length + chosen.length > _maxPages) {
+      _say('Upload up to $_maxPages pages at a time.');
+      return;
+    }
+    setState(() => _pages
+      ..clear()
+      ..addAll([...kept, ...chosen]));
+  }
+
+  void _removePage(int index) => setState(() => _pages.removeAt(index));
+
+  void _movePage(int index, int offset) {
+    final target = index + offset;
+    if (target < 0 || target >= _pages.length) return;
+    setState(() => _pages.insert(target, _pages.removeAt(index)));
   }
 
   Future<void> _upload() async {
-    if (_file == null) {
+    if (_pages.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Choose a medical report file first.')),
       );
@@ -301,7 +336,7 @@ class _UploadMedicalReportScreenState extends State<UploadMedicalReportScreen> {
     }
     setState(() => _busy = true);
     try {
-      final record = await _service.upload(file: _file!);
+      final record = await _service.upload(pages: List.of(_pages));
       if (mounted) {
         context.pushReplacement('/records/uploaded', extra: record);
       }
@@ -328,7 +363,7 @@ class _UploadMedicalReportScreenState extends State<UploadMedicalReportScreen> {
           children: [
             Expanded(
               child: Text(
-                'Add a clear PDF or image. OCR will extract test names and values for your review.',
+                'Add the whole report at once: one PDF, or a photo of each page. OCR will extract test names and values for your review.',
                 style: _body14,
               ),
             ),
@@ -365,33 +400,81 @@ class _UploadMedicalReportScreenState extends State<UploadMedicalReportScreen> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                Text('Choose file', style: _body14Medium),
+                Text(_pages.isEmpty ? 'Choose file or pages' : 'Add more pages',
+                    style: _body14Medium),
                 const SizedBox(height: 8),
-                Text('PDF, JPG or PNG • maximum 10 MB', style: _label12),
+                Text(
+                    'One PDF, or up to $_maxPages JPG/PNG photos • 10 MB each',
+                    textAlign: TextAlign.center,
+                    style: _label12),
               ],
             ),
           ),
         ),
         const SizedBox(height: 12),
-        if (_file != null)
-          Container(
-            height: 58,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            decoration: _cardDecoration(radius: 12),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(_file!.name,
-                      style: _body14Medium, overflow: TextOverflow.ellipsis),
-                ),
-                Text(
-                  '${(_file!.size / 1024 / 1024).toStringAsFixed(1)} MB  ✓',
-                  style: _label12.copyWith(
-                    color: const Color(0xFF16A34A),
-                    fontWeight: FontWeight.w600,
+        if (_pages.length > 1)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+                '${_pages.length} pages • uploaded together as one report, in this order',
+                style: _label12.copyWith(fontWeight: FontWeight.w600)),
+          ),
+        for (var index = 0; index < _pages.length; index++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Container(
+              key: ValueKey('page-$index-${_pages[index].name}'),
+              constraints: const BoxConstraints(minHeight: 58),
+              padding: const EdgeInsets.only(left: 14, right: 4),
+              decoration: _cardDecoration(radius: 12),
+              child: Row(
+                children: [
+                  if (_pages.length > 1)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: Text('${index + 1}', style: _body14Medium),
+                    ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(_pages[index].name,
+                            style: _body14Medium,
+                            overflow: TextOverflow.ellipsis),
+                        Text(
+                          '${(_pages[index].size / 1024 / 1024).toStringAsFixed(1)} MB  ✓',
+                          style: _label12.copyWith(
+                            color: const Color(0xFF16A34A),
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                  if (_pages.length > 1) ...[
+                    IconButton(
+                      tooltip: 'Move page up',
+                      onPressed: _busy || index == 0
+                          ? null
+                          : () => _movePage(index, -1),
+                      icon: const Icon(Icons.arrow_upward_rounded, size: 20),
+                    ),
+                    IconButton(
+                      tooltip: 'Move page down',
+                      onPressed: _busy || index == _pages.length - 1
+                          ? null
+                          : () => _movePage(index, 1),
+                      icon: const Icon(Icons.arrow_downward_rounded, size: 20),
+                    ),
+                  ],
+                  IconButton(
+                    tooltip: 'Remove ${_pages[index].name}',
+                    onPressed: _busy ? null : () => _removePage(index),
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                  ),
+                ],
+              ),
             ),
           ),
         const SizedBox(height: 12),

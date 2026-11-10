@@ -18,59 +18,37 @@ import org.springframework.context.ApplicationEventPublisher;
 
 class AppointmentServiceTest {
     @Test
-    void listsTheAvailableDoctorFirstWithFifteenMinuteTimes() {
+    void walkInsOnlySeeTheClinicsOpenUnbookedSlots() {
         AppointmentRepository appointments = mock(AppointmentRepository.class);
         AppointmentSlotRepository slots = mock(AppointmentSlotRepository.class);
-        ClinicPatientRepository patients = mock(ClinicPatientRepository.class);
-        PatientRecordRepository patientRecords = mock(PatientRecordRepository.class);
         ClinicStaffRepository staff = mock(ClinicStaffRepository.class);
-        AppointmentService service = new AppointmentService(appointments, slots, patients, patientRecords, staff, mock(ApplicationEventPublisher.class));
+        AppointmentService service = new AppointmentService(appointments, slots, mock(ClinicPatientRepository.class),
+                mock(PatientRecordRepository.class), staff, mock(ApplicationEventPublisher.class));
         LocalDate date = LocalDate.of(2026, 9, 6);
         Clinic clinic = new Clinic("Clinic", "REG-QUEUE", "+6012", "clinic@example.com", "Address", "City", "State",
                 "50000", List.of("General Practice"), null, "Mon-Fri", "credential.pdf");
         clinic.setVerificationStatus(VerificationStatus.VERIFIED, null);
-        AppUser user = new AppUser("uid", "clinic@example.com", "Admin", "+6012");
-        when(staff.findByUserFirebaseUid("uid")).thenReturn(Optional.of(new ClinicStaff(user, clinic)));
-        when(slots.findByClinicIdAndDateBetweenOrderByDateAscStartTimeAsc(clinic.getId(), date, date)).thenReturn(List.of(
-                new AppointmentSlot(clinic, date, LocalTime.of(12, 15), LocalTime.of(12, 30),
-                        "Dr. Aisha Rahman", 1, "Walk-in consultation", true)));
+        when(staff.findByUserFirebaseUid("uid")).thenReturn(Optional.of(new ClinicStaff(new AppUser("uid", "clinic@example.com", "Admin", "+6012"), clinic)));
+        AppointmentSlot over = new AppointmentSlot(clinic, date, LocalTime.of(11, 30), LocalTime.of(11, 50), "Dr. Aisha Rahman", 1, "Consultation", true);
+        AppointmentSlot running = new AppointmentSlot(clinic, date, LocalTime.of(12, 0), LocalTime.of(12, 20), "Dr. Aisha Rahman", 1, "Consultation", true);
+        AppointmentSlot bookedOnline = new AppointmentSlot(clinic, date, LocalTime.of(12, 30), LocalTime.of(12, 50), "Dr. Aisha Rahman", 1, "Consultation", true);
+        bookedOnline.book();
+        AppointmentSlot bookingOff = new AppointmentSlot(clinic, date, LocalTime.of(13, 0), LocalTime.of(13, 20), "Dr. Aisha Rahman", 1, "Consultation", false);
+        AppointmentSlot later = new AppointmentSlot(clinic, date, LocalTime.of(14, 0), LocalTime.of(14, 20), "Dr. Aisha Rahman", 1, "Consultation", true);
+        when(slots.findByClinicIdAndDateBetweenOrderByDateAscStartTimeAsc(clinic.getId(), date, date))
+                .thenReturn(List.of(over, running, bookedOnline, bookingOff, later));
         when(appointments.hasDoctorOverlap(any(), any(), anyString(), any(), any())).thenReturn(false);
 
-        WalkInOptionsResponse result = service.options(new ClinicPrincipal("uid", "clinic@example.com"), date, LocalTime.NOON);
+        WalkInOptionsResponse result = service.options(new ClinicPrincipal("uid", "clinic@example.com"), date, LocalTime.of(12, 5));
 
-        assertEquals("Dr. Aisha Rahman", result.doctors().get(0).doctorName());
-        assertTrue(result.doctors().get(0).available());
-        assertEquals(LocalTime.NOON, result.doctors().get(0).availableTimes().get(0).startTime());
-        assertNull(result.doctors().get(0).availableTimes().get(0).slotId());
-        assertEquals(15, result.defaultDurationMinutes());
-    }
-
-    @Test
-    void offersAFreeDoctorEvenWithoutAPublishedOnlineSlot() {
-        AppointmentRepository appointments = mock(AppointmentRepository.class);
-        AppointmentSlotRepository slots = mock(AppointmentSlotRepository.class);
-        ClinicPatientRepository patients = mock(ClinicPatientRepository.class);
-        PatientRecordRepository patientRecords = mock(PatientRecordRepository.class);
-        ClinicStaffRepository staff = mock(ClinicStaffRepository.class);
-        AppointmentService service = new AppointmentService(appointments, slots, patients, patientRecords, staff, mock(ApplicationEventPublisher.class));
-        LocalDate date = LocalDate.of(2026, 9, 6);
-        Clinic clinic = new Clinic("Clinic", "REG-NO-SLOT", "+6012", "clinic@example.com", "Address", "City", "State",
-                "50000", List.of("General Practice"), null, "Mon-Fri", "credential.pdf");
-        clinic.setVerificationStatus(VerificationStatus.VERIFIED, null);
-        AppUser user = new AppUser("uid", "clinic@example.com", "Admin", "+6012");
-        when(staff.findByUserFirebaseUid("uid")).thenReturn(Optional.of(new ClinicStaff(user, clinic)));
-        when(slots.findByClinicIdAndDateBetweenOrderByDateAscStartTimeAsc(clinic.getId(), date, date)).thenReturn(List.of());
-        when(appointments.hasDoctorOverlap(any(), any(), anyString(), any(), any()))
-                .thenAnswer(invocation -> !"Dr. Nur Izzati".equals(invocation.getArgument(2)));
-
-        WalkInOptionsResponse result = service.options(new ClinicPrincipal("uid", "clinic@example.com"), date, LocalTime.of(14, 0));
-
-        assertEquals("Dr. Nur Izzati", result.doctors().get(0).doctorName());
-        assertTrue(result.doctors().get(0).available());
-        assertEquals(LocalTime.of(14, 0), result.doctors().get(0).availableTimes().get(0).startTime());
-        assertNull(result.doctors().get(0).availableTimes().get(0).slotId());
+        var aisha = result.doctors().get(0);
+        assertEquals("Dr. Aisha Rahman", aisha.doctorName());
+        assertEquals(List.of(running.getId(), later.getId()), aisha.availableTimes().stream().map(WalkInOptionsResponse.AvailableTime::slotId).toList());
+        assertEquals(LocalTime.of(12, 20), aisha.availableTimes().get(0).endTime());
+        // Doctors with no created slot have nothing to offer a walk-in.
         assertFalse(result.doctors().get(1).available());
         assertFalse(result.doctors().get(2).available());
+        assertEquals(20, result.defaultDurationMinutes());
     }
 
     @Test
@@ -86,7 +64,7 @@ class AppointmentServiceTest {
                 "50000", List.of("General Practice"), null, "Mon-Fri", "credential.pdf");
         clinic.setVerificationStatus(VerificationStatus.VERIFIED, null);
         AppUser user = new AppUser("uid", "clinic@example.com", "Admin", "+6012");
-        AppointmentSlot slot = new AppointmentSlot(clinic, date, LocalTime.of(12, 15), LocalTime.of(12, 30),
+        AppointmentSlot slot = new AppointmentSlot(clinic, date, LocalTime.of(12, 30), LocalTime.of(12, 50),
                 "Dr. Aisha Rahman", 1, "Walk-in consultation", true);
         when(staff.findByUserFirebaseUid("uid")).thenReturn(Optional.of(new ClinicStaff(user, clinic)));
         when(slots.findByIdAndClinicId(slot.getId(), clinic.getId())).thenReturn(Optional.of(slot));
@@ -99,14 +77,33 @@ class AppointmentServiceTest {
         when(appointments.save(any(Appointment.class))).thenAnswer(invocation -> invocation.getArgument(0));
         WalkInRequest request = new WalkInRequest("Siti Aminah", "+60123456789", "900101-14-1001",
                 LocalDate.of(1990, 1, 1), "FEMALE", "+60198765432", "None", date, LocalTime.NOON,
-                "Headache", "Dr. Aisha Rahman", slot.getId(), LocalTime.of(12, 15));
+                "Headache", "Dr. Aisha Rahman", slot.getId(), LocalTime.of(12, 30));
 
         var result = service.registerWalkIn(new ClinicPrincipal("uid", "clinic@example.com"), request);
 
         assertEquals("WALK_IN", result.bookingSource());
         assertEquals(4, result.queueNumber());
-        assertEquals(LocalTime.of(12, 30), result.endTime());
+        assertEquals(LocalTime.of(12, 50), result.endTime());
         assertEquals(1, slot.getBookedCount());
+    }
+
+    @Test
+    void walkInMustUseACreatedSlot() {
+        ClinicStaffRepository staff = mock(ClinicStaffRepository.class);
+        AppointmentService service = new AppointmentService(mock(AppointmentRepository.class), mock(AppointmentSlotRepository.class),
+                mock(ClinicPatientRepository.class), mock(PatientRecordRepository.class), staff, mock(ApplicationEventPublisher.class));
+        Clinic clinic = new Clinic("Clinic", "REG-NOSLOT", "+6012", "clinic@example.com", "Address", "City", "State",
+                "50000", List.of("General Practice"), null, "Mon-Fri", "credential.pdf");
+        clinic.setVerificationStatus(VerificationStatus.VERIFIED, null);
+        when(staff.findByUserFirebaseUid("uid")).thenReturn(Optional.of(new ClinicStaff(new AppUser("uid", "clinic@example.com", "Admin", "+6012"), clinic)));
+        WalkInRequest noSlot = new WalkInRequest("Siti Aminah", "+60123456789", "900101-14-1001",
+                LocalDate.of(1990, 1, 1), "FEMALE", null, null, LocalDate.of(2026, 9, 6), LocalTime.NOON,
+                "Headache", "Dr. Aisha Rahman", null, LocalTime.NOON);
+
+        var error = assertThrows(com.careLink.backend.exception.ApiException.class,
+                () -> service.registerWalkIn(new ClinicPrincipal("uid", "clinic@example.com"), noSlot));
+
+        assertEquals("Choose one of the clinic's open appointment slots for this walk-in.", error.getMessage());
     }
 
     @Test
@@ -131,11 +128,14 @@ class AppointmentServiceTest {
         when(patientRecords.save(patientRecord)).thenReturn(patientRecord);
         when(patients.findByClinicIdAndIcNumber(clinic.getId(), "900101-14-1001")).thenReturn(Optional.of(patient));
         when(patients.save(patient)).thenReturn(patient);
-        when(appointments.hasPatientOverlap(clinic.getId(), patient.getId(), date, LocalTime.NOON, LocalTime.of(12, 15)))
+        when(appointments.hasPatientOverlap(clinic.getId(), patient.getId(), date, LocalTime.NOON, LocalTime.of(12, 20)))
                 .thenReturn(true);
+        AppointmentSlot slot = new AppointmentSlot(clinic, date, LocalTime.NOON, LocalTime.of(12, 20),
+                "Dr. Daniel Lee", 1, "Consultation", true);
+        when(slots.findByIdAndClinicId(slot.getId(), clinic.getId())).thenReturn(Optional.of(slot));
         WalkInRequest request = new WalkInRequest("Siti Aminah", "+60123456789", "900101-14-1001",
                 LocalDate.of(1990, 1, 1), "FEMALE", null, null, date, LocalTime.NOON,
-                "Headache", "Dr. Daniel Lee", null, LocalTime.NOON);
+                "Headache", "Dr. Daniel Lee", slot.getId(), LocalTime.NOON);
 
         var error = assertThrows(com.careLink.backend.exception.ApiException.class,
                 () -> service.registerWalkIn(new ClinicPrincipal("uid", "clinic@example.com"), request));
@@ -160,6 +160,8 @@ class AppointmentServiceTest {
         patient.linkPatientRecord(new PatientRecord("900101-14-1001", LocalDate.of(1990, 1, 1), "FEMALE", null, null));
         Appointment appointment = new Appointment(clinic, patient, null, null, "Dr. Lee", LocalDate.of(2026, 11, 9),
                 LocalTime.of(14, 30), LocalTime.of(15, 0), "ONLINE", "Headache", 1, null);
+        // Only requests made before instant booking can still be rejected.
+        org.springframework.test.util.ReflectionTestUtils.setField(appointment, "status", "PENDING_REVIEW");
         when(staff.findByUserFirebaseUid("uid")).thenReturn(Optional.of(new ClinicStaff(user, clinic)));
         when(appointments.findByIdAndClinicId(appointment.getId(), clinic.getId())).thenReturn(Optional.of(appointment));
 

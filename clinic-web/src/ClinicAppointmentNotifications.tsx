@@ -163,8 +163,8 @@ export function ClinicAppointmentNotifications({ clinicId }: { clinicId: string 
       <span className="clinic-notification-icon" aria-hidden="true">{notification.type === 'CANCELLED' ? '×' : '+'}</span>
       <div className="clinic-notification-copy">
         <span>CareLink</span>
-        <strong>{notification.type === 'CANCELLED' ? 'Appointment cancellation' : 'Appointment request'}</strong>
-        <p>An appointment {notification.type === 'CANCELLED' ? 'cancellation' : 'request'} was made for {formatAppointmentDate(notification.date)}.</p>
+        <strong>{notification.type === 'CANCELLED' ? 'Appointment cancellation' : 'New booking'}</strong>
+        <p>{notification.type === 'CANCELLED' ? 'An appointment was cancelled' : 'A new appointment was booked'} for {formatAppointmentDate(notification.date)}.</p>
         <small>{notification.patientName} · {notification.doctorName} · {formatAppointmentTime(notification.date, notification.startTime)}</small>
       </div>
       <button type="button" onClick={() => dismiss(notification.id)} aria-label={`Dismiss ${notification.type === 'CANCELLED' ? 'cancellation' : 'appointment request'} from ${notification.patientName}`}>×</button>
