@@ -41,6 +41,8 @@ public class Clinic {
     /** JSON of the fields read from the SSM certificate. */
     @Column(name = "ssm_details", columnDefinition = "text") private String ssmDetails;
     @Column(name = "auto_checked_at") private Instant autoCheckedAt;
+    private Double latitude;
+    private Double longitude;
     @Column(name = "created_at", nullable = false) private Instant createdAt;
     @Column(name = "updated_at", nullable = false) private Instant updatedAt;
 
@@ -102,6 +104,12 @@ public class Clinic {
     public String getTimezone() { return timezone; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
+    public Double getLatitude() { return latitude; }
+    public Double getLongitude() { return longitude; }
+    public void setLocation(double latitude, double longitude) {
+        this.latitude = latitude;
+        this.longitude = longitude;
+    }
     public void updateProfile(String phone, String email, List<String> specialities, String description,
                               String operatingHours) {
         this.phone = phone.trim();

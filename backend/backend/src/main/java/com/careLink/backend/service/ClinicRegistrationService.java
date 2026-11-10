@@ -27,16 +27,19 @@ public class ClinicRegistrationService {
     private final CredentialStorageService storage;
     private final ClinicVerificationService verification;
     private final OcrProcessor ocr;
+    private final ClinicGeocoder geocoder;
 
     @Autowired
     public ClinicRegistrationService(AppUserRepository users, ClinicRepository clinics, ClinicStaffRepository staff,
-                                     CredentialStorageService storage, ClinicVerificationService verification, OcrProcessor ocr) {
+                                     CredentialStorageService storage, ClinicVerificationService verification, OcrProcessor ocr,
+                                     ClinicGeocoder geocoder) {
         this.users = users; this.clinics = clinics; this.staff = staff; this.storage = storage;
-        this.verification = verification; this.ocr = ocr;
+        this.verification = verification; this.ocr = ocr; this.geocoder = geocoder;
     }
 
-    public ClinicRegistrationService(AppUserRepository users, ClinicRepository clinics, ClinicStaffRepository staff, CredentialStorageService storage) {
-        this(users, clinics, staff, storage, null, null);
+    public ClinicRegistrationService(AppUserRepository users, ClinicRepository clinics, ClinicStaffRepository staff,
+                                     CredentialStorageService storage, ClinicGeocoder geocoder) {
+        this(users, clinics, staff, storage, null, null, geocoder);
     }
 
     @Transactional
@@ -68,6 +71,9 @@ public class ClinicRegistrationService {
                     request.description() == null ? null : request.description().trim(), request.operatingHours().trim(),
                     objectPath, practiceLicencePath);
             clinic.recordOwner(request.ownerName(), request.ownerEmail(), request.ownerPhone());
+            Clinic unsaved = clinic;
+            geocoder.locate(unsaved.getAddress(), unsaved.getCity(), unsaved.getState(), unsaved.getPostcode())
+                    .ifPresent(found -> unsaved.setLocation(found.latitude(), found.longitude()));
             clinic = clinics.save(clinic);
             staff.save(new ClinicStaff(user, clinic));
             verifyAfterCommit(clinic.getId());

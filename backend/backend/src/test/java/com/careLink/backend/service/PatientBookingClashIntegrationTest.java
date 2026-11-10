@@ -136,7 +136,7 @@ class PatientBookingClashIntegrationTest {
         slot(clinic, 8, 0, 8, 30);
         ClinicPrincipal patient = patient();
 
-        var listed = service.doctors(patient, DATE, DATE, null).stream()
+        var listed = service.doctors(patient, DATE, DATE, null, null, null).stream()
                 .filter(row -> row.id().equals(doctor.getId())).findFirst().orElseThrow();
         var open = service.slots(patient, doctor.getId(), DATE, DATE);
 

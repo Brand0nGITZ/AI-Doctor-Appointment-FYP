@@ -52,6 +52,11 @@ class ClinicOption {
   final String? description;
   final String operatingHours;
 
+  /// Opens turn-by-turn directions to the clinic's address in Google Maps
+  /// (app or website).
+  Uri get directionsUrl => Uri.https('www.google.com', '/maps/dir/',
+      {'api': '1', 'destination': fullAddress});
+
   String get fullAddress => [
         address,
         [postcode, city].where((value) => value.isNotEmpty).join(' '),
@@ -102,11 +107,16 @@ class DoctorListing {
     this.nextAvailableDate,
     this.nextAvailableTime,
     this.recommendedFor,
+    this.distanceKm,
   });
 
   final String id;
   final String name;
   final String speciality;
+
+  /// Straight-line distance to the clinic; null without the patient's
+  /// location or the clinic's map position.
+  final double? distanceKm;
 
   /// Only set for doctors verified against the MMC register.
   final String? qualification;
@@ -133,6 +143,7 @@ class DoctorListing {
             DateTime.tryParse(json['nextAvailableDate'] as String? ?? ''),
         nextAvailableTime: json['nextAvailableTime'] as String?,
         recommendedFor: json['recommendedFor'] as String?,
+        distanceKm: (json['distanceKm'] as num?)?.toDouble(),
       );
 
   static const sample = DoctorListing(

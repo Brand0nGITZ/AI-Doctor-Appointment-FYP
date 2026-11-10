@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:patient_app/core/services/api_client.dart';
+import 'package:patient_app/core/services/location_service.dart';
 import 'package:patient_app/features/booking/domain/booking_models.dart';
 
 class BookingService {
@@ -17,12 +18,19 @@ class BookingService {
   final Future<String> Function()? _tokenProvider;
 
   /// With [triageSessionId], clinics matching that assessment's suggested
-  /// care are returned first and marked as recommended.
-  Future<List<DoctorListing>> doctors({int? triageSessionId}) async {
+  /// care are returned first and marked as recommended. With [location],
+  /// nearer clinics come first and each doctor shows its distance.
+  Future<List<DoctorListing>> doctors({
+    int? triageSessionId,
+    PatientLocation? location,
+  }) async {
     final response = await _dio.get<List<dynamic>>(
       '/api/v1/patient-booking/doctors',
-      queryParameters:
-          triageSessionId == null ? null : {'triageSessionId': triageSessionId},
+      queryParameters: {
+        if (triageSessionId != null) 'triageSessionId': triageSessionId,
+        if (location != null) 'latitude': location.latitude,
+        if (location != null) 'longitude': location.longitude,
+      },
       options: await _options(),
     );
     return (response.data ?? const [])

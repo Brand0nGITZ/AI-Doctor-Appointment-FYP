@@ -66,7 +66,7 @@ class PatientBookingServiceTest {
         when(slots.findAvailableForPatients(any(), any(), any(), any())).thenReturn(List.of(
                 slot(open, date, 9), slot(open, date, 10)));
 
-        var result = service.doctors(principal, date, date.plusDays(7), null);
+        var result = service.doctors(principal, date, date.plusDays(7), null, null, null);
 
         assertEquals(List.of(open.getId(), busy.getId()), result.stream().map(doctor -> doctor.id()).toList());
         assertEquals(2, result.getFirst().availableSlotCount());
@@ -100,10 +100,10 @@ class PatientBookingServiceTest {
     void patientsOnlySeeSlotsUpToThirtyDaysAhead() {
         LocalDate today = LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur"));
 
-        service.doctors(principal, today, today.plusDays(60), null);
+        service.doctors(principal, today, today.plusDays(60), null, null, null);
 
         verify(slots).findAvailableForPatients(eq(today), eq(today.plusDays(30)), any(), any());
-        assertThrows(ApiException.class, () -> service.doctors(principal, today.plusDays(31), today.plusDays(40), null));
+        assertThrows(ApiException.class, () -> service.doctors(principal, today.plusDays(31), today.plusDays(40), null, null, null));
     }
 
     @Test
@@ -297,7 +297,7 @@ class PatientBookingServiceTest {
                 slot(general, date, 9), slot(skin, date, 15)));
         completedTriage(7L, "ROUTINE", "Dermatology");
 
-        var result = service.doctors(principal, date, date.plusDays(7), 7L);
+        var result = service.doctors(principal, date, date.plusDays(7), 7L, null, null);
 
         assertEquals(skin.getId(), result.getFirst().id());
         assertEquals("Dermatology", result.getFirst().recommendedFor());
@@ -314,12 +314,12 @@ class PatientBookingServiceTest {
                 slot(general, date, 9), slot(gynaecologist, date, 10), slot(family, date, 11)));
 
         completedTriage(7L, "ROUTINE", "Women's Health");
-        var womens = service.doctors(principal, date, date.plusDays(7), 7L);
+        var womens = service.doctors(principal, date, date.plusDays(7), 7L, null, null);
         assertEquals(gynaecologist.getId(), womens.getFirst().id());
         assertEquals(1, womens.stream().filter(doctor -> doctor.recommendedFor() != null).count());
 
         completedTriage(8L, "ROUTINE", "General Practitioner");
-        var older = service.doctors(principal, date, date.plusDays(7), 8L);
+        var older = service.doctors(principal, date, date.plusDays(7), 8L, null, null);
         assertEquals("General Practice", older.getFirst().recommendedFor());
         assertEquals(2, older.stream().filter(doctor -> doctor.recommendedFor() != null).count());
     }
@@ -333,7 +333,7 @@ class PatientBookingServiceTest {
                 slot(skin, date, 9), slot(general, date, 10)));
         completedTriage(7L, "ROUTINE", "ENT");
 
-        var result = service.doctors(principal, date, date.plusDays(7), 7L);
+        var result = service.doctors(principal, date, date.plusDays(7), 7L, null, null);
 
         assertEquals(general.getId(), result.getFirst().id());
         assertEquals("General Practice", result.getFirst().recommendedFor());
@@ -349,24 +349,71 @@ class PatientBookingServiceTest {
         when(slots.findAvailableForPatients(any(), any(), any(), any())).thenReturn(available);
         completedTriage(7L, "URGENT", "Cardiology");
 
-        var result = service.doctors(principal, date, date.plusDays(7), 7L);
+        var result = service.doctors(principal, date, date.plusDays(7), 7L, null, null);
 
         assertEquals(8, result.size());
         assertEquals(5, result.stream().filter(doctor -> doctor.recommendedFor() != null).count());
         assertEquals(fullyBooked.getId(), result.getLast().id());
     }
 
+    // Patient in central Kuala Lumpur; the Bangsar clinic is 3.7 km away in a straight line, Puchong 16.1 km.
+    static final double PATIENT_LAT = 3.1478, PATIENT_LON = 101.6953;
+
     @Test
-    void verifiedDoctorsRankAboveAnEarlierUnverifiedDoctor() {
+    void nearestBookableDoctorComesFirstAndShowsTheDistance() {
         LocalDate date = LocalDate.now().plusDays(2);
-        ClinicStaff unverified = doctor(verifiedClinic(), "Cardiology", false);
-        ClinicStaff verified = doctor(verifiedClinic(), "Cardiology", true);
+        ClinicStaff far = doctor(clinicAt(3.0267, 101.6166), "General Practice", true);
+        ClinicStaff near = doctor(clinicAt(3.1284, 101.6682), "General Practice", true);
+        ClinicStaff unknown = doctor(verifiedClinic(), "General Practice", true);
         when(slots.findAvailableForPatients(any(), any(), any(), any())).thenReturn(List.of(
-                slot(unverified, date, 9), slot(verified, date, 15)));
+                slot(unknown, date, 8), slot(far, date, 9), slot(near, date, 15)));
 
-        var result = service.doctors(principal, date, date.plusDays(7), null);
+        var result = service.doctors(principal, date, date.plusDays(7), null, PATIENT_LAT, PATIENT_LON);
 
-        assertEquals(verified.getId(), result.getFirst().id());
+        assertEquals(List.of(near.getId(), far.getId(), unknown.getId()), result.stream().map(doctor -> doctor.id()).toList());
+        assertEquals(3.7, result.getFirst().distanceKm());
+        assertEquals(16.1, result.get(1).distanceKm());
+        assertNull(result.getLast().distanceKm());
+    }
+
+    @Test
+    void withoutLocationTheSoonestDoctorComesFirstAndNoDistanceIsShown() {
+        LocalDate date = LocalDate.now().plusDays(2);
+        ClinicStaff far = doctor(clinicAt(3.0267, 101.6166), "General Practice", true);
+        ClinicStaff near = doctor(clinicAt(3.1284, 101.6682), "General Practice", true);
+        when(slots.findAvailableForPatients(any(), any(), any(), any())).thenReturn(List.of(
+                slot(far, date, 9), slot(near, date, 15)));
+
+        var result = service.doctors(principal, date, date.plusDays(7), null, null, null);
+
+        assertEquals(far.getId(), result.getFirst().id());
+        assertTrue(result.stream().allMatch(doctor -> doctor.distanceKm() == null));
+    }
+
+    @Test
+    void triageSpecialtyComesBeforeDistanceThenNearestFirst() {
+        LocalDate date = LocalDate.now().plusDays(2);
+        ClinicStaff nearGeneral = doctor(clinicAt(3.1478, 101.6953), "General Practice", true);
+        ClinicStaff farSkin = doctor(clinicAt(3.0267, 101.6166), "Dermatology", true);
+        ClinicStaff nearSkin = doctor(clinicAt(3.1284, 101.6682), "Dermatology", true);
+        ClinicStaff busyNearSkin = doctor(clinicAt(3.1478, 101.6953), "Dermatology", true);
+        when(slots.findAvailableForPatients(any(), any(), any(), any())).thenReturn(List.of(
+                slot(nearGeneral, date, 8), slot(farSkin, date, 9), slot(nearSkin, date, 15)));
+        completedTriage(7L, "ROUTINE", "Dermatology");
+
+        var result = service.doctors(principal, date, date.plusDays(7), 7L, PATIENT_LAT, PATIENT_LON);
+
+        assertEquals(List.of(nearSkin.getId(), farSkin.getId(), nearGeneral.getId(), busyNearSkin.getId()),
+                result.stream().map(doctor -> doctor.id()).toList());
+        assertEquals(2, result.stream().filter(doctor -> doctor.recommendedFor() != null).count());
+    }
+
+    @Test
+    void rejectsAnImpossibleLocation() {
+        LocalDate date = LocalDate.now().plusDays(2);
+        ApiException error = assertThrows(ApiException.class,
+                () -> service.doctors(principal, date, date.plusDays(7), null, 95.0, 101.0));
+        assertEquals(400, error.getStatus().value());
     }
 
     @Test
@@ -520,6 +567,12 @@ class PatientBookingServiceTest {
 
     private Clinic verifiedClinic() {
         return verifiedClinic("General Practice");
+    }
+
+    private Clinic clinicAt(double latitude, double longitude) {
+        Clinic clinic = verifiedClinic();
+        clinic.setLocation(latitude, longitude);
+        return clinic;
     }
 
     private Clinic verifiedClinic(String... specialities) {

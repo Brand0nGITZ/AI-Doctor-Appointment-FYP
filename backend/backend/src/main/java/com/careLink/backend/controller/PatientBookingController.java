@@ -22,8 +22,10 @@ public class PatientBookingController {
     List<PatientDoctorResponse> doctors(@AuthenticationPrincipal ClinicPrincipal principal,
                                         @RequestParam(required = false) LocalDate from,
                                         @RequestParam(required = false) LocalDate to,
-                                        @RequestParam(required = false) Long triageSessionId) {
-        return service.doctors(principal, from, to, triageSessionId);
+                                        @RequestParam(required = false) Long triageSessionId,
+                                        @RequestParam(required = false) Double latitude,
+                                        @RequestParam(required = false) Double longitude) {
+        return service.doctors(principal, from, to, triageSessionId, latitude, longitude);
     }
 
     @GetMapping("/doctors/{doctorId}/slots")

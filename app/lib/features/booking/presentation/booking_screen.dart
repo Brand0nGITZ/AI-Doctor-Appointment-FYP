@@ -1,18 +1,25 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:patient_app/core/services/api_client.dart';
+import 'package:patient_app/core/services/location_service.dart';
 import 'package:patient_app/core/theme/theme.dart';
 import 'package:patient_app/core/widgets/carelink_ui.dart';
 import 'package:patient_app/features/booking/data/booking_service.dart';
 import 'package:patient_app/features/booking/domain/booking_models.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 const _generalPractice = 'General Practice';
 
 class BookingScreen extends StatefulWidget {
-  const BookingScreen({super.key, this.service, this.triageSessionId});
+  const BookingScreen(
+      {super.key, this.service, this.triageSessionId, this.locate});
 
   final BookingService? service;
+
+  /// Finds the patient's position; defaults to the phone's location.
+  final Future<PatientLocation?> Function()? locate;
 
   /// Completed symptom assessment the patient is booking from, if any.
   final int? triageSessionId;
@@ -35,7 +42,16 @@ class _BookingScreenState extends State<BookingScreen> {
   }
 
   void _load() {
-    _doctors = _service.doctors(triageSessionId: widget.triageSessionId);
+    _doctors = _fetch();
+  }
+
+  /// Without a location the list still loads, just without distances.
+  Future<List<DoctorListing>> _fetch() async {
+    final location = await (widget.locate ?? currentPatientLocation)();
+    return _service.doctors(
+      triageSessionId: widget.triageSessionId,
+      location: location,
+    );
   }
 
   void _open(DoctorListing doctor) {
@@ -182,6 +198,7 @@ class _DoctorRow extends StatelessWidget {
     final nextDate = doctor.nextAvailableDate;
     final nextTime = doctor.nextAvailableTime;
     final count = doctor.availableSlotCount;
+    final distance = doctor.distanceKm;
     return Material(
       color: AppTheme.surfaceColor,
       shape: RoundedRectangleBorder(
@@ -220,7 +237,27 @@ class _DoctorRow extends StatelessWidget {
                 Text('MMC verified', style: _badge),
               ],
               const SizedBox(height: 4),
-              Text('${doctor.clinic.name}, ${doctor.clinic.city}', style: _body),
+              Text(doctor.clinic.name, style: _body),
+              _CopyableAddress(address: doctor.clinic.fullAddress),
+              Row(
+                children: [
+                  if (distance != null)
+                    Expanded(
+                      child: Text(
+                        'About ${distance.toStringAsFixed(1)} km away',
+                        style: _body.copyWith(color: AppTheme.textDark),
+                      ),
+                    )
+                  else
+                    const Spacer(),
+                  TextButton.icon(
+                    onPressed: () => launchUrl(doctor.clinic.directionsUrl,
+                        mode: LaunchMode.externalApplication),
+                    icon: const Icon(Icons.directions_outlined, size: 18),
+                    label: const Text('Directions'),
+                  ),
+                ],
+              ),
               const SizedBox(height: 6),
               Text(
                 doctor.bookable && nextDate != null && nextTime != null
@@ -229,6 +266,42 @@ class _DoctorRow extends StatelessWidget {
                 style: _body.copyWith(fontWeight: FontWeight.w600),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Tapping the address copies it, so patients can paste it into Waze, Grab
+/// or a message.
+class _CopyableAddress extends StatelessWidget {
+  const _CopyableAddress({required this.address});
+
+  final String address;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      hint: 'Copy address',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(6),
+        onTap: () async {
+          await Clipboard.setData(ClipboardData(text: address));
+          if (!context.mounted) return;
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(const SnackBar(content: Text('Address copied')));
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Text(
+            address,
+            style: _body.copyWith(
+              decoration: TextDecoration.underline,
+              decorationStyle: TextDecorationStyle.dotted,
+            ),
           ),
         ),
       ),

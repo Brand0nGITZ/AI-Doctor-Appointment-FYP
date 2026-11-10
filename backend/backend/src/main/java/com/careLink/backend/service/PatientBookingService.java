@@ -31,10 +31,11 @@ public class PatientBookingService {
             "Mental Health", Set.of("Psychiatry"),
             "Chronic Disease Management", Set.of("Internal Medicine", "Family Medicine"),
             "Vaccination", Set.of(GENERAL_PRACTICE, "Family Medicine"));
-    /** Doctors patients can book first, then MMC-verified doctors, then the soonest opening. */
+    private static final double EARTH_RADIUS_KM = 6371.0;
+    /** Doctors patients can book first, then the nearest clinic, then the soonest opening. */
     private static final Comparator<DoctorRow> BEST_MATCH = Comparator
             .comparing((DoctorRow row) -> !row.bookable())
-            .thenComparing(row -> !row.verified())
+            .thenComparing(DoctorRow::distanceKm, Comparator.nullsLast(Comparator.naturalOrder()))
             .thenComparing(DoctorRow::nextOpening, Comparator.nullsLast(Comparator.naturalOrder()))
             .thenComparing(row -> row.doctor().getUser().getFullName());
     private final AppointmentSlotRepository slots;
@@ -72,15 +73,19 @@ public class PatientBookingService {
     }
 
     /**
-     * Lists every doctor patients can book, soonest verified doctors first. With a completed triage session, up to
-     * five doctors with open slots who treat the recommended specialty are placed first (report section 4.6.2, FR12);
-     * when none is available, General Practice doctors are recommended instead (use case 9, A1).
+     * Lists every doctor patients can book, nearest first when the patient shares their location, otherwise soonest
+     * first. With a completed triage session, up to five doctors with open slots who treat the recommended specialty
+     * are placed first (report section 4.6.2, FR12); when none is available, General Practice doctors are recommended
+     * instead (use case 9, A1).
      */
     @Transactional(readOnly = true)
     public List<PatientDoctorResponse> doctors(ClinicPrincipal principal, LocalDate from, LocalDate to,
-                                               Long triageSessionId) {
+                                               Long triageSessionId, Double latitude, Double longitude) {
         requirePatient(principal);
         DateRange range = validRange(from, to);
+        boolean located = latitude != null && longitude != null;
+        if (located && (Math.abs(latitude) > 90 || Math.abs(longitude) > 180))
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Location is not valid.");
         Map<UUID, List<AppointmentSlot>> openSlots = schedule.allowed(slots.findAvailableForPatients(
                         range.from(), range.to(), range.today(), range.now()), range.from(), range.to())
                 .stream().filter(slot -> slot.getDoctorStaff() != null)
@@ -92,7 +97,8 @@ public class PatientBookingService {
         List<DoctorRow> ranked = listed.stream()
                 .filter(doctor -> profiles.containsKey(doctor.getUser().getId()))
                 .map(doctor -> new DoctorRow(doctor, profiles.get(doctor.getUser().getId()),
-                        openSlots.getOrDefault(doctor.getId(), List.of())))
+                        openSlots.getOrDefault(doctor.getId(), List.of()),
+                        located ? distanceKm(latitude, longitude, doctor.getClinic()) : null))
                 .sorted(BEST_MATCH).toList();
 
         String specialty = triageSessionId == null ? null : completedTriage(principal, triageSessionId).getSpecialist();
@@ -341,9 +347,18 @@ public class PatientBookingService {
 
     private record DateRange(LocalDate from, LocalDate to, LocalDate today, LocalTime now) {}
 
-    private record DoctorRow(ClinicStaff doctor, DoctorProfile profile, List<AppointmentSlot> openSlots) {
+    /** Straight-line (great-circle) distance in km, or null when the clinic's position is unknown. */
+    static Double distanceKm(double latitude, double longitude, Clinic clinic) {
+        if (clinic.getLatitude() == null || clinic.getLongitude() == null) return null;
+        double dLat = Math.toRadians(clinic.getLatitude() - latitude);
+        double dLon = Math.toRadians(clinic.getLongitude() - longitude);
+        double a = Math.pow(Math.sin(dLat / 2), 2) + Math.cos(Math.toRadians(latitude))
+                * Math.cos(Math.toRadians(clinic.getLatitude())) * Math.pow(Math.sin(dLon / 2), 2);
+        return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(a));
+    }
+
+    private record DoctorRow(ClinicStaff doctor, DoctorProfile profile, List<AppointmentSlot> openSlots, Double distanceKm) {
         boolean bookable() { return !openSlots.isEmpty(); }
-        boolean verified() { return "VERIFIED".equals(profile.getMmcVerificationStatus()); }
         LocalDateTime nextOpening() {
             return bookable() ? openSlots.getFirst().getDate().atTime(openSlots.getFirst().getStartTime()) : null;
         }
@@ -352,7 +367,7 @@ public class PatientBookingService {
                     .anyMatch(profile.getSpeciality().trim()::equalsIgnoreCase);
         }
         PatientDoctorResponse response(String recommendedFor) {
-            return PatientDoctorResponse.from(doctor, profile, openSlots, recommendedFor);
+            return PatientDoctorResponse.from(doctor, profile, openSlots, recommendedFor, distanceKm);
         }
     }
 }
