@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:patient_app/core/theme/theme.dart';
 import 'package:patient_app/core/widgets/carelink_ui.dart';
 import 'package:patient_app/features/chatbot/data/chatbot_service.dart';
 import 'package:patient_app/features/chatbot/presentation/chat_screen.dart';
-import 'package:patient_app/features/chatbot/presentation/triage_assessment_details.dart';
 
 class ChatHistoryScreen extends StatefulWidget {
-  const ChatHistoryScreen({super.key});
+  const ChatHistoryScreen({super.key, this.service});
+
+  final ChatbotService? service;
 
   @override
   State<ChatHistoryScreen> createState() => _ChatHistoryScreenState();
@@ -16,7 +16,8 @@ class ChatHistoryScreen extends StatefulWidget {
 
 class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
   final _searchController = TextEditingController();
-  final ChatbotService _chatbotService = ChatbotService();
+  late final ChatbotService _chatbotService =
+      widget.service ?? ChatbotService();
   String _filter = 'All';
   bool _isLoading = true;
   String? _error;
@@ -101,13 +102,29 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
   Widget build(BuildContext context) {
     final sessions = _filtered;
     return Scaffold(
+      bottomNavigationBar: CareLinkBottomNavigation(
+        activeIndex: 0,
+        onSelected: (index) {
+          switch (index) {
+            case 0:
+              context.go('/home');
+            case 1:
+              context.go('/records');
+            case 2:
+              context.go('/appointments');
+            case 3:
+              context.go('/profile');
+          }
+        },
+      ),
       body: SafeArea(
+        bottom: false,
         child: Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 390),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -115,61 +132,52 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
                     title: 'Chat history',
                     onBack: () => context.pop(),
                   ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    height: 48,
-                    child: TextField(
-                      controller: _searchController,
-                      onChanged: (_) => setState(() {}),
-                      style: _body14,
-                      decoration: const InputDecoration(
-                        hintText: 'Search symptom conversations',
-                        prefixIcon: Icon(Icons.search_rounded, size: 20),
-                        contentPadding: EdgeInsets.symmetric(horizontal: 16),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _searchController,
+                    onChanged: (_) => setState(() {}),
+                    style: _body.copyWith(color: AppTheme.textDark),
+                    decoration: InputDecoration(
+                      hintText: 'Search symptom conversations',
+                      hintStyle: _body.copyWith(color: AppTheme.textMuted),
+                      prefixIcon: const Icon(Icons.search_rounded,
+                          size: 22, color: AppTheme.textLight),
+                      filled: true,
+                      fillColor: AppTheme.surfaceColor,
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 14),
+                      border: _searchBorder,
+                      enabledBorder: _searchBorder,
+                      focusedBorder: _searchBorder.copyWith(
+                        borderSide: const BorderSide(
+                            color: AppTheme.deepTeal, width: 2),
                       ),
                     ),
                   ),
                   const SizedBox(height: 12),
                   Wrap(
                     spacing: 8,
-                    children: ['All', 'Recent', 'Urgent']
-                        .map(
-                          (filter) => ChoiceChip(
-                            label: Text(filter),
-                            selected: _filter == filter,
-                            onSelected: (_) => setState(() => _filter = filter),
-                          ),
-                        )
-                        .toList(),
+                    children: [
+                      for (final filter in ['All', 'Recent', 'Urgent'])
+                        CareLinkPill(
+                          label: filter,
+                          selected: _filter == filter,
+                          onTap: () => setState(() => _filter = filter),
+                        ),
+                    ],
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 20),
                   Text(
                     'Previous conversations',
-                    style: GoogleFonts.outfit(
+                    style: AppType.text(
                       color: AppTheme.textDark,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w600,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
                   Expanded(
                     child: _buildSessionList(sessions),
-                  ),
-                  const SizedBox(height: 8),
-                  CareLinkBottomNavigation(
-                    activeIndex: 0,
-                    onSelected: (index) {
-                      switch (index) {
-                        case 0:
-                          context.go('/home');
-                        case 1:
-                          context.go('/records');
-                        case 2:
-                          context.go('/appointments');
-                        case 3:
-                          context.go('/profile');
-                      }
-                    },
                   ),
                 ],
               ),
@@ -191,7 +199,7 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Text(_error!, style: _body14, textAlign: TextAlign.center),
+              child: Text(_error!, style: _body, textAlign: TextAlign.center),
             ),
             const SizedBox(height: 12),
             TextButton(onPressed: _loadSessions, child: const Text('Retry')),
@@ -203,13 +211,14 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
       return Center(
         child: Text(
           'No conversations found.',
-          style: _body14,
+          style: _body,
         ),
       );
     }
     return RefreshIndicator(
       onRefresh: _loadSessions,
       child: ListView.separated(
+        padding: const EdgeInsets.only(bottom: 16),
         itemCount: sessions.length,
         separatorBuilder: (_, __) => const SizedBox(height: 12),
         itemBuilder: (context, index) => _SessionCard(
@@ -227,26 +236,13 @@ class _SessionCard extends StatelessWidget {
   final TriageSessionSummary session;
   final VoidCallback onTap;
 
-  Color get _statusColor {
-    if (session.isActive) return AppTheme.brandText;
+  StampTone get _tone {
+    if (session.isActive) return StampTone.amber;
     if (session.urgencyLevel == TriageResultData.emergency) {
-      return const Color(0xFFB91C1C);
+      return StampTone.red;
     }
-    if (session.urgencyLevel == TriageResultData.urgent) {
-      return const Color(0xFFB45309);
-    }
-    return const Color(0xFF16A34A);
-  }
-
-  Color get _statusBackground {
-    if (session.isActive) return const Color(0xFFE8F8F6);
-    if (session.urgencyLevel == TriageResultData.emergency) {
-      return const Color(0xFFFEF2F2);
-    }
-    if (session.urgencyLevel == TriageResultData.urgent) {
-      return const Color(0xFFFFFBEB);
-    }
-    return const Color(0xFFECFDF5);
+    if (session.urgencyLevel == TriageResultData.urgent) return StampTone.amber;
+    return StampTone.teal;
   }
 
   String get _statusLabel {
@@ -262,58 +258,52 @@ class _SessionCard extends StatelessWidget {
     if (session.isActive) {
       return 'Assessment in progress • tap to continue';
     }
-    final urgency = session.urgencyLevel ?? 'COMPLETED';
+    final urgency = session.urgencyLevel == null ? 'Completed' : _statusLabel;
     return '$urgency • ${session.symptomSummary ?? 'Assessment completed'}';
   }
 
   @override
-  Widget build(BuildContext context) => InkWell(
+  Widget build(BuildContext context) => CareLinkCard(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            border: Border.all(color: AppTheme.borderColor),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: Text(
-                      session.preview,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: _body14.copyWith(
-                        color: AppTheme.textDark,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
                   Text(
                     _formatDate(session.startedAt),
-                    style: _label11,
+                    style: AppType.mono(
+                      color: AppTheme.textLight,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    session.preview,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppType.text(
+                      color: AppTheme.textDark,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      height: 21 / 16,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    _summaryText,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: _body,
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
-              Text(
-                _summaryText,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: _label12,
-              ),
-              const SizedBox(height: 8),
-              CareLinkStatusBadge(
-                label: _statusLabel,
-                backgroundColor: _statusBackground,
-                foregroundColor: _statusColor,
-              ),
-            ],
-          ),
+            ),
+            const SizedBox(width: 12),
+            CareLinkStamp(label: _statusLabel, tone: _tone, large: false),
+          ],
         ),
       );
 
@@ -345,9 +335,11 @@ class _SessionCard extends StatelessWidget {
 }
 
 class ChatSessionDetailScreen extends StatefulWidget {
-  const ChatSessionDetailScreen({super.key, required this.sessionId});
+  const ChatSessionDetailScreen(
+      {super.key, required this.sessionId, this.service});
 
   final int sessionId;
+  final ChatbotService? service;
 
   @override
   State<ChatSessionDetailScreen> createState() =>
@@ -355,7 +347,8 @@ class ChatSessionDetailScreen extends StatefulWidget {
 }
 
 class _ChatSessionDetailScreenState extends State<ChatSessionDetailScreen> {
-  final ChatbotService _chatbotService = ChatbotService();
+  late final ChatbotService _chatbotService =
+      widget.service ?? ChatbotService();
   bool _isLoading = true;
   String? _error;
   TriageSessionDetail? _detail;
@@ -390,13 +383,20 @@ class _ChatSessionDetailScreenState extends State<ChatSessionDetailScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      bottomNavigationBar: CareLinkActionBar(
+        child: CareLinkSecondaryButton(
+          label: 'Start a new assessment',
+          onPressed: () => context.go('/chat'),
+        ),
+      ),
       body: SafeArea(
+        bottom: false,
         child: Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 390),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
+              padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -404,7 +404,7 @@ class _ChatSessionDetailScreenState extends State<ChatSessionDetailScreen> {
                     title: 'Past assessment',
                     onBack: () => context.pop(),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
                   Expanded(
                     child: _isLoading
                         ? const Center(child: CircularProgressIndicator())
@@ -414,7 +414,7 @@ class _ChatSessionDetailScreenState extends State<ChatSessionDetailScreen> {
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     Text(_error!,
-                                        style: _body14,
+                                        style: _body,
                                         textAlign: TextAlign.center),
                                     const SizedBox(height: 12),
                                     TextButton(
@@ -436,106 +436,32 @@ class _ChatSessionDetailScreenState extends State<ChatSessionDetailScreen> {
 
   Widget _buildDetail(TriageSessionDetail detail) {
     final urgency = detail.urgencyLevel;
-    final isEmergency = urgency == TriageResultData.emergency;
-    final isUrgent = urgency == TriageResultData.urgent;
-    final resultColor = isEmergency
-        ? const Color(0xFFB91C1C)
-        : isUrgent
-            ? const Color(0xFFB45309)
-            : const Color(0xFF16A34A);
-    final resultBackground = isEmergency
-        ? const Color(0xFFFEF2F2)
-        : isUrgent
-            ? const Color(0xFFFFFBEB)
-            : const Color(0xFFECFDF5);
-    return Column(
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 16),
       children: [
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.only(bottom: 12),
-            children: detail.messages
-                .map((message) => ChatMessageBubble(
-                      text: message.text,
-                      isMe: message.isPatient,
-                    ))
-                .toList(),
+        for (final message in detail.messages)
+          ChatMessageBubble(text: message.text, isMe: message.isPatient),
+        if (urgency != null)
+          TriageResultTicket(
+            urgency: urgency,
+            summary: detail.symptomSummary ?? '',
+            suggestedAction: detail.suggestedAction ?? '',
+            specialist: detail.specialist ?? '',
+            rationale: detail.rationale,
+            symptoms: detail.symptoms,
           ),
-        ),
-        if (urgency != null) ...[
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: resultBackground,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: resultColor.withValues(alpha: 0.35)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  urgency,
-                  style: GoogleFonts.outfit(
-                    color: resultColor,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                if ((detail.symptomSummary ?? '').isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    detail.symptomSummary!,
-                    style: _body14,
-                  ),
-                ],
-                if ((detail.suggestedAction ?? '').isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    detail.suggestedAction!,
-                    style: _body14.copyWith(fontWeight: FontWeight.w600),
-                  ),
-                ],
-                if ((detail.specialist ?? '').isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text('Suggested care: ${detail.specialist}', style: _label11),
-                ],
-                const SizedBox(height: 12),
-                TriageAssessmentDetails(
-                  rationale: detail.rationale,
-                  symptoms: detail.symptoms,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-        ],
-        FilledButton.icon(
-          style: FilledButton.styleFrom(
-            backgroundColor: AppTheme.primaryTeal,
-          ),
-          onPressed: () => context.go('/chat'),
-          icon: const Icon(Icons.add_rounded, size: 16),
-          label: const Text('Start a new assessment'),
-        ),
       ],
     );
   }
 }
 
-TextStyle get _body14 => GoogleFonts.inter(
-      color: AppTheme.textLight,
-      fontSize: 14,
-      height: 20 / 14,
-    );
+final _searchBorder = OutlineInputBorder(
+  borderRadius: BorderRadius.circular(999),
+  borderSide: const BorderSide(color: AppTheme.borderColor),
+);
 
-TextStyle get _label12 => GoogleFonts.inter(
+TextStyle get _body => AppType.text(
       color: AppTheme.textLight,
-      fontSize: 12,
-      height: 16 / 12,
-    );
-
-TextStyle get _label11 => GoogleFonts.inter(
-      color: AppTheme.textMuted,
-      fontSize: 11,
-      fontWeight: FontWeight.w500,
+      fontSize: 15,
+      height: 20 / 15,
     );

@@ -13,7 +13,6 @@ dependencies:
   go_router: ^10.1.2
   provider: ^6.0.5
   dio: ^5.3.3
-  google_fonts: ^6.1.0
   flutter_secure_storage: ^9.0.0
   qr_flutter: ^4.1.0
   firebase_core: ^4.14.0
@@ -33,3 +32,16 @@ flutter:
   uses-material-design: true
   assets:
     - assets/branding/carelink_logo.png
+  # Bundled so the app looks right offline from the first launch (SIL OFL,
+  # licence in assets/fonts/OFL.txt).
+  fonts:
+    - family: AtkinsonHyperlegible
+      fonts:
+        - asset: assets/fonts/AtkinsonHyperlegible-Regular.ttf
+        - asset: assets/fonts/AtkinsonHyperlegible-Italic.ttf
+          style: italic
+        - asset: assets/fonts/AtkinsonHyperlegible-Bold.ttf
+          weight: 700
+    - family: OverpassMono
+      fonts:
+        - asset: assets/fonts/OverpassMono-Variable.ttf

@@ -1,0 +1,311 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-10T00:00:00Z",
+  "title": "Design System: CareLink",
+  "narrative": {
+    "northStar": "Klinik Appointment Card",
+    "overview": "Every visit is a card you can hold, like the appointment slip handed over at a Malaysian clinic counter: the time printed large, the clinic named, the status stamped. Card stock on a Clinic Mint ground, outlined by a thin rule. The most important cards become tickets with a deep teal band and a perforated stub. Status is a straight uppercase stamp in one ink. Atkinson Hyperlegible carries every word; Overpass Mono carries every number. The clinic web uses the same language, quieter and denser.",
+    "keyCharacteristics": [
+      "Clinic Mint ground, card-stock surfaces, 1px rule borders.",
+      "Tickets with a teal band and a perforated stub for anything a patient might show or keep.",
+      "Straight uppercase stamps for status: teal, amber (dashed) or red.",
+      "Numbers in Overpass Mono, words in Atkinson Hyperlegible, both bundled.",
+      "Light theme only; no motion beyond Material defaults."
+    ],
+    "rules": [
+      {
+        "name": "The One Voice Rule",
+        "body": "Teal is the only brand hue. Amber and red are status inks, never decoration.",
+        "section": "colors"
+      },
+      {
+        "name": "The Readable Teal Rule",
+        "body": "Logo teal never sits behind or forms small text. Use deep teal.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two Families Rule",
+        "body": "Atkinson Hyperlegible for words, Overpass Mono for numbers. No third family.",
+        "section": "typography"
+      },
+      {
+        "name": "The Unit Rule",
+        "body": "A value with a unit goes in mono with the unit on its own line beneath, so it never wraps mid-number.",
+        "section": "typography"
+      }
+    ],
+    "dos": [
+      "Do use the shared `CareLink*` widgets in `app/lib/core/widgets/carelink_ui.dart` before styling a one-off.",
+      "Do use `AppTheme` colours and `AppType` styles, or the CSS variables on the clinic web.",
+      "Do put appointments, invoices, receipts and results on a ticket.",
+      "Do put times, dates, references and amounts in Overpass Mono.",
+      "Do show status as a stamp with a word, never colour alone.",
+      "Do pin the main action of a form or flow in `CareLinkActionBar`."
+    ],
+    "donts": [
+      "Don't rotate or animate stamps, or add motion beyond Material defaults.",
+      "Don't add a dark theme without a full design pass.",
+      "Don't put white text on logo teal or use logo teal for text.",
+      "Don't type →, ✓ or › into strings; the font has no glyphs for them.",
+      "Don't go below 15px body text in the app or 12px on the clinic web.",
+      "Don't load fonts from the network or bring back Poppins, Outfit or Inter."
+    ]
+  },
+  "extensions": {
+    "colorMeta": {
+      "clinic-mint": {
+        "role": "neutral",
+        "displayName": "Clinic Mint",
+        "canonical": "#E8F1EE"
+      },
+      "card-stock": {
+        "role": "neutral",
+        "displayName": "Card Stock",
+        "canonical": "#FAFBF8"
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Rule",
+        "canonical": "#D9E2DE"
+      },
+      "rule-soft": {
+        "role": "neutral",
+        "displayName": "Rule Soft",
+        "canonical": "#E1EAE6"
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#123A3A",
+        "tonalRamp": [
+          "#0E2F2F",
+          "#184E4E",
+          "#226D6D",
+          "#2B8C8C",
+          "#3ABBBB",
+          "#77D5D5",
+          "#B9E9E9",
+          "#E8F8F8"
+        ]
+      },
+      "ink-secondary": {
+        "role": "neutral",
+        "displayName": "Ink Secondary",
+        "canonical": "#4A6262"
+      },
+      "ink-muted": {
+        "role": "neutral",
+        "displayName": "Ink Muted",
+        "canonical": "#5E7474"
+      },
+      "deep-teal": {
+        "role": "primary",
+        "displayName": "Deep Teal",
+        "canonical": "#00756C",
+        "tonalRamp": [
+          "#003D38",
+          "#00665E",
+          "#008F84",
+          "#00B8A9",
+          "#00F5E2",
+          "#4DFFF1",
+          "#A3FFF8",
+          "#E0FFFD"
+        ]
+      },
+      "logo-teal": {
+        "role": "primary",
+        "displayName": "Logo Teal",
+        "canonical": "#009C8F"
+      },
+      "teal-wash": {
+        "role": "primary",
+        "displayName": "Teal Wash",
+        "canonical": "#E3F1EE"
+      },
+      "teal-indicator": {
+        "role": "primary",
+        "displayName": "Teal Indicator",
+        "canonical": "#CDEBE5"
+      },
+      "amber-ink": {
+        "role": "status",
+        "displayName": "Amber Ink",
+        "canonical": "#8A5A00",
+        "tonalRamp": [
+          "#3D2800",
+          "#664300",
+          "#8F5D00",
+          "#B87800",
+          "#F5A000",
+          "#FFC14D",
+          "#FFDFA3",
+          "#FFF4E0"
+        ]
+      },
+      "amber-wash": {
+        "role": "status",
+        "displayName": "Amber Wash",
+        "canonical": "#FFF1D6"
+      },
+      "red-ink": {
+        "role": "status",
+        "displayName": "Red Ink",
+        "canonical": "#B4232C",
+        "tonalRamp": [
+          "#330A0D",
+          "#551115",
+          "#78171D",
+          "#9A1E26",
+          "#CD2832",
+          "#E26A71",
+          "#F0B2B6",
+          "#FAE5E7"
+        ]
+      },
+      "red-wash": {
+        "role": "status",
+        "displayName": "Red Wash",
+        "canonical": "#FBECEC"
+      },
+      "disabled-fill": {
+        "role": "neutral",
+        "displayName": "Disabled Fill",
+        "canonical": "#C9D6D2"
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Rare large headings such as the login welcome."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Screen headings and ticket headlines."
+      },
+      "app-bar": {
+        "displayName": "App Bar",
+        "purpose": "CareLinkAppBar titles."
+      },
+      "body-large": {
+        "displayName": "Body Large",
+        "purpose": "Primary reading text, field input, button labels at 700."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Standard body, stub text, card subtitles. Smallest body size in the app."
+      },
+      "nav-label": {
+        "displayName": "Nav Label",
+        "purpose": "Bottom navigation labels."
+      },
+      "stamp": {
+        "displayName": "Stamp",
+        "purpose": "Uppercase status stamps; 13px with 1.1px tracking for small stamps."
+      },
+      "mono-hero": {
+        "displayName": "Mono Hero",
+        "purpose": "Appointment time on the home ticket; balances and paid amounts at 40px."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Dates, references, invoice numbers and amounts in rows."
+      }
+    },
+    "shadows": [
+      {
+        "name": "card-lift",
+        "value": "0 2px 6px rgba(18,58,58,0.06)",
+        "purpose": "Card stock lying on the mint ground: cards and tickets."
+      },
+      {
+        "name": "alert-lift",
+        "value": "Material elevation 3, shadow rgba(18,58,58,0.2)",
+        "purpose": "The in-app foreground alert only."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ink-ripple",
+        "value": "Material 3 default InkWell ripple",
+        "purpose": "Tap feedback only. Stamps never animate."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "phone",
+        "value": "single column, max 390px, 20px gutter"
+      },
+      {
+        "name": "clinic-web",
+        "value": "left sidebar with indicator pill; 12px minimum text"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Ticket",
+      "kind": "card",
+      "refersTo": "ticket-band",
+      "description": "The appointment slip: deep teal band, body, perforated tear line with notches, stub.",
+      "html": "<article class=\"ds-ticket\"><header>Upcoming appointment<span>Klinik Sejahtera</span></header><div class=\"ds-ticket-body\"><strong>10:30 AM</strong><p>Thu 12 Nov · Dr. Lim Wei Ling</p></div><footer>Ref CL-20481</footer></article>",
+      "css": ".ds-ticket { background: #FAFBF8; border: 1px solid #D9E2DE; border-radius: 16px; overflow: hidden; box-shadow: 0 2px 6px rgba(18,58,58,.06); font-family: 'Atkinson Hyperlegible', system-ui, sans-serif; color: #123A3A; } .ds-ticket header { display: flex; justify-content: space-between; gap: 12px; padding: 12px 16px; background: #00756C; color: #fff; font-size: 15px; font-weight: 700; } .ds-ticket header span { font-weight: 400; } .ds-ticket-body { padding: 16px; } .ds-ticket-body strong { font: 600 34px/1.1 'Overpass Mono', ui-monospace, monospace; } .ds-ticket-body p { margin: 6px 0 0; color: #4A6262; font-size: 15px; } .ds-ticket footer { padding: 10px 16px 14px; border-top: 2px dashed #D9E2DE; color: #4A6262; font: 600 14px 'Overpass Mono', ui-monospace, monospace; }"
+    },
+    {
+      "name": "Stamp",
+      "kind": "badge",
+      "refersTo": "stamp",
+      "description": "Straight uppercase status stamp in one ink; amber is dashed. Never rotated or animated.",
+      "html": "<span class=\"ds-stamp\">Confirmed</span> <span class=\"ds-stamp ds-stamp-amber\">Pending</span> <span class=\"ds-stamp ds-stamp-red\">Missed</span>",
+      "css": ".ds-stamp { display: inline-flex; align-items: center; padding: 6px 12px; border: 2.5px solid currentColor; border-radius: 8px; box-shadow: inset 0 0 0 2px #FAFBF8, inset 0 0 0 3.5px rgba(0,117,108,.35); color: #00756C; font: 700 15px/1.25 'Atkinson Hyperlegible', system-ui, sans-serif; letter-spacing: 1.6px; text-transform: uppercase; } .ds-stamp-amber { color: #8A5A00; border-style: dashed; box-shadow: none; } .ds-stamp-red { color: #B4232C; box-shadow: inset 0 0 0 2px #FAFBF8, inset 0 0 0 3.5px rgba(180,35,44,.35); }"
+    },
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Full-width deep teal action, usually pinned in the action bar.",
+      "html": "<button class=\"ds-btn-primary\">Confirm booking</button>",
+      "css": ".ds-btn-primary { width: 100%; height: 52px; padding: 0 24px; background: #00756C; color: #fff; border: none; border-radius: 12px; font: 700 16px 'Atkinson Hyperlegible', system-ui, sans-serif; cursor: pointer; transition: background-color .15s; } .ds-btn-primary:hover { background: #005E57; } .ds-btn-primary:focus-visible { outline: 2px solid #00756C; outline-offset: 2px; } .ds-btn-primary:disabled { background: #C9D6D2; color: #4A6262; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Card stock with a deep teal outline.",
+      "html": "<button class=\"ds-btn-secondary\">Reschedule</button>",
+      "css": ".ds-btn-secondary { width: 100%; height: 52px; background: #FAFBF8; color: #00756C; border: 1px solid #00756C; border-radius: 12px; font: 700 16px 'Atkinson Hyperlegible', system-ui, sans-serif; cursor: pointer; } .ds-btn-secondary:hover { background: #E3F1EE; }"
+    },
+    {
+      "name": "Destructive Button",
+      "kind": "button",
+      "refersTo": "button-destructive",
+      "description": "Red wash, red outline, red label.",
+      "html": "<button class=\"ds-btn-danger\">Sign out securely</button>",
+      "css": ".ds-btn-danger { width: 100%; height: 52px; background: #FBECEC; color: #B4232C; border: 1px solid #B4232C; border-radius: 12px; font: 700 16px 'Atkinson Hyperlegible', system-ui, sans-serif; cursor: pointer; }"
+    },
+    {
+      "name": "Pill",
+      "kind": "chip",
+      "refersTo": "pill",
+      "description": "Filter or tab choice; the selected one is filled deep teal.",
+      "html": "<button class=\"ds-pill ds-pill-on\">Upcoming</button> <button class=\"ds-pill\">Past</button>",
+      "css": ".ds-pill { padding: 11px 18px; background: #FAFBF8; color: #123A3A; border: 1px solid #D9E2DE; border-radius: 999px; font: 700 15px 'Atkinson Hyperlegible', system-ui, sans-serif; cursor: pointer; } .ds-pill-on { background: #00756C; border-color: #00756C; color: #fff; }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "text-field",
+      "description": "Label above, white fill, rule border; 2px deep teal on focus.",
+      "html": "<label class=\"ds-field\">Full name<input placeholder=\"As on your IC\"></label>",
+      "css": ".ds-field { display: grid; gap: 6px; color: #123A3A; font: 700 15px 'Atkinson Hyperlegible', system-ui, sans-serif; } .ds-field input { padding: 16px; background: #fff; border: 1px solid #D9E2DE; border-radius: 12px; font: 400 16px 'Atkinson Hyperlegible', system-ui, sans-serif; color: #123A3A; } .ds-field input::placeholder { color: #5E7474; } .ds-field input:focus { outline: none; border: 2px solid #00756C; padding: 15px; }"
+    },
+    {
+      "name": "Bottom Navigation",
+      "kind": "navigation",
+      "refersTo": "bottom-nav",
+      "description": "Material 3 bar on card stock; the active item sits on a teal-indicator pill.",
+      "html": "<nav class=\"ds-nav\"><a class=\"on\"><i></i>Home</a><a><i></i>Records</a><a><i></i>Appointments</a><a><i></i>Profile</a></nav>",
+      "css": ".ds-nav { display: flex; height: 80px; background: #FAFBF8; border-top: 1px solid #D9E2DE; font: 700 13px 'Atkinson Hyperlegible', system-ui, sans-serif; } .ds-nav a { flex: 1; display: grid; place-items: center; align-content: center; gap: 4px; color: #4A6262; } .ds-nav i { width: 64px; height: 32px; border-radius: 999px; } .ds-nav a.on { color: #123A3A; } .ds-nav a.on i { background: #CDEBE5; }"
+    }
+  ]
+}

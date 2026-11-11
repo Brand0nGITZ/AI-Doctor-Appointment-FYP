@@ -203,7 +203,7 @@ void main() {
 
     expect(service.savedValues, {'Total cholesterol': '4.82'});
     expect(find.text('Report details'), findsOneWidget);
-    expect(find.text('✓ Edited by patient'), findsOneWidget);
+    expect(find.text('Edited by patient'), findsOneWidget);
     expect(find.text('NORMAL'), findsOneWidget);
     expect(find.text('Review or correct values'), findsOneWidget);
   });

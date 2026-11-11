@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:patient_app/core/theme/theme.dart';
 import 'package:patient_app/core/services/api_client.dart';
 import 'package:patient_app/core/widgets/carelink_ui.dart';
@@ -44,6 +43,11 @@ class _RescheduleAppointmentScreenState
         : _service.doctorSlots(doctorId);
   }
 
+  List<AppointmentSlotOption> _otherSlots(List<AppointmentSlotOption> all) {
+    final currentSlotId = widget.appointment.slot?.id;
+    return all.where((slot) => slot.id != currentSlotId).toList();
+  }
+
   Future<void> _confirm() async {
     final appointmentId = widget.appointment.appointmentId;
     final slot = _selectedSlot;
@@ -78,10 +82,32 @@ class _RescheduleAppointmentScreenState
   Widget build(BuildContext context) {
     return _AppointmentManagementPage(
       title: 'Reschedule appointment',
+      actions: FutureBuilder<List<AppointmentSlotOption>>(
+        future: _slots,
+        builder: (context, snapshot) {
+          final canChoose =
+              snapshot.hasData && _otherSlots(snapshot.data!).isNotEmpty;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (canChoose)
+                CareLinkPrimaryButton(
+                  label: _saving ? 'Saving...' : 'Confirm new appointment time',
+                  onPressed: _saving || _selectedSlot == null ? null : _confirm,
+                ),
+              TextButton(
+                onPressed: () => context.pop(),
+                child: const Text('Keep current appointment'),
+              ),
+            ],
+          );
+        },
+      ),
       children: [
         _AppointmentSummary(
           appointment: widget.appointment,
-          eyebrow: 'CURRENT APPOINTMENT',
+          band: 'CURRENT APPOINTMENT',
         ),
         FutureBuilder<List<AppointmentSlotOption>>(
           future: _slots,
@@ -98,8 +124,7 @@ class _RescheduleAppointmentScreenState
                 children: [
                   _NoticeCard(
                     title: apiError(snapshot.error!),
-                    background: const Color(0xFFFEF2F2),
-                    titleColor: const Color(0xFFB91C1C),
+                    tone: _NoticeTone.red,
                   ),
                   const SizedBox(height: 12),
                   CareLinkSecondaryButton(
@@ -109,27 +134,20 @@ class _RescheduleAppointmentScreenState
                 ],
               );
             }
-            return _slotChoices(snapshot.data ?? const []);
+            return _slotChoices(_otherSlots(snapshot.data ?? const []));
           },
-        ),
-        CareLinkSecondaryButton(
-          label: 'Keep current appointment',
-          onPressed: () => context.pop(),
         ),
       ],
     );
   }
 
-  Widget _slotChoices(List<AppointmentSlotOption> allSlots) {
-    final currentSlotId = widget.appointment.slot?.id;
-    final slots = allSlots.where((slot) => slot.id != currentSlotId).toList();
+  Widget _slotChoices(List<AppointmentSlotOption> slots) {
     if (slots.isEmpty) {
       return const _NoticeCard(
         title: 'No other times are available',
         body: 'This doctor has no other open times right now. '
             'Your current appointment has not changed.',
-        background: Color(0xFFFFFBEB),
-        titleColor: Color(0xFFB45309),
+        tone: _NoticeTone.amber,
       );
     }
     final dates = <DateTime>[];
@@ -149,37 +167,41 @@ class _RescheduleAppointmentScreenState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const SizedBox(height: 8),
         const _SectionHeading('Choose a new date'),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
             children: dates.map((date) {
               final label = appointmentDateLabel(date).split(', ');
+              final dayMonth = label[1].split(' ');
               return Padding(
                 padding: const EdgeInsets.only(right: 8),
-                child: SizedBox(
-                  width: 72,
-                  child: _DateChoice(
-                    weekday: label[0],
-                    day: label[1],
-                    selected: DateUtils.isSameDay(date, selectedDate),
-                    onTap: () => setState(() {
-                      _selectedDate = date;
-                      _selectedSlot = null;
-                    }),
-                  ),
+                child: _DateChoice(
+                  weekday: label[0],
+                  day: dayMonth.first,
+                  month: dayMonth.length > 1 ? dayMonth[1] : '',
+                  selected: DateUtils.isSameDay(date, selectedDate),
+                  onTap: () => setState(() {
+                    _selectedDate = date;
+                    _selectedSlot = null;
+                  }),
                 ),
               );
             }).toList(),
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 20),
         const _SectionHeading('Available times'),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
+        const SizedBox(height: 10),
+        GridView.count(
+          crossAxisCount: 3,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 8,
+          crossAxisSpacing: 8,
+          childAspectRatio: 110 / 48,
           children: daySlots
               .map(
                 (slot) => _TimeChoice(
@@ -190,18 +212,12 @@ class _RescheduleAppointmentScreenState
               )
               .toList(),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 16),
         const _NoticeCard(
           title: 'Your current slot is still reserved',
           body: 'It only changes when you confirm. The new time is confirmed '
               'straight away, and you get a new attendance QR for it.',
-          background: Color(0xFFFFFBEB),
-          titleColor: Color(0xFFB45309),
-        ),
-        const SizedBox(height: 12),
-        CareLinkPrimaryButton(
-          label: _saving ? 'Saving...' : 'Confirm new appointment time',
-          onPressed: _saving || selectedSlot == null ? null : _confirm,
+          tone: _NoticeTone.plain,
         ),
       ],
     );
@@ -269,35 +285,53 @@ class _CancelAppointmentScreenState extends State<CancelAppointmentScreen> {
   Widget build(BuildContext context) {
     return _AppointmentManagementPage(
       title: 'Cancel appointment',
+      actions: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          CareLinkDestructiveButton(
+            label: _cancelling ? 'Cancelling...' : 'Cancel this appointment',
+            onPressed: _cancelling ? null : _cancel,
+          ),
+          TextButton(
+            onPressed: () => context.pop(),
+            child: const Text('Keep my appointment'),
+          ),
+        ],
+      ),
       children: [
-        _AppointmentSummary(appointment: widget.appointment),
+        _AppointmentSummary(
+          appointment: widget.appointment,
+          band: widget.appointment.clinicName,
+        ),
+        const SizedBox(height: 4),
         const _NoticeCard(
           title: 'Cancellation policy',
           body:
               'Cancellation is free until 7:00 AM. Late cancellations may require clinic review.',
-          background: Color(0xFFFFFBEB),
-          titleColor: Color(0xFFB45309),
+          tone: _NoticeTone.amber,
         ),
+        const SizedBox(height: 8),
         const _SectionHeading('Why are you cancelling?'),
-        ..._reasons.map(
-          (reason) => _ReasonChoice(
-            label: reason,
-            selected: _reason == reason,
-            onTap: () => setState(() => _reason = reason),
+        Semantics(
+          container: true,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final reason in _reasons) ...[
+                _ReasonChoice(
+                  label: reason,
+                  selected: _reason == reason,
+                  onTap: () => setState(() => _reason = reason),
+                ),
+                const SizedBox(height: 10),
+              ],
+            ],
           ),
         ),
-        const _NoticeCard(
-          title: 'This action will release your selected time slot.',
-          background: Color(0xFFFEF2F2),
-          titleColor: Color(0xFFB91C1C),
-        ),
-        CareLinkDestructiveButton(
-          label: _cancelling ? 'Cancelling...' : 'Cancel this appointment',
-          onPressed: _cancelling ? null : _cancel,
-        ),
-        CareLinkSecondaryButton(
-          label: 'Keep my appointment',
-          onPressed: () => context.pop(),
+        Text(
+          'This action will release your selected time slot.',
+          style: _body15,
         ),
       ],
     );
@@ -308,10 +342,14 @@ class _AppointmentManagementPage extends StatelessWidget {
   const _AppointmentManagementPage({
     required this.title,
     required this.children,
+    required this.actions,
   });
 
   final String title;
   final List<Widget> children;
+
+  /// The screen's decision, pinned above the system navigation.
+  final Widget actions;
 
   @override
   Widget build(BuildContext context) {
@@ -320,9 +358,9 @@ class _AppointmentManagementPage extends StatelessWidget {
         child: Align(
           alignment: Alignment.topCenter,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 342),
+              constraints: const BoxConstraints(maxWidth: 390),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -338,55 +376,43 @@ class _AppointmentManagementPage extends StatelessWidget {
           ),
         ),
       ),
-      bottomNavigationBar: SafeArea(
-        minimum: const EdgeInsets.fromLTRB(24, 4, 24, 12),
-        child: CareLinkBottomNavigation(
-          activeIndex: 2,
-          onSelected: (index) => _navigateFromBottomBar(context, index),
-        ),
-      ),
+      bottomNavigationBar: CareLinkActionBar(child: actions),
     );
   }
 }
 
+/// The appointment being changed, on a grey band: it is the old state.
 class _AppointmentSummary extends StatelessWidget {
-  const _AppointmentSummary({required this.appointment, this.eyebrow});
+  const _AppointmentSummary({required this.appointment, required this.band});
 
   final AppointmentDraft appointment;
-  final String? eyebrow;
+  final String band;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: _cardDecoration,
+    return CareLinkTicket(
+      bandTitle: band,
+      bandColor: AppTheme.mutedBand,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (eyebrow != null) ...[
-            Text(
-              eyebrow!,
-              style: _label11.copyWith(color: AppTheme.brandText),
-            ),
-            const SizedBox(height: 8),
-          ],
           Text(
             appointment.doctor.name,
-            style: GoogleFonts.outfit(
+            style: AppType.text(
               color: AppTheme.textDark,
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 2),
           Text(
             '${appointment.doctor.specialty} • ${appointment.clinicName}',
-            style: _label12,
+            style: _body15,
           ),
           const SizedBox(height: 8),
           Text(
             '${appointment.dateLabel} 2026 • ${appointment.timeLabel}',
-            style: _body13SemiBold,
+            style: AppType.mono(color: AppTheme.textDark, fontSize: 16),
           ),
         ],
       ),
@@ -402,10 +428,10 @@ class _SectionHeading extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Text(
         text,
-        style: GoogleFonts.outfit(
+        style: AppType.text(
           color: AppTheme.textDark,
-          fontSize: 16,
-          fontWeight: FontWeight.w600,
+          fontSize: 17,
+          fontWeight: FontWeight.w700,
         ),
       );
 }
@@ -414,53 +440,55 @@ class _DateChoice extends StatelessWidget {
   const _DateChoice({
     required this.weekday,
     required this.day,
+    required this.month,
     required this.selected,
     required this.onTap,
   });
 
   final String weekday;
   final String day;
+  final String month;
   final bool selected;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          height: 58,
-          decoration: BoxDecoration(
-            color: selected ? const Color(0xFFE8F8F6) : Colors.white,
-            border: Border.all(
-              color: selected ? AppTheme.brandText : AppTheme.borderColor,
+  Widget build(BuildContext context) {
+    final ink = selected ? Colors.white : AppTheme.textDark;
+    final soft = selected ? Colors.white : AppTheme.textLight;
+    return Semantics(
+      selected: selected,
+      button: true,
+      label: '$weekday $day $month',
+      child: Material(
+        color: selected ? AppTheme.deepTeal : AppTheme.surfaceColor,
+        shape: RoundedRectangleBorder(
+          side: BorderSide(
+              color: selected ? AppTheme.deepTeal : AppTheme.borderColor),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: SizedBox(
+            width: 76,
+            height: 76,
+            child: ExcludeSemantics(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(weekday, style: AppType.text(color: soft, fontSize: 13)),
+                  Text(day,
+                      style: AppType.mono(
+                          color: ink, fontSize: 22, height: 28 / 22)),
+                  Text(month, style: AppType.text(color: soft, fontSize: 13)),
+                ],
+              ),
             ),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                weekday,
-                style: _label11.copyWith(
-                  color: selected ? AppTheme.brandText : AppTheme.textMuted,
-                ),
-              ),
-              const SizedBox(height: 2),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  day,
-                  style: GoogleFonts.inter(
-                    color: selected ? AppTheme.brandText : AppTheme.textDark,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
           ),
         ),
-      );
+      ),
+    );
+  }
 }
 
 class _TimeChoice extends StatelessWidget {
@@ -475,25 +503,30 @@ class _TimeChoice extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          width: 167,
-          height: 40,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: selected ? AppTheme.primaryTeal : Colors.white,
-            border: Border.all(
-              color: selected ? AppTheme.primaryTeal : AppTheme.borderColor,
-            ),
+  Widget build(BuildContext context) => Semantics(
+        selected: selected,
+        button: true,
+        child: Material(
+          color: selected ? AppTheme.deepTeal : AppTheme.surfaceColor,
+          shape: RoundedRectangleBorder(
+            side: BorderSide(
+                color: selected ? AppTheme.deepTeal : AppTheme.borderColor),
             borderRadius: BorderRadius.circular(12),
           ),
-          child: Text(
-            label,
-            style: _body13SemiBold.copyWith(
-              color: selected ? Colors.white : AppTheme.textDark,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(12),
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  style: AppType.mono(
+                    color: selected ? Colors.white : AppTheme.textDark,
+                    fontSize: 15,
+                  ),
+                ),
+              ),
             ),
           ),
         ),
@@ -512,119 +545,146 @@ class _ReasonChoice extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          height: 42,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            border: Border.all(
-              color: selected ? AppTheme.brandText : AppTheme.borderColor,
+  Widget build(BuildContext context) => Semantics(
+        inMutuallyExclusiveGroup: true,
+        checked: selected,
+        child: Material(
+          color: AppTheme.surfaceColor,
+          shape: RoundedRectangleBorder(
+            side: BorderSide(
+              color: selected ? AppTheme.deepTeal : AppTheme.borderColor,
+              width: selected ? 2 : 1,
             ),
             borderRadius: BorderRadius.circular(12),
           ),
-          child: Row(
-            children: [
-              Container(
-                width: 18,
-                height: 18,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: selected ? AppTheme.primaryTeal : Colors.transparent,
-                  border: Border.all(
-                    color: selected ? AppTheme.primaryTeal : AppTheme.textMuted,
-                    width: 2,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              height: 54,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Row(
+                children: [
+                  Container(
+                    width: 22,
+                    height: 22,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color:
+                            selected ? AppTheme.deepTeal : AppTheme.textMuted,
+                        width: 2,
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child: selected
+                        ? Container(
+                            width: 10,
+                            height: 10,
+                            decoration: const BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: AppTheme.deepTeal,
+                            ),
+                          )
+                        : null,
                   ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: _body13SemiBold.copyWith(
-                    color: selected ? AppTheme.textDark : AppTheme.textLight,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppType.text(
+                        color: AppTheme.textDark,
+                        fontSize: 16,
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       );
 }
 
+enum _NoticeTone { plain, amber, red }
+
 class _NoticeCard extends StatelessWidget {
   const _NoticeCard({
     required this.title,
-    required this.background,
-    required this.titleColor,
+    required this.tone,
     this.body,
   });
 
   final String title;
   final String? body;
-  final Color background;
-  final Color titleColor;
+  final _NoticeTone tone;
 
   @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: background,
-          borderRadius: BorderRadius.circular(16),
+  Widget build(BuildContext context) {
+    final (background, border, ink, icon) = switch (tone) {
+      _NoticeTone.plain => (
+          AppTheme.surfaceColor,
+          AppTheme.borderColor,
+          AppTheme.deepTeal,
+          Icons.info_outline_rounded,
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title,
-                style: _label12.copyWith(
-                    color: titleColor, fontWeight: FontWeight.w600)),
-            if (body != null) ...[
-              const SizedBox(height: 4),
-              Text(body!, style: _label12.copyWith(color: AppTheme.textLight)),
-            ],
-          ],
+      _NoticeTone.amber => (
+          const Color(0xFFFFF6E5),
+          const Color(0xFFF0D9A8),
+          AppTheme.amberInk,
+          Icons.info_outline_rounded,
         ),
-      );
-}
-
-void _navigateFromBottomBar(BuildContext context, int index) {
-  switch (index) {
-    case 0:
-      context.go('/home');
-    case 1:
-      context.go('/records');
-    case 2:
-      context.go('/appointments');
-    case 3:
-      context.go('/profile');
+      _NoticeTone.red => (
+          AppTheme.redWash,
+          const Color(0xFFEBC5C7),
+          AppTheme.redInk,
+          Icons.error_outline_rounded,
+        ),
+    };
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: background,
+        border: Border.all(color: border),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(icon, size: 18, color: ink),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title,
+                    style: AppType.text(
+                        color: tone == _NoticeTone.red
+                            ? AppTheme.redInk
+                            : AppTheme.textDark,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        height: 20 / 15)),
+                if (body != null) ...[
+                  const SizedBox(height: 2),
+                  Text(body!, style: _body15),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
-BoxDecoration get _cardDecoration => BoxDecoration(
-      color: AppTheme.surfaceColor,
-      border: Border.all(color: AppTheme.borderColor),
-      borderRadius: BorderRadius.circular(16),
-    );
-
-TextStyle get _label11 => GoogleFonts.inter(
-      color: AppTheme.textMuted,
-      fontSize: 11,
-      fontWeight: FontWeight.w500,
-    );
-
-TextStyle get _label12 => GoogleFonts.inter(
+TextStyle get _body15 => AppType.text(
       color: AppTheme.textLight,
-      fontSize: 12,
-      height: 16 / 12,
-    );
-
-TextStyle get _body13SemiBold => GoogleFonts.inter(
-      color: AppTheme.textDark,
-      fontSize: 13,
-      fontWeight: FontWeight.w600,
+      fontSize: 15,
+      height: 20 / 15,
     );

@@ -5,7 +5,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_pdfview/flutter_pdfview.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:patient_app/core/services/api_client.dart';
 import 'package:patient_app/core/theme/theme.dart';
 import 'package:patient_app/core/widgets/carelink_ui.dart';
@@ -14,7 +13,8 @@ import 'package:patient_app/features/payments/domain/invoice.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class InvoiceDetailsScreen extends StatefulWidget {
-  const InvoiceDetailsScreen({super.key, required this.invoiceId, this.service});
+  const InvoiceDetailsScreen(
+      {super.key, required this.invoiceId, this.service});
 
   final String invoiceId;
   final PaymentService? service;
@@ -76,7 +76,7 @@ class _InvoiceDetailsScreenState extends State<InvoiceDetailsScreen> {
         if (snapshot.hasError) {
           return _PaymentPage(
             title: 'Invoice details',
-            children: [Text(apiError(snapshot.error!), style: _body14)],
+            children: [Text(apiError(snapshot.error!), style: _body)],
           );
         }
         final invoice = snapshot.data!;
@@ -84,49 +84,42 @@ class _InvoiceDetailsScreenState extends State<InvoiceDetailsScreen> {
           title: 'Invoice details',
           gap: 14,
           children: [
-            Align(child: _StatusBadge(invoice)),
-            CareLinkInfoCard(
-              icon: Icons.description_outlined,
-              title: 'Invoice ${invoice.invoiceNumber}',
-              subtitle: invoice.clinicName,
-              meta:
-                  'Visit ${formatInvoiceDate(invoice.visitDate)} • ${invoice.doctorName}',
+            CareLinkTicket(
+              bandTitle: 'Invoice ${invoice.invoiceNumber}',
+              stub: invoice.isPaid
+                  ? Text(
+                      '${invoice.paymentMethodLabel} on ${formatInvoiceDate(invoice.paidAt!)}.',
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const SizedBox(height: 4),
+                        CareLinkPrimaryButton(
+                          label: 'Pay ${formatRinggit(invoice.totalAmount)}',
+                          icon: Icons.credit_card_rounded,
+                          loading: _starting,
+                          onPressed: _starting ? null : () => _pay(invoice),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          'Pay securely by card on Stripe. '
+                          'Test mode: no real money is charged. '
+                          'You can also pay at the clinic counter.',
+                          style: _small,
+                        ),
+                      ],
+                    ),
+              child: _ChargeBreakdown(invoice),
             ),
-            _ChargeBreakdown(invoice),
             if (invoice.isPaid) ...[
-              Text(
-                '${invoice.paymentMethodLabel} on ${formatInvoiceDate(invoice.paidAt!)}.',
-                textAlign: TextAlign.center,
-                style: _body14,
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: CareLinkSecondaryButton(
-                  label: 'View insurance claim',
-                  onPressed: () =>
-                      context.push('/payments/invoice/claim', extra: invoice),
-                ),
+              CareLinkSecondaryButton(
+                label: 'View insurance claim',
+                onPressed: () =>
+                    context.push('/payments/invoice/claim', extra: invoice),
               ),
               Text(
                 'Sample claim for demonstration. It is not sent to any insurer.',
-                textAlign: TextAlign.center,
-                style: _label12.copyWith(color: AppTheme.textMuted),
-              ),
-            ] else ...[
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: CareLinkPrimaryButton(
-                  label: 'Pay ${formatRinggit(invoice.totalAmount)}',
-                  loading: _starting,
-                  onPressed: _starting ? null : () => _pay(invoice),
-                ),
-              ),
-              Text(
-                'Pay securely by card on Stripe. '
-                'Test mode: no real money is charged. '
-                'You can also pay at the clinic counter.',
-                textAlign: TextAlign.center,
-                style: _label12.copyWith(color: AppTheme.textMuted),
+                style: _small,
               ),
             ],
           ],
@@ -182,7 +175,7 @@ class _InsuranceClaimScreenState extends State<InsuranceClaimScreen> {
     return Scaffold(
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -190,7 +183,7 @@ class _InsuranceClaimScreenState extends State<InsuranceClaimScreen> {
                 title: 'Insurance claim',
                 onBack: () => context.pop(),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
               Expanded(
                 child: FutureBuilder<Uint8List>(
                   future: _claim,
@@ -206,7 +199,7 @@ class _InsuranceClaimScreenState extends State<InsuranceClaimScreen> {
                           Text(
                             apiError(snapshot.error!),
                             textAlign: TextAlign.center,
-                            style: _body14,
+                            style: _body,
                           ),
                           const SizedBox(height: 14),
                           CareLinkSecondaryButton(
@@ -224,9 +217,12 @@ class _InsuranceClaimScreenState extends State<InsuranceClaimScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Expanded(
-                          child: PDFView(
-                            pdfData: bytes,
-                            fitPolicy: FitPolicy.WIDTH,
+                          child: CareLinkCard(
+                            padding: EdgeInsets.zero,
+                            child: PDFView(
+                              pdfData: bytes,
+                              fitPolicy: FitPolicy.WIDTH,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -238,7 +234,7 @@ class _InsuranceClaimScreenState extends State<InsuranceClaimScreen> {
                         Text(
                           'Sample claim for demonstration. It is not sent to any insurer.',
                           textAlign: TextAlign.center,
-                          style: _label12.copyWith(color: AppTheme.textMuted),
+                          style: _small,
                         ),
                       ],
                     );
@@ -340,13 +336,43 @@ class _PaymentConfirmScreenState extends State<PaymentConfirmScreen>
     return _PaymentPage(
       title: 'Payment',
       gap: 16,
+      bottomBar: waiting
+          ? null
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                CareLinkPrimaryButton(
+                  label: 'Check again',
+                  onPressed: _startPolling,
+                ),
+                const SizedBox(height: 4),
+                TextButton(
+                  onPressed: () => context.go('/payments'),
+                  child: const Text('Back to bills'),
+                ),
+              ],
+            ),
       children: [
-        const SizedBox(height: 24),
-        if (waiting)
-          const Center(child: CircularProgressIndicator())
-        else
-          const Icon(Icons.hourglass_empty_rounded,
-              size: 48, color: Color(0xFFB45309)),
+        const SizedBox(height: 8),
+        Center(
+          child: Container(
+            width: 72,
+            height: 72,
+            decoration: BoxDecoration(
+              color: waiting ? AppTheme.tealWash : AppTheme.amberWash,
+              shape: BoxShape.circle,
+            ),
+            alignment: Alignment.center,
+            child: waiting
+                ? const SizedBox.square(
+                    dimension: 30,
+                    child: CircularProgressIndicator(strokeWidth: 3),
+                  )
+                : const Icon(Icons.schedule_rounded,
+                    size: 34, color: AppTheme.amberInk),
+          ),
+        ),
         Text(
           waiting
               ? 'Confirming payment…'
@@ -354,11 +380,7 @@ class _PaymentConfirmScreenState extends State<PaymentConfirmScreen>
                   ? 'Payment not completed'
                   : 'Still waiting for confirmation',
           textAlign: TextAlign.center,
-          style: GoogleFonts.outfit(
-            color: AppTheme.textDark,
-            fontSize: 22,
-            fontWeight: FontWeight.w600,
-          ),
+          style: _title,
         ),
         Text(
           waiting
@@ -368,24 +390,28 @@ class _PaymentConfirmScreenState extends State<PaymentConfirmScreen>
                   : 'We have not received confirmation from Stripe yet. '
                       'If you completed the payment, check again in a moment.',
           textAlign: TextAlign.center,
-          style: _body14,
+          style: _body,
         ),
-        if (!waiting) ...[
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: CareLinkPrimaryButton(
-              label: 'Check again',
-              onPressed: _startPolling,
+        if (invoice != null)
+          CareLinkTicket(
+            bandTitle: invoice.clinicName,
+            bandTrailing: Text(
+              invoice.invoiceNumber,
+              style: AppType.mono(color: Colors.white, fontSize: 14),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${invoice.doctorName} • ${formatInvoiceDate(invoice.visitDate)}',
+                    style: _body,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Text(formatRinggit(invoice.totalAmount), style: _amount(22)),
+              ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: CareLinkSecondaryButton(
-              label: 'Back to bills',
-              onPressed: () => context.go('/payments'),
-            ),
-          ),
-        ],
       ],
     );
   }
@@ -400,82 +426,89 @@ class PaymentCompleteScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return _PaymentPage(
       title: 'Payment complete',
-      gap: 13,
+      gap: 14,
       children: [
         Align(
+          alignment: Alignment.centerLeft,
           child: Container(
-            width: 82,
-            height: 82,
-            decoration: BoxDecoration(
-              color: const Color(0xFFECFDF5),
-              borderRadius: BorderRadius.circular(26),
+            width: 64,
+            height: 64,
+            decoration: const BoxDecoration(
+              color: AppTheme.tealWash,
+              shape: BoxShape.circle,
             ),
             alignment: Alignment.center,
             child: const Icon(
               Icons.check_rounded,
-              color: Color(0xFF16A34A),
-              size: 40,
+              color: AppTheme.deepTeal,
+              size: 32,
             ),
           ),
         ),
-        Text(
-          'Payment successful',
-          textAlign: TextAlign.center,
-          style: GoogleFonts.outfit(
-            color: AppTheme.textDark,
-            fontSize: 24,
-            fontWeight: FontWeight.w600,
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Payment successful', style: _title),
+            const SizedBox(height: 4),
+            Text(
+              '${formatRinggit(invoice.totalAmount)} was paid to ${invoice.clinicName}.',
+              style: _body,
+            ),
+          ],
+        ),
+        CareLinkTicket(
+          bandTitle: 'Invoice ${invoice.invoiceNumber}',
+          stub: Text(
+            '${formatInvoiceDate(invoice.paidAt ?? invoice.createdAt)} • ${formatRinggit(invoice.totalAmount)}',
+            style: AppType.mono(
+              color: AppTheme.textLight,
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(formatRinggit(invoice.totalAmount),
+                        style: _amount(34)),
+                    Text(
+                      '${invoice.clinicName} • ${invoice.paymentMethodLabel}',
+                      style: _body,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              _StatusStamp(invoice),
+            ],
           ),
         ),
-        Text(
-          '${formatRinggit(invoice.totalAmount)} was paid to ${invoice.clinicName}.',
-          textAlign: TextAlign.center,
-          style: _body14,
+        const SizedBox(height: 4),
+        CareLinkPrimaryButton(
+          label: 'Back to bills',
+          onPressed: () => context.go('/payments'),
         ),
-        Align(child: _StatusBadge(invoice)),
-        CareLinkInfoCard(
-          icon: Icons.receipt_long_outlined,
-          title: 'Invoice ${invoice.invoiceNumber}',
-          subtitle: '${invoice.clinicName} • ${invoice.paymentMethodLabel}',
-          meta:
-              '${formatInvoiceDate(invoice.paidAt ?? invoice.createdAt)} • ${formatRinggit(invoice.totalAmount)}',
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: CareLinkPrimaryButton(
-            label: 'Back to bills',
-            onPressed: () => context.go('/payments'),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: CareLinkSecondaryButton(
-            label: 'Return to home',
-            onPressed: () => context.go('/home'),
-          ),
+        CareLinkSecondaryButton(
+          label: 'Return to home',
+          onPressed: () => context.go('/home'),
         ),
       ],
     );
   }
 }
 
-class _StatusBadge extends StatelessWidget {
-  const _StatusBadge(this.invoice);
+class _StatusStamp extends StatelessWidget {
+  const _StatusStamp(this.invoice);
 
   final Invoice invoice;
 
   @override
   Widget build(BuildContext context) => invoice.isPaid
-      ? const CareLinkStatusBadge(
-          label: 'Paid',
-          backgroundColor: Color(0xFFE8F8F6),
-          foregroundColor: AppTheme.brandText,
-        )
-      : const CareLinkStatusBadge(
-          label: 'Unpaid',
-          backgroundColor: Color(0xFFFFFBEB),
-          foregroundColor: Color(0xFFB45309),
-        );
+      ? const CareLinkStamp(label: 'Paid')
+      : const CareLinkStamp(label: 'Unpaid', tone: StampTone.amber);
 }
 
 class _ChargeBreakdown extends StatelessWidget {
@@ -485,39 +518,68 @@ class _ChargeBreakdown extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
-      decoration: _cardDecoration(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const CareLinkSectionTitle('Charge breakdown'),
-          const SizedBox(height: 10),
-          for (final item in invoice.lineItems)
-            _ChargeRow(
-              item.quantity > 1
-                  ? '${item.description} × ${item.quantity}'
-                  : item.description,
-              formatRinggit(item.lineTotal),
-            ),
-          const Divider(height: 1),
-          const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('Total', style: _body14Medium),
-              Text(
-                formatRinggit(invoice.totalAmount),
-                style: GoogleFonts.outfit(
-                  color: AppTheme.textDark,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w600,
-                ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    invoice.clinicName,
+                    style: _body.copyWith(
+                      color: AppTheme.textDark,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Visit ${formatInvoiceDate(invoice.visitDate)} • ${invoice.doctorName}',
+                    style: _body,
+                  ),
+                ],
               ),
-            ],
+            ),
+            const SizedBox(width: 12),
+            _StatusStamp(invoice),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Text(
+          'Charge breakdown',
+          style: _body.copyWith(
+            color: AppTheme.textDark,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        for (var index = 0; index < invoice.lineItems.length; index++) ...[
+          if (index > 0) const Divider(height: 1, color: AppTheme.dividerSoft),
+          _ChargeRow(
+            invoice.lineItems[index].quantity > 1
+                ? '${invoice.lineItems[index].description} × ${invoice.lineItems[index].quantity}'
+                : invoice.lineItems[index].description,
+            formatRinggit(invoice.lineItems[index].lineTotal),
           ),
         ],
-      ),
+        const Divider(height: 1, color: AppTheme.borderColor),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Total',
+                style: _body.copyWith(
+                  color: AppTheme.textDark,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            Text(formatRinggit(invoice.totalAmount), style: _amount(20)),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -531,13 +593,15 @@ class _ChargeRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 9),
+      padding: const EdgeInsets.symmetric(vertical: 10),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(child: Text(label, style: _body14)),
+          Expanded(
+            child: Text(label, style: _body.copyWith(color: AppTheme.textDark)),
+          ),
           const SizedBox(width: 12),
-          Text(amount, style: _body14Medium),
+          Text(amount, style: _amount(15)),
         ],
       ),
     );
@@ -549,11 +613,13 @@ class _PaymentPage extends StatelessWidget {
     required this.title,
     required this.children,
     this.gap = 0,
+    this.bottomBar,
   });
 
   final String title;
   final List<Widget> children;
   final double gap;
+  final Widget? bottomBar;
 
   @override
   Widget build(BuildContext context) {
@@ -566,13 +632,15 @@ class _PaymentPage extends StatelessWidget {
             ],
           ];
     return Scaffold(
+      bottomNavigationBar:
+          bottomBar == null ? null : CareLinkActionBar(child: bottomBar!),
       body: SafeArea(
         child: Align(
           alignment: Alignment.topCenter,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 342),
+              constraints: const BoxConstraints(maxWidth: 390),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -582,7 +650,7 @@ class _PaymentPage extends StatelessWidget {
                         ? context.pop()
                         : context.go('/payments'),
                   ),
-                  const SizedBox(height: 13),
+                  const SizedBox(height: 8),
                   ...content,
                 ],
               ),
@@ -594,29 +662,27 @@ class _PaymentPage extends StatelessWidget {
   }
 }
 
-BoxDecoration _cardDecoration() => BoxDecoration(
-      color: AppTheme.surfaceColor,
-      border: Border.all(color: AppTheme.borderColor),
-      borderRadius: BorderRadius.circular(16),
-    );
-
-TextStyle get _body14 => GoogleFonts.inter(
-      color: AppTheme.textLight,
-      fontSize: 14,
-      height: 20 / 14,
-    );
-
-TextStyle get _body14Medium => GoogleFonts.inter(
+TextStyle get _title => AppType.text(
       color: AppTheme.textDark,
-      fontSize: 14,
-      fontWeight: FontWeight.w500,
-      height: 20 / 14,
+      fontSize: 24,
+      fontWeight: FontWeight.w700,
+      height: 30 / 24,
     );
 
-TextStyle get _label12 => GoogleFonts.inter(
+TextStyle get _body => AppType.text(
       color: AppTheme.textLight,
-      fontSize: 12,
-      fontWeight: FontWeight.w500,
-      height: 16 / 12,
-      letterSpacing: 0.2,
+      fontSize: 15,
+      height: 20 / 15,
+    );
+
+TextStyle get _small => AppType.text(
+      color: AppTheme.textLight,
+      fontSize: 14,
+      height: 19 / 14,
+    );
+
+TextStyle _amount(double size) => AppType.mono(
+      color: AppTheme.textDark,
+      fontSize: size,
+      fontWeight: FontWeight.w600,
     );

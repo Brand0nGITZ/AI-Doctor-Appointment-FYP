@@ -142,7 +142,7 @@ void main() {
     expect(find.text('7'), findsOneWidget);
     final sendButton = find.widgetWithIcon(
       IconButton,
-      Icons.arrow_upward_rounded,
+      Icons.arrow_forward_rounded,
     );
     expect(tester.widget<IconButton>(sendButton).onPressed, isNotNull);
     await tester.tap(sendButton);
@@ -208,7 +208,7 @@ void main() {
     expect(find.byTooltip('Send symptoms'), findsOneWidget);
     final sendButton = find.widgetWithIcon(
       IconButton,
-      Icons.arrow_upward_rounded,
+      Icons.arrow_forward_rounded,
     );
     expect(
       tester.widget<IconButton>(sendButton).onPressed,

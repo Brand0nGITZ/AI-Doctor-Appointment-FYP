@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:patient_app/core/theme/theme.dart';
 import 'package:patient_app/core/widgets/carelink_ui.dart';
 import 'package:provider/provider.dart';
@@ -49,45 +48,55 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     return _RecoveryPage(
       title: 'Forgot password',
       children: [
-        const _RecoveryVisual(icon: Icons.key_rounded),
+        const _RecoveryVisual(icon: Icons.lock_outline_rounded),
         const _RecoveryHeading('Reset your password'),
         const _RecoveryBody(
           'Enter your registered email. We’ll send a secure reset link that expires in 15 minutes.',
         ),
-        Form(
-          key: _formKey,
-          child: CareLinkTextField(
-            controller: _emailController,
-            label: 'Email address',
-            hintText: 'john@example.com',
-            supportingText: 'Use the email linked to your patient profile.',
-            keyboardType: TextInputType.emailAddress,
-            autofillHints: const [AutofillHints.email],
-            textInputAction: TextInputAction.done,
-            onFieldSubmitted: (_) => _sendResetLink(),
-            validator: (value) {
-              final email = value?.trim() ?? '';
-              if (email.isEmpty) return 'Please enter your email';
-              if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)) {
-                return 'Please enter a valid email';
-              }
-              return null;
-            },
+        CareLinkCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Form(
+                key: _formKey,
+                child: CareLinkTextField(
+                  controller: _emailController,
+                  label: 'Email address',
+                  hintText: 'john@example.com',
+                  supportingText:
+                      'Use the email linked to your patient profile.',
+                  keyboardType: TextInputType.emailAddress,
+                  autofillHints: const [AutofillHints.email],
+                  textInputAction: TextInputAction.done,
+                  onFieldSubmitted: (_) => _sendResetLink(),
+                  validator: (value) {
+                    final email = value?.trim() ?? '';
+                    if (email.isEmpty) return 'Please enter your email';
+                    if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
+                        .hasMatch(email)) {
+                      return 'Please enter a valid email';
+                    }
+                    return null;
+                  },
+                ),
+              ),
+              const SizedBox(height: 12),
+              CareLinkPrimaryButton(
+                label: 'Send reset link',
+                loading: loading,
+                onPressed: _sendResetLink,
+              ),
+            ],
           ),
         ),
-        CareLinkPrimaryButton(
-          label: 'Send reset link',
-          loading: loading,
-          onPressed: _sendResetLink,
-        ),
-        CareLinkSecondaryButton(
-          label: 'Back to sign in',
+        TextButton(
           onPressed: loading ? null : () => context.go('/login'),
+          child: const Text('Back to sign in'),
         ),
         Text(
           'Can’t access your email? Contact clinic support to verify your identity.',
           textAlign: TextAlign.center,
-          style: _labelStyle,
+          style: _bodyStyle,
         ),
       ],
     );
@@ -155,40 +164,57 @@ class _ResetLinkSentScreenState extends State<ResetLinkSentScreen> {
     final countdown = _secondsRemaining.toString().padLeft(2, '0');
     return _RecoveryPage(
       title: 'Check your email',
-      gap: 20,
       children: [
-        const _RecoveryVisual(
-          icon: Icons.check_rounded,
-          size: 88,
-          iconSize: 42,
-          background: Color(0xFFECFDF5),
-          foreground: Color(0xFF16A34A),
-        ),
+        const _RecoveryVisual(icon: Icons.mail_outline_rounded, round: true),
         const _RecoveryHeading('Reset link sent'),
-        _RecoveryBody(
-          'We sent instructions to ${widget.email}. Open the link on this device to create a new password.',
-        ),
-        Container(
-          constraints: const BoxConstraints(minHeight: 148),
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color(0xFFE8F8F6),
-            borderRadius: BorderRadius.circular(16),
+        Text.rich(
+          TextSpan(
+            children: [
+              const TextSpan(text: 'We sent instructions to '),
+              TextSpan(
+                text: widget.email,
+                style: const TextStyle(
+                  color: AppTheme.textDark,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const TextSpan(
+                text:
+                    '. Open the link on this device to create a new password.',
+              ),
+            ],
           ),
-          child: Column(
+          style: _bodyStyle,
+        ),
+        CareLinkCard(
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('For your security', style: _bodyMediumStyle),
-              const SizedBox(height: 8),
-              Text(
-                'The link expires after 15 minutes and can only be used once. Check spam if it does not arrive.',
-                style: _bodyStyle,
+              const Padding(
+                padding: EdgeInsets.only(top: 2),
+                child: Icon(Icons.shield_outlined,
+                    size: 20, color: AppTheme.deepTeal),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('For your security', style: _bodyStrongStyle),
+                    const SizedBox(height: 4),
+                    Text(
+                      'The link expires after 15 minutes and can only be used once. Check spam if it does not arrive.',
+                      style: _bodyStyle,
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
         ),
         CareLinkPrimaryButton(
           label: 'Open email app',
+          icon: Icons.mail_outline_rounded,
           onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text('Open your preferred email app to continue.'),
@@ -211,15 +237,10 @@ class _ResetLinkSentScreenState extends State<ResetLinkSentScreen> {
 }
 
 class _RecoveryPage extends StatelessWidget {
-  const _RecoveryPage({
-    required this.title,
-    required this.children,
-    this.gap = 18,
-  });
+  const _RecoveryPage({required this.title, required this.children});
 
   final String title;
   final List<Widget> children;
-  final double gap;
 
   @override
   Widget build(BuildContext context) {
@@ -228,16 +249,18 @@ class _RecoveryPage extends StatelessWidget {
         child: Align(
           alignment: Alignment.topCenter,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 342),
+              constraints: const BoxConstraints(maxWidth: 390),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   CareLinkAppBar(title: title, onBack: () => context.pop()),
-                  for (final child in children) ...[
-                    SizedBox(height: gap),
-                    child,
+                  const SizedBox(height: 12),
+                  for (var index = 0; index < children.length; index++) ...[
+                    // The heading sits tight to its explanation.
+                    if (index > 0) SizedBox(height: index == 2 ? 6 : 16),
+                    children[index],
                   ],
                 ],
               ),
@@ -250,32 +273,25 @@ class _RecoveryPage extends StatelessWidget {
 }
 
 class _RecoveryVisual extends StatelessWidget {
-  const _RecoveryVisual({
-    required this.icon,
-    this.size = 72,
-    this.iconSize = 30,
-    this.background = const Color(0xFFE8F8F6),
-    this.foreground = AppTheme.primaryTeal,
-  });
+  const _RecoveryVisual({required this.icon, this.round = false});
 
   final IconData icon;
-  final double size;
-  final double iconSize;
-  final Color background;
-  final Color foreground;
+  final bool round;
 
   @override
   Widget build(BuildContext context) {
     return Align(
+      alignment: Alignment.centerLeft,
       child: Container(
-        width: size,
-        height: size,
+        width: 64,
+        height: 64,
         decoration: BoxDecoration(
-          color: background,
-          borderRadius: BorderRadius.circular(size == 72 ? 24 : 28),
+          color: AppTheme.tealWash,
+          shape: round ? BoxShape.circle : BoxShape.rectangle,
+          borderRadius: round ? null : BorderRadius.circular(16),
         ),
         alignment: Alignment.center,
-        child: Icon(icon, size: iconSize, color: foreground),
+        child: Icon(icon, size: 28, color: AppTheme.deepTeal),
       ),
     );
   }
@@ -289,13 +305,11 @@ class _RecoveryHeading extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Text(
         text,
-        textAlign: TextAlign.center,
-        style: GoogleFonts.outfit(
+        style: AppType.text(
           color: AppTheme.textDark,
-          fontSize: 24,
-          fontWeight: FontWeight.w600,
-          height: 32 / 24,
-          letterSpacing: -0.1,
+          fontSize: 26,
+          fontWeight: FontWeight.w700,
+          height: 32 / 26,
         ),
       );
 }
@@ -306,30 +320,18 @@ class _RecoveryBody extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => Text(
-        text,
-        textAlign: TextAlign.center,
-        style: _bodyStyle,
-      );
+  Widget build(BuildContext context) => Text(text, style: _bodyStyle);
 }
 
-TextStyle get _bodyStyle => GoogleFonts.inter(
+TextStyle get _bodyStyle => AppType.text(
       color: AppTheme.textLight,
-      fontSize: 14,
-      height: 20 / 14,
+      fontSize: 15,
+      height: 20 / 15,
     );
 
-TextStyle get _bodyMediumStyle => GoogleFonts.inter(
+TextStyle get _bodyStrongStyle => AppType.text(
       color: AppTheme.textDark,
-      fontSize: 14,
-      fontWeight: FontWeight.w500,
-      height: 20 / 14,
-    );
-
-TextStyle get _labelStyle => GoogleFonts.inter(
-      color: AppTheme.textMuted,
-      fontSize: 12,
-      fontWeight: FontWeight.w500,
-      height: 16 / 12,
-      letterSpacing: 0.2,
+      fontSize: 15,
+      fontWeight: FontWeight.w700,
+      height: 20 / 15,
     );

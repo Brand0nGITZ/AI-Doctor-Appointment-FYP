@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:patient_app/core/theme/theme.dart';
 
 class ForegroundAlert {
@@ -65,8 +64,9 @@ class ForegroundAlertHost extends StatelessWidget {
               builder: (context, alert, _) => AnimatedSwitcher(
                 duration: const Duration(milliseconds: 250),
                 transitionBuilder: (child, animation) => SlideTransition(
-                  position: Tween(begin: const Offset(0, -1.2), end: Offset.zero)
-                      .animate(animation),
+                  position:
+                      Tween(begin: const Offset(0, -1.2), end: Offset.zero)
+                          .animate(animation),
                   child: child,
                 ),
                 child: alert == null
@@ -108,18 +108,27 @@ class _AlertCard extends StatelessWidget {
           liveRegion: true,
           child: Material(
             color: AppTheme.surfaceColor,
-            elevation: 6,
-            borderRadius: BorderRadius.circular(16),
-            child: InkWell(
+            elevation: 3,
+            shadowColor: const Color(0x33123A3A),
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
+              side: const BorderSide(color: AppTheme.borderColor),
+            ),
+            child: InkWell(
               onTap: alert.onView == null ? null : _view,
-              child: Padding(
-                padding: const EdgeInsets.all(14),
+              child: Container(
+                decoration: const BoxDecoration(
+                  border: Border(
+                    left: BorderSide(color: AppTheme.deepTeal, width: 6),
+                  ),
+                ),
+                padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Icon(Icons.notifications_active_outlined,
-                        color: AppTheme.brandText),
+                        color: AppTheme.deepTeal),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -127,10 +136,10 @@ class _AlertCard extends StatelessWidget {
                         children: [
                           Text(
                             alert.title,
-                            style: GoogleFonts.outfit(
+                            style: AppType.text(
                               color: AppTheme.textDark,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                           if (alert.body.isNotEmpty) ...[
@@ -139,10 +148,10 @@ class _AlertCard extends StatelessWidget {
                               alert.body,
                               maxLines: 3,
                               overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.inter(
+                              style: AppType.text(
                                 color: AppTheme.textLight,
-                                fontSize: 13,
-                                height: 18 / 13,
+                                fontSize: 15,
+                                height: 20 / 15,
                               ),
                             ),
                           ],
@@ -153,10 +162,10 @@ class _AlertCard extends StatelessWidget {
                       const SizedBox(width: 8),
                       Text(
                         'View',
-                        style: GoogleFonts.inter(
-                          color: AppTheme.brandText,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
+                        style: AppType.text(
+                          color: AppTheme.deepTeal,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ],

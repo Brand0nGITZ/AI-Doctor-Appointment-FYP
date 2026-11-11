@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:patient_app/core/theme/theme.dart';
 import 'package:patient_app/core/widgets/carelink_ui.dart';
 import 'package:provider/provider.dart';
@@ -62,7 +61,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final user = auth.currentUser;
     return Scaffold(
       bottomNavigationBar: SafeArea(
-        minimum: const EdgeInsets.fromLTRB(24, 0, 24, 18),
+        top: false,
+        bottom: false,
         child: CareLinkBottomNavigation(
           activeIndex: 3,
           onSelected: (index) {
@@ -87,9 +87,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
         child: Align(
           alignment: Alignment.topCenter,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 342),
+              constraints: const BoxConstraints(maxWidth: 390),
               child: Form(
                 key: _formKey,
                 child: Column(
@@ -99,67 +99,94 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       title: 'My profile',
                       onBack: () => context.pop(),
                     ),
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE8F8F6),
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                      child: Row(
+                    const SizedBox(height: 8),
+                    CareLinkCard(
+                      padding: EdgeInsets.zero,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Container(
-                            width: 52,
-                            height: 52,
-                            decoration: const BoxDecoration(
-                              color: AppTheme.primaryTeal,
-                              shape: BoxShape.circle,
-                            ),
-                            alignment: Alignment.center,
-                            child: const Icon(
-                              Icons.person_outline,
-                              color: Colors.white,
-                            ),
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                          Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Row(
                               children: [
-                                Text(
-                                  user?.email ?? '',
-                                  overflow: TextOverflow.ellipsis,
-                                  style: GoogleFonts.inter(
-                                    color: AppTheme.textDark,
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
+                                Container(
+                                  width: 60,
+                                  height: 60,
+                                  decoration: const BoxDecoration(
+                                    color: AppTheme.deepTeal,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    careLinkInitials(user?.fullName ?? ''),
+                                    style: AppType.text(
+                                      color: Colors.white,
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
                                 ),
-                                const SizedBox(height: 5),
-                                Text(
-                                  'Identity: ${user?.identityNumber ?? ''}',
-                                  style: GoogleFonts.inter(
-                                    color: AppTheme.textLight,
-                                    fontSize: 12,
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        user?.fullName ?? '',
+                                        style: AppType.text(
+                                          color: AppTheme.textDark,
+                                          fontSize: 19,
+                                          fontWeight: FontWeight.w700,
+                                          height: 24 / 19,
+                                        ),
+                                      ),
+                                      Text(
+                                        user?.email ?? '',
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppType.text(
+                                          color: AppTheme.textLight,
+                                          fontSize: 15,
+                                          height: 20 / 15,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                          IconButton(
-                            tooltip: 'Reload from database',
-                            onPressed: auth.isLoading ? null : _reload,
-                            icon: const Icon(Icons.refresh_rounded),
-                            color: AppTheme.brandText,
+                          const CareLinkPerforation(),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 2, 4, 2),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'Identity: ${user?.identityNumber ?? ''}',
+                                    style: AppType.mono(
+                                      color: AppTheme.textLight,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Reload from database',
+                                  onPressed: auth.isLoading ? null : _reload,
+                                  icon: const Icon(Icons.refresh_rounded),
+                                  color: AppTheme.deepTeal,
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 24),
                     const CareLinkSectionTitle('Personal details'),
-                    const SizedBox(height: 12),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    const SizedBox(height: 10),
+                    CareLinkCard(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -173,6 +200,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             textInputAction: TextInputAction.next,
                             validator: nameError,
                           ),
+                          const SizedBox(height: 12),
                           CareLinkTextField(
                             controller: _phone,
                             label: 'Phone number',
@@ -184,28 +212,37 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             onFieldSubmitted: (_) => _save(),
                             validator: phoneError,
                           ),
-                          if (auth.errorMessage != null)
+                          if (auth.errorMessage != null) ...[
+                            const SizedBox(height: 8),
                             Text(
                               auth.errorMessage!,
-                              style: GoogleFonts.inter(
-                                color: AppTheme.errorColor,
-                                fontSize: 12,
+                              style: AppType.text(
+                                color: AppTheme.redInk,
+                                fontSize: 15,
                               ),
                             ),
-                          const SizedBox(height: 8),
+                          ],
+                          const SizedBox(height: 14),
                           CareLinkPrimaryButton(
                             label: 'Save changes',
                             loading: auth.isLoading,
                             onPressed: _save,
                           ),
-                          const SizedBox(height: 8),
-                          TextButton.icon(
-                            onPressed:
-                                auth.isLoading ? null : () => auth.logout(),
-                            icon: const Icon(Icons.logout_rounded, size: 18),
-                            label: const Text('Sign out securely'),
-                          ),
                         ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      height: 52,
+                      child: OutlinedButton.icon(
+                        onPressed: auth.isLoading ? null : () => auth.logout(),
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: AppTheme.redWash,
+                          foregroundColor: AppTheme.redInk,
+                          side: const BorderSide(color: AppTheme.redInk),
+                        ),
+                        icon: const Icon(Icons.logout_rounded, size: 20),
+                        label: const Text('Sign out securely'),
                       ),
                     ),
                   ],

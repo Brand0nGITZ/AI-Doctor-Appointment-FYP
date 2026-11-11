@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:patient_app/core/theme/theme.dart';
@@ -57,6 +58,22 @@ void main() {
     expect(find.text('View insurance claim'), findsNothing);
   });
 
+  testWidgets('invoice header shows the whole invoice number on a phone',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(411, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final service = FakePaymentService([testInvoice()]);
+
+    await tester.pumpWidget(
+        _app(InvoiceDetailsScreen(invoiceId: 'inv-1', service: service)));
+    await tester.pumpAndSettle();
+
+    final header = tester.renderObject<RenderParagraph>(
+        find.text('Invoice INV-20261103-ABC123'));
+    expect(header.didExceedMaxLines, isFalse);
+    expect(find.text('KL Family Clinic'), findsOneWidget);
+  });
+
   testWidgets('paid invoice has no pay button', (tester) async {
     final service = FakePaymentService([testInvoice(paid: true)]);
 
@@ -111,8 +128,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('history groups payments by month, newest first',
-      (tester) async {
+  testWidgets('history groups payments by month, newest first', (tester) async {
     final service = FakePaymentService([
       testInvoice(
         id: 'a',
@@ -165,7 +181,7 @@ void main() {
       MaterialApp.router(theme: AppTheme.lightTheme, routerConfig: router),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
     await tester.pumpAndSettle();
 
     expect(find.text('Home page'), findsOneWidget);

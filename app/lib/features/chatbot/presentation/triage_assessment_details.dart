@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:patient_app/core/theme/theme.dart';
 import 'package:patient_app/features/chatbot/data/chatbot_service.dart';
 
@@ -21,10 +20,9 @@ class TriageAssessmentDetails extends StatelessWidget {
     final reason = rationale?.trim() ?? '';
     if (reason.isEmpty && symptoms.isEmpty) return const SizedBox.shrink();
 
-    return SizedBox(
-      width: double.infinity,
-      height: 44,
-      child: OutlinedButton.icon(
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton(
         onPressed: () => showModalBottomSheet<void>(
           context: context,
           isScrollControlled: true,
@@ -33,19 +31,17 @@ class TriageAssessmentDetails extends StatelessWidget {
           builder: (context) =>
               _DetailsSheet(reason: reason, symptoms: symptoms),
         ),
-        icon: const Icon(Icons.lightbulb_outline_rounded, size: 20),
-        label: const Text('Why this result'),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: AppTheme.brandText,
-          backgroundColor: AppTheme.surfaceColor,
-          side: const BorderSide(color: AppTheme.primaryTeal),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          textStyle: GoogleFonts.inter(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-          ),
+        style: TextButton.styleFrom(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          minimumSize: const Size(0, 48),
+        ),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Why this result'),
+            SizedBox(width: 4),
+            Icon(Icons.chevron_right_rounded, size: 20),
+          ],
         ),
       ),
     );
@@ -81,10 +77,10 @@ class _DetailsSheet extends StatelessWidget {
           children: [
             Text(
               'Why this result',
-              style: GoogleFonts.outfit(
+              style: AppType.text(
                 color: AppTheme.textDark,
                 fontSize: 22,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w700,
               ),
             ),
             if (reason.isNotEmpty) ...[
@@ -93,7 +89,7 @@ class _DetailsSheet extends StatelessWidget {
                 width: double.infinity,
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFE8F8F6),
+                  color: AppTheme.tealWash,
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: Text(reason, style: _bodyStyle),
@@ -102,7 +98,7 @@ class _DetailsSheet extends StatelessWidget {
             _SymptomGroup(
               title: 'Symptoms you reported',
               icon: Icons.check_circle_rounded,
-              color: AppTheme.brandText,
+              color: AppTheme.deepTeal,
               symptoms: reported,
             ),
             _SymptomGroup(
@@ -114,7 +110,7 @@ class _DetailsSheet extends StatelessWidget {
             _SymptomGroup(
               title: 'Not sure',
               icon: Icons.help_rounded,
-              color: const Color(0xFFB45309),
+              color: AppTheme.amberInk,
               symptoms: unsure,
             ),
             const SizedBox(height: 24),
@@ -162,10 +158,10 @@ class _SymptomGroup extends StatelessWidget {
         children: [
           Text(
             title,
-            style: GoogleFonts.outfit(
+            style: AppType.text(
               color: AppTheme.textDark,
               fontSize: 18,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w700,
             ),
           ),
           for (final symptom in symptoms)
@@ -186,15 +182,15 @@ class _SymptomGroup extends StatelessWidget {
                         Text(
                           _capitalized(symptom.name),
                           style: _bodyStyle.copyWith(
-                            fontWeight: FontWeight.w600,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                         if (symptom.primary)
                           Text(
                             'Main concern',
                             style: _bodyStyle.copyWith(
-                              color: AppTheme.brandText,
-                              fontWeight: FontWeight.w500,
+                              color: AppTheme.deepTeal,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         if (symptom.detail.isNotEmpty)
@@ -216,11 +212,10 @@ class _SymptomGroup extends StatelessWidget {
   }
 }
 
-String _capitalized(String text) => text.isEmpty
-    ? text
-    : '${text[0].toUpperCase()}${text.substring(1)}';
+String _capitalized(String text) =>
+    text.isEmpty ? text : '${text[0].toUpperCase()}${text.substring(1)}';
 
-TextStyle get _bodyStyle => GoogleFonts.inter(
+TextStyle get _bodyStyle => AppType.text(
       color: AppTheme.textDark,
       fontSize: 15,
       height: 22 / 15,

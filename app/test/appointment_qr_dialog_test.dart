@@ -41,7 +41,6 @@ void main() {
       attendanceValidUntil: DateTime.utc(2026, 11, 2, 1, 30),
       attendancePatientName: 'Siti Aminah',
       attendanceClinicName: 'Amy Family',
-      attendanceHash: 'test-signature',
     );
 
     await tester.pumpWidget(MaterialApp(
@@ -60,12 +59,10 @@ void main() {
     expect(find.text('Siti Aminah'), findsOneWidget);
     expect(find.text('Amy Family'), findsOneWidget);
     expect(find.text('Mon, 2 Nov, 2:20 AM - 2:50 AM'), findsOneWidget);
-    expect(find.text('Verification hash (HMAC-SHA256)'), findsOneWidget);
-    expect(find.text('test-signature'), findsOneWidget);
     expect(find.text("Can't scan? Give reception this code:"), findsOneWidget);
     // The backup reference and the verification hash can both be copied.
-    expect(find.byType(SelectableText), findsNWidgets(2));
-    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.byType(SelectableText), findsOneWidget);
+    expect(find.byType(Dialog), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -147,7 +144,7 @@ void main() {
     await tester.pumpWidget(MaterialApp.router(routerConfig: router));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
     await tester.pumpAndSettle();
 
     expect(find.text('Patient home'), findsOneWidget);

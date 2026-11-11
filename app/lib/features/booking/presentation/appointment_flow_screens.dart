@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:patient_app/core/services/api_client.dart';
 import 'package:patient_app/core/theme/theme.dart';
 import 'package:patient_app/core/widgets/carelink_ui.dart';
@@ -103,15 +102,35 @@ class _AppointmentTimeScreenState extends State<AppointmentTimeScreen> {
   Widget build(BuildContext context) {
     return _BookingPage(
       title: 'Select appointment time',
+      bottomBar: CareLinkPrimaryButton(
+        label: _booking ? 'Booking...' : 'Book this appointment',
+        onPressed: _booking ? null : _book,
+      ),
       children: [
-        CareLinkInfoCard(
-          icon: Icons.person_outline_rounded,
-          title: widget.doctor.name,
-          subtitle: widget.doctor.speciality,
-          meta:
-              '${widget.doctor.clinic.name} • ${widget.doctor.clinic.fullAddress}',
+        CareLinkCard(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _InitialsAvatar(name: widget.doctor.name),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(widget.doctor.name, style: _title17),
+                    Text(widget.doctor.speciality, style: _body15),
+                    Text(
+                      '${widget.doctor.clinic.name} • ${widget.doctor.clinic.fullAddress}',
+                      style: _body15,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 20),
         FutureBuilder<List<AppointmentSlotOption>>(
           future: _slots,
           builder: (context, snapshot) {
@@ -150,42 +169,58 @@ class _AppointmentTimeScreenState extends State<AppointmentTimeScreen> {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const CareLinkSectionTitle('Available dates'),
-                const SizedBox(height: 8),
+                Text('Available dates', style: _section17),
+                const SizedBox(height: 10),
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: dates.map((date) {
                       final selected = _sameDay(date, selectedDate);
+                      final ink = selected ? Colors.white : AppTheme.textDark;
+                      final soft = selected ? Colors.white : AppTheme.textLight;
                       return Padding(
                         padding: const EdgeInsets.only(right: 8),
-                        child: InkWell(
-                          onTap: () => setState(() {
-                            _selectedDate = date;
-                            _selectedSlot = null;
-                          }),
-                          borderRadius: BorderRadius.circular(14),
-                          child: Container(
-                            width: 68,
-                            height: 72,
-                            decoration: BoxDecoration(
-                              color: selected
-                                  ? AppTheme.primaryTeal
-                                  : Colors.white,
-                              border: selected
-                                  ? null
-                                  : Border.all(color: AppTheme.borderColor),
-                              borderRadius: BorderRadius.circular(14),
+                        child: Semantics(
+                          selected: selected,
+                          button: true,
+                          child: Material(
+                            color: selected
+                                ? AppTheme.deepTeal
+                                : AppTheme.surfaceColor,
+                            shape: RoundedRectangleBorder(
+                              side: BorderSide(
+                                color: selected
+                                    ? AppTheme.deepTeal
+                                    : AppTheme.borderColor,
+                              ),
+                              borderRadius: BorderRadius.circular(12),
                             ),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text(_weekday(date),
-                                    style: _choiceStyle(selected, 12)),
-                                const SizedBox(height: 3),
-                                Text('${date.day} ${_month(date)}',
-                                    style: _choiceStyle(selected, 13)),
-                              ],
+                            child: InkWell(
+                              onTap: () => setState(() {
+                                _selectedDate = date;
+                                _selectedSlot = null;
+                              }),
+                              borderRadius: BorderRadius.circular(12),
+                              child: SizedBox(
+                                width: 64,
+                                height: 76,
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(_weekday(date),
+                                        style: AppType.text(
+                                            color: soft, fontSize: 13)),
+                                    Text('${date.day}',
+                                        style: AppType.mono(
+                                            color: ink,
+                                            fontSize: 22,
+                                            height: 28 / 22)),
+                                    Text(_month(date),
+                                        style: AppType.text(
+                                            color: soft, fontSize: 13)),
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -193,37 +228,63 @@ class _AppointmentTimeScreenState extends State<AppointmentTimeScreen> {
                     }).toList(),
                   ),
                 ),
-                const SizedBox(height: 16),
-                const CareLinkSectionTitle('Available times'),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 9,
+                const SizedBox(height: 20),
+                Text('Available times', style: _section17),
+                const SizedBox(height: 10),
+                GridView.count(
+                  crossAxisCount: 3,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                  childAspectRatio: 110 / 48,
                   children: daySlots.map((slot) {
                     final selected = _selectedSlot?.id == slot.id;
-                    return ChoiceChip(
+                    return Semantics(
                       selected: selected,
-                      onSelected: (_) => setState(() => _selectedSlot = slot),
-                      selectedColor: AppTheme.primaryTeal,
-                      backgroundColor: Colors.white,
-                      side: BorderSide(
+                      button: true,
+                      child: Material(
                         color: selected
-                            ? AppTheme.primaryTeal
-                            : AppTheme.borderColor,
+                            ? AppTheme.deepTeal
+                            : AppTheme.surfaceColor,
+                        shape: RoundedRectangleBorder(
+                          side: BorderSide(
+                            color: selected
+                                ? AppTheme.deepTeal
+                                : AppTheme.borderColor,
+                          ),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: InkWell(
+                          onTap: () => setState(() => _selectedSlot = slot),
+                          borderRadius: BorderRadius.circular(12),
+                          child: Center(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                _timeLabel(slot.startTime),
+                                style: AppType.mono(
+                                  color: selected
+                                      ? Colors.white
+                                      : AppTheme.textDark,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
-                      label: Text(_timeLabel(slot.startTime),
-                          style: _choiceStyle(selected, 13)),
                     );
                   }).toList(),
                 ),
                 if (_selectedSlot != null) ...[
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
                   Text(
                     '${_selectedSlot!.appointmentType} • ${_selectedSlot!.remainingCapacity} place${_selectedSlot!.remainingCapacity == 1 ? '' : 's'} left',
-                    style: _body14,
+                    style: _body15,
                   ),
                 ],
-                const SizedBox(height: 16),
+                const SizedBox(height: 20),
                 if (_triage != null)
                   _TriageReason(triage: _triage!)
                 else
@@ -235,10 +296,6 @@ class _AppointmentTimeScreenState extends State<AppointmentTimeScreen> {
                     maxLength: 500,
                     textInputAction: TextInputAction.done,
                   ),
-                CareLinkPrimaryButton(
-                  label: _booking ? 'Booking...' : 'Book this appointment',
-                  onPressed: _booking ? null : _book,
-                ),
               ],
             );
           },
@@ -260,58 +317,85 @@ class AppointmentBookedScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return _BookingPage(
       title: 'Appointment booked',
-      gap: 17,
       children: [
         Align(
+          alignment: Alignment.centerLeft,
           child: Container(
-            width: 88,
-            height: 88,
-            decoration: BoxDecoration(
-              color: const Color(0xFFECFDF5),
-              borderRadius: BorderRadius.circular(28),
+            width: 64,
+            height: 64,
+            decoration: const BoxDecoration(
+              color: AppTheme.tealWash,
+              shape: BoxShape.circle,
             ),
             alignment: Alignment.center,
             child: const Icon(Icons.check_rounded,
-                color: Color(0xFF16A34A), size: 40),
+                color: AppTheme.deepTeal, size: 34),
           ),
         ),
+        const SizedBox(height: 18),
         Text('Appointment confirmed',
-            textAlign: TextAlign.center,
-            style: GoogleFonts.outfit(
+            style: AppType.text(
                 color: AppTheme.textDark,
                 fontSize: 24,
-                fontWeight: FontWeight.w600)),
-        Text('Your slot is booked. Show your attendance QR at the clinic on the day.',
-            textAlign: TextAlign.center, style: _body14),
-        const Align(
-            child: CareLinkStatusBadge(
-                label: 'Confirmed',
-                backgroundColor: Color(0xFFECFDF5),
-                foregroundColor: Color(0xFF166534))),
-        CareLinkInfoCard(
-          icon: Icons.local_hospital_outlined,
-          title: appointment.clinicName,
-          subtitle:
-              '${appointment.doctor.name} • ${appointment.doctor.specialty}',
-          meta:
-              '${appointment.dateLabel} • ${appointment.timeLabel} • Ref ${appointment.reference}',
-        ),
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: const Color(0xFFE8F8F6),
-            borderRadius: BorderRadius.circular(16),
+                fontWeight: FontWeight.w700,
+                height: 30 / 24)),
+        const SizedBox(height: 6),
+        Text(
+            'Your slot is booked. Show your attendance QR at the clinic on the day.',
+            style: _body15),
+        const SizedBox(height: 20),
+        CareLinkTicket(
+          bandTitle: appointment.clinicName,
+          bodyPadding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
+          stub: Text('Ref ${appointment.reference}',
+              style: AppType.mono(fontSize: 14, color: AppTheme.textLight)),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _BigTime(appointment.timeLabel),
+                    const SizedBox(height: 6),
+                    Text(appointment.dateLabel, style: _title17),
+                    const SizedBox(height: 10),
+                    Text(
+                      '${appointment.doctor.name} • ${appointment.doctor.specialty}',
+                      style: _body15.copyWith(color: AppTheme.textDark),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              const CareLinkStamp(label: 'Confirmed'),
+            ],
           ),
-          child: Text(
-            'Arrive 10 minutes early and bring your MyKad or passport.',
-            style: _body14,
-          ),
         ),
+        const SizedBox(height: 16),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.only(top: 1),
+              child: Icon(Icons.badge_outlined,
+                  size: 20, color: AppTheme.primaryTeal),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Arrive 10 minutes early and bring your MyKad or passport.',
+                style: _body15.copyWith(color: AppTheme.textDark),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 24),
         CareLinkPrimaryButton(
           label: 'View appointment details',
           onPressed: () =>
               context.push('/appointments/details', extra: appointment),
         ),
+        const SizedBox(height: 10),
         CareLinkSecondaryButton(
           label: 'Return to home',
           onPressed: () => context.go('/home'),
@@ -420,53 +504,13 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
     }
   }
 
-  /// The window comes from the server, so the label always matches what reception accepts.
-  String _checkInWindowLabel() {
-    final from = _appointment.attendanceValidFrom;
-    final until = _appointment.attendanceValidUntil;
-    if (from == null || until == null) {
-      return 'Check in from 30 minutes before your appointment until it ends.';
-    }
-    return 'Check-in open ${clinicTimeLabel(from)} – ${clinicTimeLabel(until)}';
-  }
-
   void _showQr(BuildContext context) {
     final payload = _appointment.attendanceQrPayload;
     if (payload == null) return;
     showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        // The details under the QR make it tall, so it scrolls on small phones.
-        scrollable: true,
-        title: const Text('Clinic check-in QR'),
-        content: SizedBox(
-          width: 260,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox.square(
-                dimension: 220,
-                child: QrImageView(
-                  data: payload,
-                  backgroundColor: Colors.white,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text("Can't scan? Give reception this code:",
-                  textAlign: TextAlign.center, style: _body14),
-              const SizedBox(height: 4),
-              SelectableText(_appointment.reference,
-                  style: GoogleFonts.inter(
-                      fontSize: 18, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 12),
-              _QrDetails(appointment: _appointment),
-              const SizedBox(height: 8),
-              Text(_checkInWindowLabel(),
-                  textAlign: TextAlign.center, style: _body14),
-            ],
-          ),
-        ),
-      ),
+      builder: (context) =>
+          _CheckInQrDialog(appointment: _appointment, payload: payload),
     );
   }
 
@@ -481,7 +525,7 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
         children: [
           const SizedBox(height: 40),
           const Icon(Icons.event_busy_outlined,
-              size: 58, color: Color(0xFF8291A5)),
+              size: 58, color: AppTheme.textMuted),
           const SizedBox(height: 16),
           Text('No appointments yet',
               textAlign: TextAlign.center, style: _heading20),
@@ -489,116 +533,151 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
           Text(
               'Book an appointment first, then the clinic decision and attendance QR will appear here.',
               textAlign: TextAlign.center,
-              style: _body14),
+              style: _body15),
         ],
       );
     }
     final appointment = _appointment;
     final qrAvailable = appointment.attendanceQrPayload != null &&
         appointment.attendanceQrState == 'AVAILABLE';
-    final attendanceColor = appointment.attendanceQrState == 'CHECKED_IN'
-        ? const Color(0xFFE7F8EE)
-        : appointment.attendanceQrState == 'AVAILABLE'
-            ? const Color(0xFFE8F8F6)
-            : appointment.attendanceQrState == 'PENDING_APPROVAL'
-                ? const Color(0xFFFFF6DF)
-                : const Color(0xFFFDECEC);
+    final checkedIn = appointment.attendanceQrState == 'CHECKED_IN';
+    final label = appointment.statusLabel;
+    final tone = appointmentStampTone(label);
     return _BookingPage(
       title: 'Appointment details',
+      trailing: IconButton(
+        tooltip: 'Refresh appointment status',
+        onPressed: _refreshing ? null : () => _refresh(),
+        icon: const Icon(Icons.refresh_rounded, color: AppTheme.deepTeal),
+      ),
       children: [
-        Align(child: AppointmentStatusBadge(appointment: appointment, large: true)),
         if (_refreshError != null) ...[
+          Text(_refreshError!, style: _body15.copyWith(color: AppTheme.redInk)),
           const SizedBox(height: 10),
-          Text(_refreshError!,
-              style: _body14.copyWith(color: Colors.red.shade700)),
         ],
         if (appointment.decisionMessage != null &&
             appointment.decisionMessage!.isNotEmpty) ...[
-          const SizedBox(height: 10),
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-                color: const Color(0xFFFDECEC),
-                borderRadius: BorderRadius.circular(12)),
+              color: AppTheme.redWash,
+              border: Border.all(color: const Color(0xFFEBC5C7)),
+              borderRadius: BorderRadius.circular(12),
+            ),
             child: Text('Clinic message: ${appointment.decisionMessage!}',
-                style: _body14),
+                style: _body15.copyWith(color: AppTheme.textDark)),
           ),
+          const SizedBox(height: 12),
         ],
-        const SizedBox(height: 13),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-              color: attendanceColor, borderRadius: BorderRadius.circular(14)),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(appointment.attendanceQrState == 'CHECKED_IN'
-                ? Icons.check_circle_outline
-                : Icons.qr_code_2_rounded),
-            const SizedBox(width: 12),
-            Expanded(
+        CareLinkTicket(
+          bandTitle: appointment.clinicName,
+          bandColor:
+              tone == StampTone.red ? AppTheme.mutedBand : AppTheme.deepTeal,
+          bodyPadding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
+          stub: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 72,
+                    height: 72,
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      border: Border.all(color: AppTheme.borderColor),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: qrAvailable
+                        ? QrImageView(
+                            data: appointment.attendanceQrPayload!,
+                            padding: EdgeInsets.zero,
+                          )
+                        : Icon(
+                            checkedIn
+                                ? Icons.check_circle_outline
+                                : Icons.qr_code_2_rounded,
+                            size: 36,
+                            color: checkedIn
+                                ? AppTheme.deepTeal
+                                : AppTheme.textMuted,
+                          ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                            checkedIn
+                                ? 'Attendance confirmed'
+                                : qrAvailable
+                                    ? 'Attendance QR ready'
+                                    : 'Attendance QR',
+                            style: _title17),
+                        const SizedBox(height: 2),
+                        Text(appointment.attendanceQrMessage,
+                            style: _body15.copyWith(fontSize: 14)),
+                        const SizedBox(height: 2),
+                        Text(appointment.reference,
+                            style: AppType.mono(
+                                fontSize: 14, color: AppTheme.textLight)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              if (qrAvailable) ...[
+                const SizedBox(height: 14),
+                CareLinkPrimaryButton(
+                    label: 'Show attendance QR',
+                    onPressed: () => _showQr(context)),
+              ],
+            ],
+          ),
+          child: Row(
+            children: [
+              Expanded(
                 child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                  Text(
-                      appointment.attendanceQrState == 'CHECKED_IN'
-                          ? 'Attendance confirmed'
-                          : qrAvailable
-                              ? 'Attendance QR ready'
-                              : 'Attendance QR',
-                      style: _body14Medium),
-                  const SizedBox(height: 5),
-                  Text(appointment.attendanceQrMessage, style: _body14),
-                ])),
-            IconButton(
-                tooltip: 'Refresh appointment status',
-                onPressed: _refreshing ? null : () => _refresh(),
-                icon: const Icon(Icons.refresh_rounded)),
-          ]),
-        ),
-        const SizedBox(height: 13),
-        CareLinkInfoCard(
-          icon: Icons.medical_services_outlined,
-          title: appointment.doctor.name,
-          subtitle: '${appointment.doctor.specialty} • In person',
-          meta:
-              '${appointment.dateLabel} • ${appointment.timeLabel} • ${appointment.reference}',
-        ),
-        const SizedBox(height: 13),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: _cardDecoration(),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(appointment.clinicName, style: _body14Medium),
-              const SizedBox(height: 7),
-              Text(appointment.clinicAddress, style: _body14),
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _BigTime(appointment.timeLabel,
+                        struck: tone == StampTone.red),
+                    const SizedBox(height: 6),
+                    Text(appointment.dateLabel, style: _title17),
+                    const SizedBox(height: 10),
+                    Text(appointment.doctor.name, style: _title17),
+                    Text('${appointment.doctor.specialty} • In person',
+                        style: _body15),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Flexible(
+                  child: AppointmentStatusBadge(
+                      appointment: appointment, large: true)),
             ],
           ),
         ),
-        const SizedBox(height: 13),
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: const Color(0xFFE8F8F6),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Reason for visit', style: _body14Medium),
-              const SizedBox(height: 6),
-              Text(appointment.reason, style: _body14),
-            ],
-          ),
+        const SizedBox(height: 20),
+        Text(appointment.clinicName, style: _section17),
+        const SizedBox(height: 8),
+        CareLinkCard(
+          radius: 14,
+          child: Text(appointment.clinicAddress,
+              style: _body15.copyWith(color: AppTheme.textDark)),
         ),
-        const SizedBox(height: 13),
-        if (qrAvailable) ...[
-          CareLinkPrimaryButton(
-              label: 'Show attendance QR', onPressed: () => _showQr(context)),
-          const SizedBox(height: 13),
-        ],
+        const SizedBox(height: 20),
+        Text('Reason for visit', style: _section17),
+        const SizedBox(height: 8),
+        CareLinkCard(
+          radius: 14,
+          child: Text(appointment.reason,
+              style: _body15.copyWith(color: AppTheme.textDark)),
+        ),
+        const SizedBox(height: 24),
         if (appointment.status == 'REJECTED')
           CareLinkPrimaryButton(
             label: 'Back to home',
@@ -613,7 +692,7 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
                 extra: appointment,
               ),
             ),
-            const SizedBox(height: 13),
+            const SizedBox(height: 10),
             CareLinkDestructiveButton(
               label: 'Cancel appointment',
               onPressed: () => context.push(
@@ -624,6 +703,120 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
           ],
         ],
       ],
+    );
+  }
+}
+
+/// The check-in pass: a teal band, the QR, the manual code, a tear line, then
+/// the readable details and the check-in window from the server.
+class _CheckInQrDialog extends StatelessWidget {
+  const _CheckInQrDialog({required this.appointment, required this.payload});
+
+  final AppointmentDraft appointment;
+  final String payload;
+
+  /// The window comes from the server, so the label always matches what
+  /// reception accepts.
+  String _checkInWindowLabel() {
+    final from = appointment.attendanceValidFrom;
+    final until = appointment.attendanceValidUntil;
+    if (from == null || until == null) {
+      return 'Check in from 30 minutes before your appointment until it ends.';
+    }
+    return 'Check-in open ${clinicTimeLabel(from)} – ${clinicTimeLabel(until)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      backgroundColor: AppTheme.surfaceColor,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              color: AppTheme.deepTeal,
+              padding: const EdgeInsets.fromLTRB(18, 8, 6, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text('Clinic check-in QR',
+                        style: AppType.text(
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700)),
+                  ),
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close_rounded, color: Colors.white),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 18, 18, 12),
+              child: Column(
+                children: [
+                  Container(
+                    width: 220,
+                    height: 220,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      border: Border.all(color: AppTheme.borderColor),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: QrImageView(
+                      data: payload,
+                      padding: EdgeInsets.zero,
+                      backgroundColor: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text("Can't scan? Give reception this code:",
+                      textAlign: TextAlign.center, style: _body15),
+                  const SizedBox(height: 4),
+                  SelectableText(appointment.reference,
+                      style: AppType.mono(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w500,
+                          color: AppTheme.textDark)),
+                ],
+              ),
+            ),
+            const CareLinkPerforation(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 10, 18, 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _QrDetails(appointment: appointment),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: AppTheme.tealWash,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(_checkInWindowLabel(),
+                        textAlign: TextAlign.center,
+                        style: AppType.text(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.textDark)),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -640,6 +833,7 @@ class MyAppointmentsScreen extends StatefulWidget {
 class _MyAppointmentsScreenState extends State<MyAppointmentsScreen> {
   late final BookingService _service = widget.service ?? BookingService();
   late Future<List<AppointmentDraft>> _appointments = _service.appointments();
+  bool _showPast = false;
 
   void _reload() {
     setState(() {
@@ -663,37 +857,24 @@ class _MyAppointmentsScreenState extends State<MyAppointmentsScreen> {
     }
   }
 
-  List<Widget> _section(String title, List<AppointmentDraft> appointments) => [
-        const SizedBox(height: 16),
-        CareLinkSectionTitle(title),
-        for (final appointment in appointments) ...[
-          const SizedBox(height: 10),
-          CareLinkInfoCard(
-            height: 88,
-            title: appointment.clinicName,
-            subtitle: '${appointment.doctor.name} • ${appointment.doctor.specialty}',
-            meta: '${appointment.dateLabel} • ${appointment.timeLabel}',
-            badge: AppointmentStatusBadge(appointment: appointment),
-            onTap: () => _open(appointment),
-          ),
-        ],
-      ];
+  Widget _toggle(String label, bool selected, VoidCallback onTap) =>
+      CareLinkPill(label: label, selected: selected, onTap: onTap);
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      bottomNavigationBar: SafeArea(
-        minimum: const EdgeInsets.fromLTRB(24, 0, 24, 18),
-        child: CareLinkBottomNavigation(activeIndex: 2, onSelected: _navigate),
-      ),
+      bottomNavigationBar:
+          CareLinkBottomNavigation(activeIndex: 2, onSelected: _navigate),
       body: SafeArea(
         bottom: false,
         child: FutureBuilder<List<AppointmentDraft>>(
           future: _appointments,
           builder: (context, snapshot) {
             final appointments = snapshot.data ?? const <AppointmentDraft>[];
-            final upcoming = appointments.where((item) => item.upcoming).toList();
+            final upcoming =
+                appointments.where((item) => item.upcoming).toList();
             final past = appointments.where((item) => !item.upcoming).toList();
+            final shown = _showPast ? past : upcoming;
             return Align(
               alignment: Alignment.topCenter,
               child: ConstrainedBox(
@@ -701,12 +882,24 @@ class _MyAppointmentsScreenState extends State<MyAppointmentsScreen> {
                 child: RefreshIndicator(
                   onRefresh: () async {
                     _reload();
-                    await _appointments.catchError((Object _) => <AppointmentDraft>[]);
+                    await _appointments
+                        .catchError((Object _) => <AppointmentDraft>[]);
                   },
                   child: ListView(
-                    padding: const EdgeInsets.fromLTRB(24, 24, 24, 18),
+                    padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
                     children: [
-                      Text('My Appointments', style: _heading20.copyWith(fontSize: 24)),
+                      Text('My Appointments',
+                          style: _heading20.copyWith(fontSize: 24)),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          _toggle('Upcoming', !_showPast,
+                              () => setState(() => _showPast = false)),
+                          const SizedBox(width: 8),
+                          _toggle('Past', _showPast,
+                              () => setState(() => _showPast = true)),
+                        ],
+                      ),
                       if (snapshot.connectionState != ConnectionState.done)
                         const Padding(
                           padding: EdgeInsets.only(top: 40),
@@ -714,18 +907,41 @@ class _MyAppointmentsScreenState extends State<MyAppointmentsScreen> {
                         )
                       else if (snapshot.hasError) ...[
                         const SizedBox(height: 16),
-                        Text('Could not load your appointments', style: _body14),
+                        Text('Could not load your appointments',
+                            style: _body15),
                         Align(
                           alignment: Alignment.centerLeft,
-                          child: TextButton(onPressed: _reload, child: const Text('Try again')),
+                          child: TextButton(
+                              onPressed: _reload,
+                              child: const Text('Try again')),
                         ),
                       ] else if (appointments.isEmpty) ...[
                         const SizedBox(height: 16),
-                        Text('You have no appointments yet', style: _body14),
-                      ] else ...[
-                        if (upcoming.isNotEmpty) ..._section('Upcoming', upcoming),
-                        if (past.isNotEmpty) ..._section('Past', past),
-                      ],
+                        Text('You have no appointments yet', style: _body15),
+                      ] else if (shown.isEmpty) ...[
+                        const SizedBox(height: 16),
+                        Text(
+                            _showPast
+                                ? 'You have no past appointments'
+                                : 'You have no upcoming appointments',
+                            style: _body15),
+                      ] else
+                        for (final appointment in shown) ...[
+                          const SizedBox(height: 12),
+                          Semantics(
+                            button: true,
+                            child: AppointmentTicket(
+                              appointment: appointment,
+                              bandTitle: appointment.clinicName,
+                              bandTrailing: Text(appointment.dateLabel,
+                                  style: AppType.mono(
+                                      color: Colors.white, fontSize: 15)),
+                              muted: _showPast,
+                              showDate: false,
+                              onTap: () => _open(appointment),
+                            ),
+                          ),
+                        ],
                     ],
                   ),
                 ),
@@ -750,19 +966,120 @@ class AppointmentStatusBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final label = appointment.statusLabel;
-    final (background, foreground) = switch (label) {
-      'Pending clinic review' => (const Color(0xFFFFF7E6), const Color(0xFF7A5200)),
-      'Confirmed' || 'Checked in' || 'In consultation' =>
-        (const Color(0xFFECFDF5), const Color(0xFF166534)),
-      'Missed' || 'No-show' || 'Rejected' => (const Color(0xFFFEE2E2), const Color(0xFF991B1B)),
-      _ => (const Color(0xFFE9EEF3), const Color(0xFF334155)),
-    };
-    return CareLinkStatusBadge(
+    return CareLinkStamp(
       label: label,
-      backgroundColor: background,
-      foregroundColor: foreground,
-      height: large ? 60 : 28,
-      fontSize: large ? 20 : 12,
+      tone: appointmentStampTone(label),
+      large: large,
+    );
+  }
+}
+
+/// Teal for confirmed visits, amber for pending, red for missed or rejected.
+StampTone appointmentStampTone(String statusLabel) => switch (statusLabel) {
+      'Pending clinic review' => StampTone.amber,
+      'Confirmed' || 'Checked in' || 'In consultation' => StampTone.teal,
+      'Missed' || 'No-show' || 'Rejected' => StampTone.red,
+      _ => StampTone.muted,
+    };
+
+/// The appointment slip used on Home and in My Appointments: large mono time,
+/// the day, the doctor, and the stamped status. Missed visits strike the time
+/// through and grey the band.
+class AppointmentTicket extends StatelessWidget {
+  const AppointmentTicket({
+    super.key,
+    required this.appointment,
+    required this.bandTitle,
+    this.bandTrailing,
+    this.showDate = true,
+    this.muted = false,
+    this.onTap,
+  });
+
+  final AppointmentDraft appointment;
+  final String bandTitle;
+  final Widget? bandTrailing;
+
+  /// Past visits sit on a grey band.
+  final bool muted;
+
+  /// My Appointments carries the date in the band instead.
+  final bool showDate;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = appointment.statusLabel;
+    final tone = appointmentStampTone(label);
+    final missed = tone == StampTone.red;
+    return CareLinkTicket(
+      bandTitle: bandTitle,
+      bandTrailing: bandTrailing,
+      bandColor: missed || muted ? AppTheme.mutedBand : AppTheme.deepTeal,
+      onTap: onTap,
+      bodyPadding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    appointment.timeLabel,
+                    maxLines: 1,
+                    style: AppType.mono(
+                      color: missed ? AppTheme.textLight : AppTheme.textDark,
+                      fontSize: 34,
+                      height: 36 / 34,
+                      letterSpacing: -0.5,
+                      decoration: missed ? TextDecoration.lineThrough : null,
+                      decorationColor: AppTheme.textLight,
+                    ),
+                  ),
+                ),
+                if (showDate) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    appointment.dateLabel,
+                    style: AppType.text(
+                      color: AppTheme.textDark,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      height: 22 / 17,
+                    ),
+                  ),
+                ],
+                SizedBox(height: showDate ? 14 : 10),
+                Text(
+                  appointment.doctor.name,
+                  style: AppType.text(
+                    color: AppTheme.textDark,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    height: 22 / 17,
+                  ),
+                ),
+                Text(
+                  appointment.doctor.specialty,
+                  style: AppType.text(
+                    color: AppTheme.textLight,
+                    fontSize: 15,
+                    height: 20 / 15,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Flexible(
+            child: CareLinkStamp(label: label, tone: tone, large: showDate),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -782,39 +1099,24 @@ class _QrDetails extends StatelessWidget {
       ('Clinic', appointment.attendanceClinicName ?? appointment.clinicName),
       ('Appointment', '${appointment.dateLabel}, ${appointment.timeLabel}'),
     ];
-    final label = GoogleFonts.inter(fontSize: 12, color: AppTheme.textMuted);
-    final value = GoogleFonts.inter(
-        fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.textDark);
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF5F8FA),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final (name, text) in rows)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(width: 92, child: Text(name, style: label)),
-                  Expanded(child: Text(text, style: value)),
-                ],
-              ),
+    final label = AppType.text(fontSize: 15, color: AppTheme.textLight);
+    final value = AppType.text(
+        fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.textDark);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final (name, text) in rows)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(width: 104, child: Text(name, style: label)),
+                Expanded(child: Text(text, style: value)),
+              ],
             ),
-          if (appointment.attendanceHash != null) ...[
-            Text('Verification hash (HMAC-SHA256)', style: label),
-            const SizedBox(height: 2),
-            SelectableText(appointment.attendanceHash!,
-                style: GoogleFonts.robotoMono(
-                    fontSize: 11, color: AppTheme.textDark)),
-          ],
-        ],
-      ),
+          ),
+      ],
     );
   }
 }
@@ -827,36 +1129,47 @@ class _TriageReason extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(14),
-      decoration: _cardDecoration(),
-      child: FutureBuilder<TriageSessionDetail>(
-        future: triage,
-        builder: (context, snapshot) {
-          final detail = snapshot.data;
-          final text = snapshot.hasError
-              ? 'Your symptom assessment will be attached to this appointment.'
-              : detail == null
-                  ? 'Loading your symptom assessment...'
-                  : '${detail.urgencyLevel ?? ''} • ${detail.specialist ?? ''}\n${detail.symptomSummary ?? ''}';
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Reason for visit', style: _body14Medium),
-              const SizedBox(height: 4),
-              Text(text, style: _body14),
-              const SizedBox(height: 6),
-              Text(
-                'From your symptom assessment. The clinic receives this result before your visit.',
-                style: GoogleFonts.inter(
-                    color: AppTheme.textMuted, fontSize: 11, height: 15 / 11),
+    return FutureBuilder<TriageSessionDetail>(
+      future: triage,
+      builder: (context, snapshot) {
+        final detail = snapshot.data;
+        final heading = detail == null
+            ? null
+            : '${detail.urgencyLevel ?? ''} • ${detail.specialist ?? ''}';
+        final text = snapshot.hasError
+            ? 'Your symptom assessment will be attached to this appointment.'
+            : detail == null
+                ? 'Loading your symptom assessment...'
+                : detail.symptomSummary ?? '';
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Reason for visit', style: _section17),
+            const SizedBox(height: 8),
+            CareLinkCard(
+              radius: 14,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (heading != null)
+                    Text(heading,
+                        style: AppType.text(
+                            color: AppTheme.textDark,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700)),
+                  Text(text, style: _body15.copyWith(color: AppTheme.textDark)),
+                ],
               ),
-            ],
-          );
-        },
-      ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'From your symptom assessment. The clinic receives this result before your visit.',
+              style: AppType.text(
+                  color: AppTheme.textLight, fontSize: 13, height: 18 / 13),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -869,12 +1182,11 @@ class _SlotMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return CareLinkCard(
       padding: const EdgeInsets.all(18),
-      decoration: _cardDecoration(),
       child: Column(
         children: [
-          Text(message, textAlign: TextAlign.center, style: _body14),
+          Text(message, textAlign: TextAlign.center, style: _body15),
           if (onRetry != null) ...[
             const SizedBox(height: 8),
             TextButton(onPressed: onRetry, child: const Text('Try again')),
@@ -885,42 +1197,97 @@ class _SlotMessage extends StatelessWidget {
   }
 }
 
-class _BookingPage extends StatelessWidget {
-  const _BookingPage(
-      {required this.title, required this.children, this.gap = 0});
+/// A doctor's initials on a teal wash, skipping the "Dr." title.
+class _InitialsAvatar extends StatelessWidget {
+  const _InitialsAvatar({required this.name});
 
-  final String title;
-  final List<Widget> children;
-  final double gap;
+  final String name;
 
   @override
   Widget build(BuildContext context) {
-    final content = gap == 0
-        ? children
-        : [
-            for (var index = 0; index < children.length; index++) ...[
-              if (index > 0) SizedBox(height: gap),
-              children[index],
-            ],
-          ];
+    return Container(
+      width: 48,
+      height: 48,
+      decoration: const BoxDecoration(
+        color: AppTheme.tealWash,
+        shape: BoxShape.circle,
+      ),
+      alignment: Alignment.center,
+      child: Text(careLinkInitials(name),
+          style: AppType.text(
+              color: AppTheme.deepTeal,
+              fontSize: 16,
+              fontWeight: FontWeight.w700)),
+    );
+  }
+}
+
+/// The large mono appointment time on a ticket.
+class _BigTime extends StatelessWidget {
+  const _BigTime(this.time, {this.struck = false});
+
+  final String time;
+  final bool struck;
+
+  @override
+  Widget build(BuildContext context) {
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Text(
+        time,
+        maxLines: 1,
+        style: AppType.mono(
+          color: struck ? AppTheme.textLight : AppTheme.textDark,
+          fontSize: 34,
+          height: 36 / 34,
+          letterSpacing: -0.5,
+          decoration: struck ? TextDecoration.lineThrough : null,
+          decorationColor: AppTheme.textLight,
+        ),
+      ),
+    );
+  }
+}
+
+class _BookingPage extends StatelessWidget {
+  const _BookingPage({
+    required this.title,
+    required this.children,
+    this.trailing,
+    this.bottomBar,
+  });
+
+  final String title;
+  final List<Widget> children;
+  final Widget? trailing;
+
+  /// A primary action pinned above the system navigation.
+  final Widget? bottomBar;
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
+      bottomNavigationBar:
+          bottomBar == null ? null : CareLinkActionBar(child: bottomBar!),
       body: SafeArea(
         child: Align(
           alignment: Alignment.topCenter,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 342),
+              constraints: const BoxConstraints(maxWidth: 390),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   CareLinkAppBar(
                     title: title,
+                    trailing: trailing,
                     onBack: () =>
                         context.canPop() ? context.pop() : context.go('/home'),
                   ),
-                  const SizedBox(height: 13),
-                  ...content,
+                  const SizedBox(height: 12),
+                  ...children,
                 ],
               ),
             ),
@@ -931,36 +1298,26 @@ class _BookingPage extends StatelessWidget {
   }
 }
 
-BoxDecoration _cardDecoration({double radius = 16}) => BoxDecoration(
-      color: AppTheme.surfaceColor,
-      border: Border.all(color: AppTheme.borderColor),
-      borderRadius: BorderRadius.circular(radius),
-    );
-
-TextStyle get _heading20 => GoogleFonts.outfit(
+TextStyle get _heading20 => AppType.text(
       color: AppTheme.textDark,
       fontSize: 20,
-      fontWeight: FontWeight.w600,
-      height: 28 / 20,
+      fontWeight: FontWeight.w700,
+      height: 26 / 20,
     );
 
-TextStyle get _body14 => GoogleFonts.inter(
-      color: AppTheme.textLight,
-      fontSize: 14,
-      height: 20 / 14,
-    );
-
-TextStyle get _body14Medium => GoogleFonts.inter(
+TextStyle get _section17 => AppType.text(
       color: AppTheme.textDark,
-      fontSize: 14,
-      fontWeight: FontWeight.w500,
-      height: 20 / 14,
+      fontSize: 17,
+      fontWeight: FontWeight.w700,
+      height: 22 / 17,
     );
 
-TextStyle _choiceStyle(bool selected, double size) => GoogleFonts.inter(
-      color: selected ? Colors.white : AppTheme.textDark,
-      fontSize: size,
-      fontWeight: FontWeight.w600,
+TextStyle get _title17 => _section17;
+
+TextStyle get _body15 => AppType.text(
+      color: AppTheme.textLight,
+      fontSize: 15,
+      height: 20 / 15,
     );
 
 const _months = [

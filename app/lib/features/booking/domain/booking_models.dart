@@ -54,8 +54,8 @@ class ClinicOption {
 
   /// Opens turn-by-turn directions to the clinic's address in Google Maps
   /// (app or website).
-  Uri get directionsUrl => Uri.https('www.google.com', '/maps/dir/',
-      {'api': '1', 'destination': fullAddress});
+  Uri get directionsUrl => Uri.https(
+      'www.google.com', '/maps/dir/', {'api': '1', 'destination': fullAddress});
 
   String get fullAddress => [
         address,
@@ -215,7 +215,6 @@ class AppointmentDraft {
     this.upcoming = true,
     this.attendancePatientName,
     this.attendanceClinicName,
-    this.attendanceHash,
   });
 
   final DoctorOption doctor;
@@ -235,11 +234,9 @@ class AppointmentDraft {
   final DateTime? checkedInAt;
   final String? decisionMessage;
 
-  /// Readable details shown beside the attendance QR. [attendanceHash] is the
-  /// HMAC-SHA256 signature inside the QR, which reception also sees on check-in.
+  /// Readable details shown beside the attendance QR.
   final String? attendancePatientName;
   final String? attendanceClinicName;
-  final String? attendanceHash;
 
   /// False once the visit is over, cancelled, rejected or missed. The backend
   /// decides this, so a wrong phone clock cannot change it.

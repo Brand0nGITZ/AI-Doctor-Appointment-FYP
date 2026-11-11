@@ -102,7 +102,7 @@ void main() {
 
     expect(find.text('9:00 AM'), findsNothing,
         reason: 'the current slot is not offered again');
-    await tester.tap(find.text('16 Nov'));
+    await tester.tap(find.bySemanticsLabel('Mon 16 Nov'));
     await tester.pump();
     await tester.tap(find.text('2:00 PM'));
     await tester.pump();

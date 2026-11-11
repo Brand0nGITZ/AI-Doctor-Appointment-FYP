@@ -92,7 +92,7 @@ void main() {
     await tester.pump();
 
     expect(service.taken, ['d1']);
-    expect(find.text('Taken'), findsOneWidget);
+    expect(find.text('TAKEN'), findsOneWidget);
     expect(find.text('Mark as taken'), findsNothing);
   });
 
@@ -106,8 +106,8 @@ void main() {
       ])),
     );
 
-    expect(find.text('Missed'), findsOneWidget);
-    expect(find.text('Upcoming'), findsOneWidget);
+    expect(find.text('MISSED'), findsOneWidget);
+    expect(find.text('UPCOMING'), findsOneWidget);
     expect(find.text('Mark as taken'), findsNothing);
     expect(find.text('Snooze for 10 minutes'), findsNothing);
   });

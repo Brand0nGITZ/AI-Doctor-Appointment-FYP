@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:patient_app/core/theme/theme.dart';
 import 'package:patient_app/core/services/api_client.dart';
 import 'package:patient_app/core/widgets/carelink_ui.dart';
@@ -94,16 +93,16 @@ class _SupportPage extends StatelessWidget {
           child: Align(
             alignment: Alignment.topCenter,
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 342),
+                constraints: const BoxConstraints(maxWidth: 390),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     CareLinkAppBar(title: title, onBack: () => context.pop()),
-                    for (final child in children) ...[
-                      const SizedBox(height: 12),
-                      child,
+                    for (var index = 0; index < children.length; index++) ...[
+                      SizedBox(height: index == 0 ? 8 : 16),
+                      children[index],
                     ],
                   ],
                 ),
@@ -111,23 +110,20 @@ class _SupportPage extends StatelessWidget {
             ),
           ),
         ),
-        bottomNavigationBar: SafeArea(
-          minimum: const EdgeInsets.fromLTRB(24, 4, 24, 12),
-          child: CareLinkBottomNavigation(
-            activeIndex: 3,
-            onSelected: (index) {
-              switch (index) {
-                case 0:
-                  context.go('/home');
-                case 1:
-                  context.go('/records');
-                case 2:
-                  context.go('/appointments');
-                case 3:
-                  context.go('/profile');
-              }
-            },
-          ),
+        bottomNavigationBar: CareLinkBottomNavigation(
+          activeIndex: 3,
+          onSelected: (index) {
+            switch (index) {
+              case 0:
+                context.go('/home');
+              case 1:
+                context.go('/records');
+              case 2:
+                context.go('/appointments');
+              case 3:
+                context.go('/profile');
+            }
+          },
         ),
       );
 }
@@ -145,42 +141,27 @@ class _SummaryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final lastPaid = lastPaidAt;
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: AppTheme.primaryTeal,
-        borderRadius: BorderRadius.circular(20),
-      ),
+    return CareLinkTicket(
+      bandTitle: 'Total paid',
+      stub: lastPaid == null
+          ? null
+          : Text('Last payment ${formatInvoiceDate(lastPaid)}'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Total paid',
-            style: GoogleFonts.inter(color: Colors.white, fontSize: 13),
-          ),
-          const SizedBox(height: 4),
-          Text(
             formatRinggit(total),
-            style: GoogleFonts.outfit(
-              color: Colors.white,
-              fontSize: 32,
+            style: AppType.mono(
+              color: AppTheme.textDark,
+              fontSize: 40,
               fontWeight: FontWeight.w600,
+              height: 1.2,
             ),
           ),
-          const SizedBox(height: 12),
           Text(
             '$count completed clinic ${count == 1 ? 'payment' : 'payments'}',
-            style: GoogleFonts.inter(
-              color: Colors.white,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-            ),
+            style: _small(),
           ),
-          if (lastPaid != null)
-            Text(
-              'Last payment ${formatInvoiceDate(lastPaid)}',
-              style: GoogleFonts.inter(color: Colors.white, fontSize: 13),
-            ),
         ],
       ),
     );
@@ -230,19 +211,20 @@ class _MonthGroup extends StatelessWidget {
               Expanded(
                 child: Text(
                   formatInvoiceMonth(invoices.first.paidAt!),
-                  style: GoogleFonts.outfit(
+                  style: AppType.text(
                     color: AppTheme.textDark,
                     fontSize: 17,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
-              Text(formatRinggit(total), style: _small()),
+              Text(formatRinggit(total),
+                  style: _amount(15, AppTheme.textLight)),
             ],
           ),
         ),
         Material(
-          color: Colors.white,
+          color: AppTheme.surfaceColor,
           clipBehavior: Clip.antiAlias,
           shape: RoundedRectangleBorder(
             side: const BorderSide(color: AppTheme.borderColor),
@@ -252,11 +234,7 @@ class _MonthGroup extends StatelessWidget {
             children: [
               for (var index = 0; index < invoices.length; index++) ...[
                 if (index > 0)
-                  const Divider(
-                    height: 1,
-                    indent: 70,
-                    color: AppTheme.borderColor,
-                  ),
+                  const Divider(height: 1, color: AppTheme.dividerSoft),
                 _PaymentRow(invoices[index]),
               ],
             ],
@@ -276,46 +254,28 @@ class _PaymentRow extends StatelessWidget {
     return InkWell(
       onTap: () => context.push('/payments/invoice', extra: invoice.id),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 14, 8, 14),
+        padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
         child: Row(
           children: [
-            Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                color: const Color(0xFFE8F8F6),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(
-                invoice.paymentMethod == 'COUNTER'
-                    ? Icons.storefront_outlined
-                    : Icons.credit_card_outlined,
-                size: 21,
-                color: AppTheme.brandText,
-              ),
-            ),
-            const SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(invoice.clinicName, style: _medium(14)),
+                  Text('Invoice ${invoice.invoiceNumber}', style: _medium(16)),
                   const SizedBox(height: 2),
                   Text(
                     '${formatInvoiceDate(invoice.paidAt!)} • ${invoice.paymentMethodLabel}',
                     style: _small(),
                   ),
-                  const SizedBox(height: 2),
-                  Text(invoice.invoiceNumber,
-                      style: _small(AppTheme.textMuted)),
+                  Text(invoice.clinicName, style: _small(AppTheme.textMuted)),
                 ],
               ),
             ),
             const SizedBox(width: 8),
-            Text(formatRinggit(invoice.totalAmount), style: _medium(14)),
+            Text(formatRinggit(invoice.totalAmount), style: _amount(15)),
             const Icon(
               Icons.chevron_right_rounded,
-              size: 20,
+              size: 22,
               color: AppTheme.textMuted,
             ),
           ],
@@ -325,17 +285,18 @@ class _PaymentRow extends StatelessWidget {
   }
 }
 
-TextStyle _small([Color color = AppTheme.textLight, bool strong = false]) =>
-    GoogleFonts.inter(
+TextStyle _small([Color color = AppTheme.textLight]) => AppType.text(
       color: color,
-      fontSize: 12,
-      fontWeight: strong ? FontWeight.w600 : FontWeight.w400,
-      height: 1.4,
+      fontSize: 15,
+      height: 20 / 15,
     );
 
-TextStyle _medium(double size) => GoogleFonts.inter(
+TextStyle _medium(double size) => AppType.text(
       color: AppTheme.textDark,
       fontSize: size,
-      fontWeight: FontWeight.w600,
-      height: 1.35,
+      fontWeight: FontWeight.w700,
+      height: 1.3,
     );
+
+TextStyle _amount(double size, [Color color = AppTheme.textDark]) =>
+    AppType.mono(color: color, fontSize: size, fontWeight: FontWeight.w600);

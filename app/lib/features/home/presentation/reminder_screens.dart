@@ -1,7 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:patient_app/core/services/push_notification_service.dart';
 import 'package:patient_app/core/theme/theme.dart';
 import 'package:patient_app/core/widgets/carelink_ui.dart';
@@ -74,7 +73,7 @@ class _AppointmentReminderScreenState extends State<AppointmentReminderScreen> {
                 'In-person appointment • Confirmed',
                 12,
                 strong: true,
-                color: Color(0xFF16A34A),
+                color: AppTheme.deepTeal,
               ),
             ],
           ),
@@ -97,7 +96,7 @@ class _AppointmentReminderScreenState extends State<AppointmentReminderScreen> {
                 '${_longDate(details.date)} • ${_clockTime(details.startTime)}',
                 12,
                 strong: true,
-                color: const Color(0xFF16A34A),
+                color: AppTheme.deepTeal,
               ),
             ],
           ),
@@ -177,8 +176,7 @@ class MedicineReminderScreen extends StatefulWidget {
 }
 
 class _MedicineReminderScreenState extends State<MedicineReminderScreen> {
-  late final MedicationService _service =
-      widget.service ?? MedicationService();
+  late final MedicationService _service = widget.service ?? MedicationService();
   MedicationSchedule? _schedule;
   bool _loadFailed = false;
   bool _busy = false;
@@ -249,7 +247,8 @@ class _MedicineReminderScreenState extends State<MedicineReminderScreen> {
           ));
     } catch (_) {
       if (mounted) {
-        setState(() => _notice = 'Could not update reminders. Please try again.');
+        setState(
+            () => _notice = 'Could not update reminders. Please try again.');
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -293,14 +292,14 @@ class _MedicineReminderScreenState extends State<MedicineReminderScreen> {
     final next = schedule.nextDoseLabel;
     return [
       _Hero(
+        bandColor: due.isNotEmpty ? AppTheme.amberInk : AppTheme.deepTeal,
         eyebrow: due.isNotEmpty
             ? 'DUE NOW • ${due.first.timeLabel}'
             : next != null
                 ? 'NEXT DOSE • ${next.toUpperCase()}'
                 : 'TODAY',
-        title: due.isNotEmpty
-            ? 'Time to take your medicine'
-            : 'You’re up to date',
+        title:
+            due.isNotEmpty ? 'Time to take your medicine' : 'You’re up to date',
       ),
       if (_notice != null) _Line(_notice!, 13, strong: true, centered: true),
       if (schedule.doses.isNotEmpty) ...[
@@ -361,31 +360,38 @@ class _DoseCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (label, color) = dose.isTaken
-        ? ('Taken', const Color(0xFF16A34A))
+    final (label, tone) = dose.isTaken
+        ? ('Taken', StampTone.teal)
         : dose.isMissed
-            ? ('Missed', const Color(0xFFDC2626))
+            ? ('Missed', StampTone.red)
             : dose.isDue
-                ? ('Due now', const Color(0xFFB45309))
-                : ('Upcoming', AppTheme.textMuted);
+                ? ('Due now', StampTone.amber)
+                : ('Upcoming', StampTone.muted);
     return _Card(
       children: [
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(child: _Line(dose.medicationName, 15, heading: true)),
+            Expanded(child: _Line(dose.medicationName, 16, heading: true)),
             const SizedBox(width: 8),
-            _Line(label, 12, strong: true, color: color),
+            CareLinkStamp(label: label, tone: tone, large: false),
           ],
         ),
-        _Line(dose.instruction, 13, strong: true, color: AppTheme.brandText),
-        _Line(
+        _Line(dose.instruction, 15, strong: true, color: AppTheme.deepTeal),
+        Text(
           '${dose.timeLabel} • Dose ${dose.doseNumber} of ${dose.totalDoses}',
-          12,
-          muted: true,
+          style: AppType.mono(
+            color: AppTheme.textLight,
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+          ),
         ),
         if (dose.isDue)
-          CareLinkPrimaryButton(label: 'Mark as taken', onPressed: onTaken),
+          CareLinkPrimaryButton(
+            label: 'Mark as taken',
+            icon: Icons.check_rounded,
+            onPressed: onTaken,
+          ),
       ],
     );
   }
@@ -405,19 +411,20 @@ class _ReminderPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
         body: SafeArea(
+          bottom: false,
           child: Align(
             alignment: Alignment.topCenter,
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 342),
+                constraints: const BoxConstraints(maxWidth: 390),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     CareLinkAppBar(title: title, onBack: () => context.pop()),
-                    for (final child in children) ...[
-                      const SizedBox(height: 12),
-                      child,
+                    for (var index = 0; index < children.length; index++) ...[
+                      SizedBox(height: index == 0 ? 8 : 12),
+                      children[index],
                     ],
                   ],
                 ),
@@ -425,38 +432,45 @@ class _ReminderPage extends StatelessWidget {
             ),
           ),
         ),
-        bottomNavigationBar: SafeArea(
-          minimum: const EdgeInsets.fromLTRB(24, 4, 24, 12),
-          child: CareLinkBottomNavigation(
-            activeIndex: activeIndex,
-            onSelected: (index) => _navigate(context, index),
-          ),
+        bottomNavigationBar: CareLinkBottomNavigation(
+          activeIndex: activeIndex,
+          onSelected: (index) => _navigate(context, index),
         ),
       );
 }
 
+/// The reminder's headline on a ticket: when it is, then what to do.
 class _Hero extends StatelessWidget {
-  const _Hero({required this.eyebrow, required this.title, this.subtitle});
+  const _Hero({
+    required this.eyebrow,
+    required this.title,
+    this.subtitle,
+    this.bandColor = AppTheme.deepTeal,
+  });
   final String eyebrow;
   final String title;
   final String? subtitle;
+  final Color bandColor;
 
   @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: const Color(0xFFE8F8F6),
-          borderRadius: BorderRadius.circular(16),
-        ),
+  Widget build(BuildContext context) => CareLinkTicket(
+        bandTitle: eyebrow,
+        bandColor: bandColor,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _Line(eyebrow, 11, strong: true, color: AppTheme.brandText),
-            const SizedBox(height: 8),
-            _Line(title, 20, heading: true),
+            Text(
+              title,
+              style: AppType.text(
+                color: AppTheme.textDark,
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+                height: 28 / 22,
+              ),
+            ),
             if (subtitle != null) ...[
-              const SizedBox(height: 8),
-              _Line(subtitle!, 13),
+              const SizedBox(height: 4),
+              _Line(subtitle!, 15),
             ],
           ],
         ),
@@ -468,18 +482,12 @@ class _Card extends StatelessWidget {
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          border: Border.all(color: AppTheme.borderColor),
-          borderRadius: BorderRadius.circular(16),
-        ),
+  Widget build(BuildContext context) => CareLinkCard(
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (var index = 0; index < children.length; index++) ...[
-              if (index > 0) const SizedBox(height: 8),
+              if (index > 0) const SizedBox(height: 6),
               children[index],
             ],
           ],
@@ -509,10 +517,16 @@ class _Line extends StatelessWidget {
   Widget build(BuildContext context) => Text(
         text,
         textAlign: centered ? TextAlign.center : TextAlign.start,
-        style: (heading ? GoogleFonts.outfit() : GoogleFonts.inter()).copyWith(
-          color: color ?? (muted ? AppTheme.textMuted : AppTheme.textLight),
-          fontSize: size,
-          fontWeight: heading || strong ? FontWeight.w600 : FontWeight.w400,
+        style: AppType.text(
+          color: color ??
+              (heading
+                  ? AppTheme.textDark
+                  : muted
+                      ? AppTheme.textMuted
+                      : AppTheme.textLight),
+          // Older patients read these; nothing goes below 14.
+          fontSize: size < 14 ? 14 : size,
+          fontWeight: heading || strong ? FontWeight.w700 : FontWeight.w400,
           height: 1.35,
         ),
       );
@@ -525,9 +539,18 @@ class _Check extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Row(
         children: [
-          const Icon(Icons.check_rounded, size: 14, color: Color(0xFF16A34A)),
-          const SizedBox(width: 8),
-          Expanded(child: _Line(text, 12)),
+          Container(
+            width: 24,
+            height: 24,
+            decoration: const BoxDecoration(
+              color: AppTheme.tealWash,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(Icons.check_rounded,
+                size: 16, color: AppTheme.deepTeal),
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: _Line(text, 15, color: AppTheme.textDark)),
         ],
       );
 }
@@ -545,23 +568,19 @@ class _ToggleCard extends StatelessWidget {
   final ValueChanged<bool>? onChanged;
 
   @override
-  Widget build(BuildContext context) => Container(
-        height: 80,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          border: Border.all(color: AppTheme.borderColor),
-          borderRadius: BorderRadius.circular(16),
-        ),
+  Widget build(BuildContext context) => CareLinkCard(
+        padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
         child: Row(
           children: [
+            const Icon(Icons.notifications_none_rounded,
+                size: 22, color: AppTheme.deepTeal),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _Line(label, 13, strong: true),
-                  _Line(detail, 11, muted: true),
+                  _Line(label, 15, heading: true),
+                  _Line(detail, 14),
                 ],
               ),
             ),
@@ -576,12 +595,15 @@ class _SectionTitle extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => Text(
-        text,
-        style: GoogleFonts.outfit(
-          color: AppTheme.textDark,
-          fontSize: 16,
-          fontWeight: FontWeight.w600,
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Text(
+          text,
+          style: AppType.text(
+            color: AppTheme.textDark,
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+          ),
         ),
       );
 }
@@ -592,18 +614,23 @@ class _Warning extends StatelessWidget {
   final String body;
 
   @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: const Color(0xFFFFFBEB),
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Column(
+  Widget build(BuildContext context) => CareLinkCard(
+        child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _Line(title, 12, strong: true, color: const Color(0xFFB45309)),
-            const SizedBox(height: 4),
-            _Line(body, 12),
+            const Icon(Icons.info_outline_rounded,
+                size: 20, color: AppTheme.amberInk),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _Line(title, 15, heading: true),
+                  const SizedBox(height: 2),
+                  _Line(body, 15),
+                ],
+              ),
+            ),
           ],
         ),
       );

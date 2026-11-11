@@ -75,8 +75,9 @@ void main() {
         UpcomingAppointmentCard(
             service: _FakeBookingService([_appointment('PENDING_REVIEW')])));
 
-    expect(find.text('Thu, 5 Nov • 9:00 AM'), findsOneWidget);
-    expect(find.text('Pending clinic review'), findsOneWidget);
+    expect(find.text('9:00 AM'), findsOneWidget);
+    expect(find.text('Thu, 5 Nov'), findsOneWidget);
+    expect(find.text('PENDING CLINIC REVIEW'), findsOneWidget);
   });
 
   testWidgets('home card ignores past visits', (tester) async {
@@ -111,10 +112,27 @@ void main() {
     await tester.pump();
 
     expect(find.text('Upcoming'), findsOneWidget);
-    expect(find.text('Past'), findsOneWidget);
-    expect(find.text('Confirmed'), findsOneWidget);
-    expect(find.text('Missed'), findsOneWidget);
-    expect(find.text('Not reviewed'), findsOneWidget);
+    expect(find.text('CONFIRMED'), findsOneWidget);
+    expect(find.text('MISSED'), findsNothing);
+
+    await tester.tap(find.text('Past'));
+    await tester.pump();
+    expect(find.text('CONFIRMED'), findsNothing);
+    expect(find.text('MISSED'), findsOneWidget);
+    expect(find.text('NOT REVIEWED'), findsOneWidget);
+  });
+
+  testWidgets('an empty Upcoming tab says so instead of staying blank',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(
+        home: MyAppointmentsScreen(
+            service: _FakeBookingService(
+                [_appointment('COMPLETED', upcoming: false)]))));
+    await tester.pump();
+
+    expect(find.text('You have no upcoming appointments'), findsOneWidget);
   });
 
   testWidgets('a past visit cannot be rescheduled or cancelled',
@@ -127,7 +145,7 @@ void main() {
             service: _FakeBookingService(const []))));
     await tester.pump();
 
-    expect(find.text('Missed'), findsOneWidget);
+    expect(find.text('MISSED'), findsOneWidget);
     expect(find.text('Reschedule appointment'), findsNothing);
     expect(find.text('Cancel appointment'), findsNothing);
   });

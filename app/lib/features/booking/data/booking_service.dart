@@ -85,7 +85,6 @@ class BookingService {
       attendanceQrPayload: attendance?['payload'] as String?,
       attendancePatientName: attendance?['patientName'] as String?,
       attendanceClinicName: attendance?['clinicName'] as String?,
-      attendanceHash: attendance?['verificationHash'] as String?,
       attendanceQrState: attendance?['state'] as String? ?? 'PENDING_APPROVAL',
       attendanceQrMessage: attendance?['message'] as String? ??
           'The attendance QR will appear after clinic approval.',
@@ -129,7 +128,6 @@ class BookingService {
       attendanceQrPayload: attendance?['payload'] as String?,
       attendancePatientName: attendance?['patientName'] as String?,
       attendanceClinicName: attendance?['clinicName'] as String?,
-      attendanceHash: attendance?['verificationHash'] as String?,
       attendanceQrState: attendance?['state'] as String? ?? 'UNAVAILABLE',
       attendanceQrMessage:
           attendance?['message'] as String? ?? 'Attendance QR is unavailable.',
@@ -178,7 +176,9 @@ class BookingService {
       name: data['clinicName'] as String,
       phone: '',
       address: data['clinicAddress'] as String,
-      city: '', state: '', postcode: '',
+      city: '',
+      state: '',
+      postcode: '',
       specialities: [data['appointmentType'] as String],
       description: null,
       operatingHours: '',
@@ -195,21 +195,35 @@ class BookingService {
       remainingCapacity: 0,
     );
     return AppointmentDraft(
-      doctor: DoctorOption(name: data['doctorName'] as String, specialty: data['appointmentType'] as String,
-        yearsExperience: 0, matchPercent: 0, distanceKm: 0, fee: 0, registrationNumber: ''),
-      dateLabel: appointmentDateLabel(date), timeLabel: appointmentTimeLabel(data['startTime'] as String),
-      reason: data['visitReason'] as String, reference: data['reference'] as String,
-      appointmentId: data['appointmentId'] as String, status: data['status'] as String,
+      doctor: DoctorOption(
+          name: data['doctorName'] as String,
+          specialty: data['appointmentType'] as String,
+          yearsExperience: 0,
+          matchPercent: 0,
+          distanceKm: 0,
+          fee: 0,
+          registrationNumber: ''),
+      dateLabel: appointmentDateLabel(date),
+      timeLabel: appointmentTimeLabel(data['startTime'] as String),
+      reason: data['visitReason'] as String,
+      reference: data['reference'] as String,
+      appointmentId: data['appointmentId'] as String,
+      status: data['status'] as String,
       attendanceQrPayload: attendance?['payload'] as String?,
       attendancePatientName: attendance?['patientName'] as String?,
       attendanceClinicName: attendance?['clinicName'] as String?,
-      attendanceHash: attendance?['verificationHash'] as String?,
       attendanceQrState: attendance?['state'] as String? ?? 'UNAVAILABLE',
-      attendanceQrMessage: attendance?['message'] as String? ?? 'Attendance QR is unavailable.',
-      attendanceValidFrom: DateTime.tryParse(attendance?['validFrom'] as String? ?? ''),
-      attendanceValidUntil: DateTime.tryParse(attendance?['validUntil'] as String? ?? ''),
-      checkedInAt: DateTime.tryParse(attendance?['checkedInAt'] as String? ?? ''),
-      decisionMessage: data['decisionMessage'] as String?, clinic: clinic, slot: slot,
+      attendanceQrMessage:
+          attendance?['message'] as String? ?? 'Attendance QR is unavailable.',
+      attendanceValidFrom:
+          DateTime.tryParse(attendance?['validFrom'] as String? ?? ''),
+      attendanceValidUntil:
+          DateTime.tryParse(attendance?['validUntil'] as String? ?? ''),
+      checkedInAt:
+          DateTime.tryParse(attendance?['checkedInAt'] as String? ?? ''),
+      decisionMessage: data['decisionMessage'] as String?,
+      clinic: clinic,
+      slot: slot,
       upcoming: data['upcoming'] as bool? ?? true,
     );
   }

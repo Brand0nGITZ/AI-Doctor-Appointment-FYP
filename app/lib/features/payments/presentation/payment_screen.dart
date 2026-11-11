@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:patient_app/core/services/api_client.dart';
 import 'package:patient_app/core/theme/theme.dart';
 import 'package:patient_app/core/widgets/carelink_ui.dart';
@@ -48,14 +47,14 @@ class _PaymentScreenState extends State<PaymentScreen> {
               },
               child: SingleChildScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 342),
+                  constraints: const BoxConstraints(maxWidth: 390),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       CareLinkAppBar(title: 'Bills', onBack: _leave),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 8),
                       FutureBuilder<List<Invoice>>(
                         future: _invoices,
                         builder: (context, snapshot) {
@@ -104,71 +103,100 @@ class _InvoiceList extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: unpaid.isEmpty
-                ? const Color(0xFFE8F8F6)
-                : const Color(0xFFFFFBEB),
-            borderRadius: BorderRadius.circular(18),
-          ),
+        CareLinkTicket(
+          bandTitle: 'OUTSTANDING BALANCE',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'OUTSTANDING BALANCE',
-                style: GoogleFonts.inter(
-                  color: unpaid.isEmpty
-                      ? AppTheme.brandText
-                      : const Color(0xFFB45309),
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.2,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
                 formatRinggit(outstanding),
-                style: GoogleFonts.outfit(
+                style: AppType.mono(
                   color: AppTheme.textDark,
-                  fontSize: 28,
+                  fontSize: 40,
                   fontWeight: FontWeight.w600,
+                  height: 1.2,
                 ),
               ),
               Text(
                 unpaid.isEmpty
                     ? 'You have no unpaid bills.'
                     : '${unpaid.length} unpaid ${unpaid.length == 1 ? 'bill' : 'bills'}',
-                style: GoogleFonts.inter(
-                  color: AppTheme.textLight,
-                  fontSize: 14,
-                ),
+                style: _body,
               ),
             ],
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 24),
         if (unpaid.isNotEmpty) ...[
-          const CareLinkSectionTitle('Unpaid bills'),
-          const SizedBox(height: 8),
+          Text('Unpaid bills', style: _heading),
+          const SizedBox(height: 10),
           for (final invoice in unpaid) ...[
-            CareLinkInfoCard(
-              icon: Icons.description_outlined,
-              title: 'Invoice ${invoice.invoiceNumber}',
-              subtitle: invoice.clinicName,
-              meta:
-                  '${formatInvoiceDate(invoice.visitDate)} • ${formatRinggit(invoice.totalAmount)} • Unpaid',
+            CareLinkCard(
               onTap: () async {
                 await context.push('/payments/invoice', extra: invoice.id);
                 onChanged();
               },
+              child: Row(
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: AppTheme.amberWash,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(Icons.receipt_long_outlined,
+                        color: AppTheme.amberInk),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Invoice ${invoice.invoiceNumber}',
+                          style: _heading,
+                        ),
+                        Text(invoice.clinicName,
+                            style: _body.copyWith(color: AppTheme.textDark)),
+                        Text(
+                          '${formatInvoiceDate(invoice.visitDate)} • ${formatRinggit(invoice.totalAmount)} • Unpaid',
+                          style: _body,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right_rounded,
+                      color: AppTheme.deepTeal),
+                ],
+              ),
             ),
             const SizedBox(height: 12),
           ],
+          const SizedBox(height: 4),
         ],
-        TextButton(
-          onPressed: () => context.push('/payments/history'),
-          child: const Text('Payment history  •  View previous payments →'),
+        CareLinkCard(
+          onTap: () => context.push('/payments/history'),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            children: [
+              const Icon(Icons.history_rounded,
+                  size: 22, color: AppTheme.deepTeal),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Payment history  •  View previous payments',
+                  style: AppType.text(
+                    color: AppTheme.deepTeal,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    height: 20 / 15,
+                  ),
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: AppTheme.deepTeal),
+            ],
+          ),
         ),
       ],
     );
@@ -190,7 +218,7 @@ class _ErrorState extends StatelessWidget {
           Text(
             message,
             textAlign: TextAlign.center,
-            style: GoogleFonts.inter(color: AppTheme.textLight, fontSize: 14),
+            style: _body,
           ),
           const SizedBox(height: 12),
           CareLinkSecondaryButton(label: 'Try again', onPressed: onRetry),
@@ -199,3 +227,16 @@ class _ErrorState extends StatelessWidget {
     );
   }
 }
+
+TextStyle get _body => AppType.text(
+      color: AppTheme.textLight,
+      fontSize: 15,
+      height: 20 / 15,
+    );
+
+TextStyle get _heading => AppType.text(
+      color: AppTheme.textDark,
+      fontSize: 17,
+      fontWeight: FontWeight.w700,
+      height: 22 / 17,
+    );
