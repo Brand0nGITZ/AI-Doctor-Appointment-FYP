@@ -73,6 +73,11 @@ class ClinicRegistrationAutomationTest {
     }
 
     @Test
+    void aLabelGarbledByOcrStillGivesTheName() {
+        assertEquals("KLINIK MESRA", SsmDocumentReader.read("SURUHANJAYA SYARIKAT MALAYSIA\nNama a Perniagaan : KLINIK MESRA").entityName());
+    }
+
+    @Test
     void aCityThatIsAlsoAStateIsStillRead() {
         SsmDetails details = SsmDocumentReader.read("""
                 SURUHANJAYA SYARIKAT MALAYSIA
