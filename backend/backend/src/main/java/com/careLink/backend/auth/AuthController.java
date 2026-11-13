@@ -31,10 +31,4 @@ public class AuthController {
         return service.updateProfile(AuthService.bearer(authorization), input);
     }
 
-    @PatchMapping("/clinic")
-    public Map<String, Object> updateClinic(@RequestHeader(value = "Authorization", required = false) String authorization,
-                                           @Valid @RequestBody AuthRequests.ClinicUpdate input) {
-        return service.updateClinic(AuthService.bearer(authorization), input);
-    }
-
 }

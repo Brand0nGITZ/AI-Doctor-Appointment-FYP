@@ -49,7 +49,6 @@ class AppointmentNoShowServiceTest {
 
     private Appointment approved(LocalDate date) {
         Appointment appointment = booking(date, "ONLINE");
-        appointment.approve(admin);
         return appointments.save(appointment);
     }
 
@@ -95,7 +94,6 @@ class AppointmentNoShowServiceTest {
     @Test
     void aPatientWhoCheckedInIsNeverANoShow() {
         Appointment appointment = booking(DAY, "ONLINE");
-        appointment.approve(admin);
         appointment.checkIn(admin, Instant.now());
         appointments.save(appointment);
 
@@ -107,7 +105,6 @@ class AppointmentNoShowServiceTest {
     @Test
     void aConsultationInProgressIsNeverANoShow() {
         Appointment appointment = booking(DAY, "ONLINE");
-        appointment.approve(admin);
         appointment.checkIn(admin, Instant.now());
         appointment.startConsultation();
         appointments.save(appointment);

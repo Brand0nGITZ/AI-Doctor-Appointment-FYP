@@ -1,206 +1,108 @@
-# UI and CRUD completion checklist
+# Module completion checklist
 
-## Identity implementation update (2026-09-05)
+Status as of 2026-11-11, taken from the code in this repository. A ticked box means the feature is built and has automated tests or was checked on the emulator or clinic web. It does not mean it has passed formal acceptance testing. The September 2026 baseline this file used to hold is in git history.
 
-Patient registration/login, profile read/edit, guarded routes and session handling now have implementations and local tests. A clinic registration/login/onboarding starter is available through Spring Boot at `/clinic/index.html`. The initial schema and RLS are locally tested. See [identity_setup.md](identity_setup.md) for setup and live acceptance checks.
+## Sources
 
-Hosted Supabase application and end-to-end persistence remain unverified until the publishable key is configured and the migration is applied. Checkboxes below are intentionally not completed. The baseline tables describe the pre-implementation audit, not the latest code. Clinic document upload, admin approval, and the remaining patient-module features are still outstanding.
+- Patient: `Yap Jin Kai Project I Portfolio .docx.pdf`, sections 1.4.2 and 3.4.1.
+- Clinic: Chan Yi Lynn's report (`fyp report template.docx.pdf`), sections 1.4.2 and 3.4.1.
+- P-FR and C-FR prefix the original requirement numbers so the two reports don't clash.
 
-Schema update: `patients`, `ai_consultations`, `ai_consultation_messages`, and `triage_results` are defined in the second migration with ownership-based RLS. Malaysian IC input now requires `YYMMDD-SS-NNNN`. The schema is locally simulated, but chatbot persistence is not yet connected to the Flutter/backend request flow.
+## Summary
 
-Baseline: 2026-09-05. Source/code inspection only; no runtime, visual UI, or remote database verification performed.
-
-## Sources and interpretation
-
-- Patient: `Yap Jin Kai Project I Portfolio .docx.pdf`, section 1.4.2 (PDF pages 13-14), section 3.4.1 (PDF pages 53-56).
-- Clinic: `fyp report template.docx.pdf`, Chan Yi Lynn's report, section 1.4.2 (PDF pages 16-18), section 3.4.1 (PDF pages 51-53).
-- P-FR and C-FR prefix the original requirement numbers to avoid collisions between reports.
-- This is an implementation checklist derived from the reports, not an assertion that they contain a separate checklist.
-- Partial = prototype/source exists, not complete. Missing = not found in this workspace. Unverified = partner implementation unavailable here.
-- All boxes remain unchecked until supported by working, tested implementation. An existing screen does not prove CRUD works.
-- Supabase has no tables according to the user; its remote state was not inspected.
-
-## Definition of done for each module
-
-- [ ] All required screens and navigation exist, including validation, loading, empty, error, success and applicable confirmation states.
-- [ ] Applicable create/read/update/delete operations use the shared backend and persist across reloads/restarts.
-- [ ] Backend validates inputs, identity, ownership, role and clinic boundaries; hiding buttons is not authorization.
-- [ ] Database schema changes are versioned and reviewed, with foreign keys and relevant constraints.
-- [ ] Both clients observe the same saved data where the workflow is shared.
-- [ ] Success, invalid input, unauthorized access and relevant conflict scenarios are tested with synthetic data.
-- [ ] Evidence and remaining external integrations are recorded separately.
-
-CRUD is not four buttons on every resource. Cancel appointments rather than deleting history; restrict deletion of booked slots; preserve finalized treatment and payment records. AI, OCR, push delivery, live events and payment verification are separate integration requirements and must not be labelled complete because mock UI works.
-
-## Ten-module baseline
-
-| Module | Owner | UI baseline | Persistent CRUD baseline |
-| --- | --- | --- | --- |
-| Patient registration and authentication | Yap Jin Kai | Partial: login/register screens | Missing: mock login; register only navigates back |
-| Symptom chatbot | Yap Jin Kai | Partial: chat screen and HTTP service | Missing session/history persistence; AI request path exists, runtime unverified |
-| Appointment booking and management | Yap Jin Kai | Partial: hardcoded doctor card | Missing: booking button has no action |
-| Notification and reminder | Yap Jin Kai | Missing dedicated screens | Missing |
-| Payment | Yap Jin Kai | Partial: static invoice/document screen | Missing: payment/document actions are empty |
-| Clinic registration and authentication | Chan Yi Lynn | Unverified | Unverified |
-| Clinic analytics and reporting | Chan Yi Lynn | Unverified | Unverified |
-| Slot management and appointment | Chan Yi Lynn | Unverified | Unverified |
-| Treatment | Chan Yi Lynn | Unverified | Unverified |
-| OCR medical record tracking and comparison | Chan Yi Lynn | Unverified | Unverified |
-
-No clinic web application source was found in the inspected workspace. Unverified does not mean your partner has not implemented it.
+| Module | Owner | Status |
+| --- | --- | --- |
+| Patient registration and authentication | Yap Jin Kai | Built; profile has name and phone only |
+| Symptom chatbot | Yap Jin Kai | Built |
+| Appointment booking and management | Yap Jin Kai | Built; no separate walk-in-only periods |
+| Notification and reminder | Yap Jin Kai | Built |
+| Payment | Yap Jin Kai | Built (Stripe test mode, card only) |
+| Clinic registration and authentication | Chan Yi Lynn | Built |
+| Clinic analytics and reporting | Chan Yi Lynn | Built |
+| Slot management and appointment | Chan Yi Lynn | Built; no separate walk-in-only periods |
+| Treatment | Chan Yi Lynn | Built |
+| OCR medical record tracking and comparison | Chan Yi Lynn | Built |
 
 ## Patient requirements
 
 ### P1. Registration and authentication
 
-- [ ] P-FR01: Registration form creates a patient account and linked profile. Current form does not submit or save.
-- [ ] P-FR02: Real credential login and authenticated session. Current service accepts one hardcoded account and stores a mock token.
-- [ ] P-FR03: Required-field and format validation during registration, on both client and server. Current registration uses plain TextFields without validators.
-- [ ] P-FR04: Upload, list, view and manage historical records/test results with private file access.
-- [ ] P-FR05: Display a dynamic QR payload bound to the active appointment; validate expiry, ownership and replay rules at check-in.
-- [ ] P-SCOPE01: View/edit personal details, contact number, emergency contacts and allergies (section 1.4.2).
-- [ ] Integration acceptance: logout/session expiry and protected routes work; patients cannot access another patient's profile or records.
-
-Suggested UI inventory: registration, login, profile view/edit, medical record list/upload/detail/manage, appointment QR. Account deletion is not explicitly required by these FRs; agree its policy rather than adding destructive behavior by default.
+- [x] P-FR01: Registration creates a Firebase account and a linked patient profile.
+- [x] P-FR02: Firebase email/password login; the session survives app restarts.
+- [x] P-FR03: Name, phone and IC checks in the app and on the server; a repeated IC is refused.
+- [x] P-FR04: Upload, list, view, edit and delete medical reports; files are private.
+- [x] P-FR05: A signed QR for the active appointment; the clinic checks its time window, owner and one-time use.
+- [ ] P-SCOPE01: Profile editing covers name and phone. Emergency contacts and allergies are only recorded by the clinic for walk-ins, not by the patient.
 
 ### P2. Symptom chatbot
 
-- [x] P-FR06: Start and persist a new symptom consultation session.
-- [x] P-FR07: Process symptoms and return a Decision Tree triage classification with deterministic emergency overrides. Clinical-rule validation remains part of evaluation, not implementation completeness.
-- [x] P-FR08: Chronological saved session list and conversation detail.
-- [x] P-FR09: Display structured next steps and an appointment-booking CTA corresponding to the triage result.
-- [x] Persistence: save Firebase-linked session ownership, messages, timestamps and structured result; reopening retrieves the same conversation.
-
-The mobile app now uses authenticated `/api/v1/triage/chats` session, history, detail, summary and SSE message endpoints. The older `/api/ai/chat` route remains a compatibility prototype and is not used for persisted patient consultations.
+- [x] P-FR06: Start and save a symptom check.
+- [x] P-FR07: Gemini asks follow-up questions; a rule-based decision tree (`TriageDecisionTree`) sets the urgency, with emergency rules that always win.
+- [x] P-FR08: Past symptom checks listed newest first, each one reopenable.
+- [x] P-FR09: Next steps and a "book a doctor" button that matches the result.
 
 ### P3. Appointment booking and management
 
-- [ ] P-FR10: Select clinic, doctor, date and available slot; persist booking.
-- [ ] P-FR11: Reschedule to an available slot atomically.
-- [ ] P-FR12: Filter recommendations using triage/medical needs; scope requires a top-five matching list.
-- [ ] P-FR13: Cancel an upcoming appointment and release its capacity.
-- [ ] P-FR14: Display a unique persisted booking confirmation.
-- [ ] P-FR15: Display updated estimated wait time using queue/check-in and triage data.
-- [ ] P-FR16: Respect online versus walk-in capacity configuration shared with clinic scheduling.
-- [ ] Integration acceptance: simultaneous attempts cannot double-book; rescheduling failure preserves the original booking.
+- [x] P-FR10: Choose a doctor and free slot; the booking is saved and confirmed straight away.
+- [x] P-FR11: Reschedule to another free slot; a refused move keeps the original booking.
+- [x] P-FR12: Up to five doctors who treat the suggested specialty are listed first, falling back to General Practice.
+- [x] P-FR13: Cancel an upcoming appointment; the slot becomes free again.
+- [x] P-FR14: A unique booking reference and confirmation page.
+- [x] P-FR15: After check-in, the app shows patients ahead and an estimated wait, counting urgent patients first.
+- [ ] P-FR16: Walk-ins use slots nobody booked online. There is no setting to keep a period for walk-ins only.
 
 ### P4. Notification and reminder
 
-- [ ] P-FR17: Generate and deliver appointment reminders at the configured interval.
-- [ ] P-FR18: Generate and deliver medication reminders from active prescription schedules.
-- [ ] Supporting persistence: device registration, schedule/delivery state and cancellation/update behavior when appointments or prescriptions change.
-- [ ] Agree supporting UI scope: permissions/settings and optional notification inbox; these screens are implementation proposals, not separately numbered report requirements.
+- [x] P-FR17: Push reminders one day and one hour before an appointment; the patient can turn them off.
+- [x] P-FR18: Medicine reminders from the doctor's prescription, with "taken" and "snooze".
 
 ### P5. Payment
 
-- [ ] P-FR19: Pay outstanding invoices using the selected sandbox gateway.
-- [ ] P-FR20: View chronological completed transaction history and details.
-- [ ] P-FR21: View invoice line items and consistent totals.
-- [ ] P-FR22: Reflect verified successful payment in invoice status.
-- [ ] P-SCOPE02: Request/download insurance claims and medical reports only after verified payment (section 1.4.2).
-- [ ] Integration acceptance: backend calculates authoritative amounts and handles duplicate callbacks without duplicate payment effects; client cannot mark an invoice paid.
+- [x] P-FR19: Pay an outstanding invoice by card through Stripe (test mode).
+- [x] P-FR20: Payment history, newest first, with details.
+- [x] P-FR21: Invoice line items and totals from the backend.
+- [x] P-FR22: An invoice shows as paid only after Stripe confirms it through the signed webhook.
+- [x] P-SCOPE02: Insurance claim PDF available only after payment.
 
 ## Clinic requirements
 
-All implementation statuses below are unverified until the partner repository is available.
-
 ### C1. Clinic registration and authentication
 
-- [ ] C-FR01: Register clinic name, operating hours, specialization, address and contacts.
-- [ ] C-FR02: Submit regulatory credentials/identifiers and required documents.
-- [ ] C-FR03: Verified clinic users can log in.
-- [ ] C-FR04: Authenticate before dashboard access; enforce appropriate user roles.
-- [ ] C-FR05: Read/update clinic profile and storefront information.
-- [ ] C-FR06: Administrator reviews submissions and approves/rejects them.
-- [ ] C-FR07: Approved clinics receive a verified badge and appear in patient discovery as specified in scope.
-
-Suggested UI inventory: registration/documents, login, pending/rejected status, profile editor, administrator review list/detail. Clinic users must not approve themselves.
+- [x] C-FR01: Register clinic name, hours, specialties, address and contacts.
+- [x] C-FR02: Upload the SSM certificate and practice licence; the SSM details are read automatically.
+- [x] C-FR03: Verified clinic staff can log in.
+- [x] C-FR04: Front desk, doctor and admin each see only their own pages; the backend checks the role.
+- [x] C-FR05: Read and update the clinic profile.
+- [x] C-FR06: The admin approves, rejects or asks for more documents; clean applications are approved automatically.
+- [x] C-FR07: Only approved clinics appear to patients; doctors checked against the MMC register show a verified badge.
 
 ### C2. Clinic analytics and reporting
 
-- [ ] C-FR08: Read operational data from check-ins, transactions and bookings.
-- [ ] C-FR09: Calculate patient volume, revenue and agreed KPIs from real records.
-- [ ] C-FR10: Display charts/graphs and indicators.
-- [ ] C-FR11: Restrict operational reports to authorized clinic staff.
-- [ ] C-FR12: Export reports as PDF and CSV.
-
-Analytics mainly reads/aggregates source records; it does not require arbitrary CRUD on revenue totals.
+- [x] C-FR08 to C-FR11: Reports and charts built from real bookings, check-ins and payments, for that clinic's staff only.
+- [x] C-FR12: Export reports as PDF and CSV.
 
 ### C3. Slot management and appointment
 
-- [ ] C-FR13: Create appointment slots.
-- [ ] C-FR14: Edit slots with validation and safe handling of existing bookings.
-- [ ] C-FR15: Delete only slots that are not booked.
-- [ ] C-FR16: Expose real-time available slots to patients.
-- [ ] C-FR17: Update availability immediately after changes.
-- [ ] C-FR18: Notify clinic staff when appointments are booked/cancelled.
-- [ ] C-FR19: Disable online booking for designated walk-in-only periods.
+- [x] C-FR13 to C-FR15: Create, edit and delete slots; booked slots can't be deleted.
+- [x] C-FR16 and C-FR17: Patients see free slots straight away.
+- [x] C-FR18: Clinic staff get an alert when a patient books or cancels.
+- [ ] C-FR19: No setting to turn off online booking for walk-in-only periods (same gap as P-FR16).
 
 ### C4. Treatment
 
-- [ ] C-FR20: Scan and validate patient appointment QR codes.
-- [ ] C-FR21: Mark valid check-in as Present without duplicate attendance records.
-- [ ] C-FR22: Retrieve the authorized patient's profile and consultation information.
-- [ ] C-FR23: Prescribe medication/dosage using a predefined medication list.
-- [ ] C-FR24: Generate billing from prescriptions and clinic consultation fees.
-- [ ] C-FR25: Save consultation records in patient history.
-- [ ] C-SCOPE01: Capture diagnosis/consultation notes and applicable treatment charges (section 1.4.2 and proposed solution).
-- [ ] Supporting data: agree who maintains medication catalog and clinic prices; define draft editing versus finalized record amendment.
+- [x] C-FR20 and C-FR21: Scan or type the patient's QR code; a second check-in is refused.
+- [x] C-FR22: The doctor sees the patient's visit reason, symptom check and shared reports.
+- [x] C-FR23: Prescribe from a list of medicines with dosage.
+- [x] C-FR24: The invoice is made from the prescription and consultation fee.
+- [x] C-FR25 and C-SCOPE01: Diagnosis, notes and treatments are saved to the patient's history.
 
 ### C5. OCR medical record tracking and comparison
 
-- [ ] C-FR26: Accept patient medical report image uploads, shared with P-FR04.
-- [ ] C-FR27: Extract medical information through the chosen OCR/extraction implementation.
-- [ ] C-FR28: Clean and persist extracted information chronologically.
-- [ ] C-FR29: Authorized patient/doctor can read historical reports.
-- [ ] C-FR30: Select two reports and compare corresponding indicators side by side.
-- [ ] C-FR31: Display differences and trends with consistent units and dates.
-- [ ] Integration acceptance: private original files, extraction failure states and human review of extracted values before treating them as confirmed data.
+- [x] C-FR26 to C-FR28: Upload reports; the PaddleOCR service reads them and the values are saved by date.
+- [x] C-FR29: The patient and their doctor can read past reports.
+- [x] C-FR30 and C-FR31: Compare two reports side by side, with changes in values (patient app and doctor page).
 
-## Incremental implementation order
+## Open points
 
-1. Shared identity foundation: agree authentication authority and roles; patient registration/login/profile plus clinic onboarding/login/profile/admin verification.
-2. Scheduling: clinic/doctor discovery, clinic slot CRUD and patient booking/read/reschedule/cancel.
-3. Check-in and treatment: secure QR, queue, consultation records, prescriptions and generated invoices.
-4. Medical records: private upload/history/management and comparison UI, followed by validated extraction integration.
-5. Chat sessions: persisted chat/history/result UI, then full triage and recommendation integration.
-6. Reminders: prescription/appointment-driven schedules and supporting UI, then actual delivery.
-7. Payments/documents: invoice/history/document UI, then verified sandbox payment and access gating.
-8. Analytics: calculate/export from the integrated operational data.
-
-All ten modules remain in scope. The order separates UI/persistence from advanced integration; it does not remove any report requirement.
-
-## First increment acceptance checklist
-
-- [ ] Choose one identity authority and align the API contract; do not independently implement competing patient and clinic authentication schemes.
-- [ ] Agree identity IDs, patient profile fields, clinic fields, staff membership, roles and approval states.
-- [ ] Review first schema migration and access rules together.
-- [ ] Patient registration persists; duplicate/invalid registrations fail clearly.
-- [ ] Real login returns the correct profile; profile updates survive logout/login.
-- [ ] Clinic registration persists with pending status; admin approval/rejection is enforced on the server.
-- [ ] Verified clinic staff can read/edit only their clinic's allowed fields.
-- [ ] Cross-patient and cross-clinic access tests fail safely.
-- [ ] Record UI screenshots plus API/persistence test evidence before marking this increment done.
-
-The remaining P1 record/QR features are tracked in increments 3-4; finishing this foundation does not mean the whole P1 module is complete.
-
-## Decisions and report inconsistencies to resolve
-
-- Partner report still references Firebase (for example PDF page 55), while current local architecture selects Supabase PostgreSQL/Storage. Agree and update documentation before implementation.
-- Patient report describes KNN/Decision Tree classification; current backend is a Gemini reply prototype. Keep this requirement visible and agree the assessed algorithm approach rather than silently substituting it.
-- Patient section 3.4.1 labels its first table "Clinic Registration" although its FR01-FR05 describe patients. This checklist maps by requirement content.
-- Identity QR in the patient scope and appointment-specific QR in P-FR05 need one agreed contract; use the active-appointment requirement when designing check-in.
-- Existing API contract is a draft and does not cover every report requirement, including all profile, rescheduling, reminder, history and clinic administration operations.
-- Obtain the partner web repository/path before assigning completion statuses to clinic modules.
-
-## Code evidence
-
-- `app/lib/features/auth/data/auth_service.dart`: hardcoded credentials and mock token.
-- `app/lib/features/auth/presentation/register_screen.dart`: account button only navigates back.
-- `app/lib/features/auth/presentation/login_screen.dart`: login UI includes basic validation/loading/error handling.
-- `app/lib/core/routing/router.dart`: six routes; no authentication redirect implemented here.
-- `app/lib/features/booking/presentation/booking_screen.dart`: static doctor card, empty booking action.
-- `app/lib/features/payments/presentation/payment_screen.dart`: static invoice and empty payment/document actions.
-- `app/lib/features/chatbot/data/chatbot_service.dart`: HTTP call to prototype AI endpoint.
-- `backend/backend/src/main/java/com/careLink/backend/ai/AiController.java`: reply endpoint, no session/history CRUD.
-- `backend/backend/src/main/java/com/careLink/backend/config/PrototypeSecurityConfig.java`: prototype AI endpoint is permitted without authentication.
+- The patient report describes KNN and a Decision Tree. The code uses Gemini for the conversation and a rule-based decision tree for the urgency; there is no KNN. The report or the code should be brought in line.
+- Walk-in-only periods (P-FR16, C-FR19) are not built.

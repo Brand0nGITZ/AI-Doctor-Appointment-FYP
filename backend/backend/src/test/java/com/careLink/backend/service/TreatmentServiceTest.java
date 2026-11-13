@@ -44,7 +44,6 @@ class TreatmentServiceTest {
                 "900101-10-1234", LocalDate.of(1990, 1, 1), "FEMALE", null, null);
         appointment = new Appointment(clinic, patient, null, doctor, "Dr. Daniel Lee", LocalDate.of(2026, 9, 6),
                 LocalTime.of(10, 0), LocalTime.of(10, 15), "ONLINE", "Fever", 1, null);
-        appointment.approve(user);
         appointment.checkIn(user, java.time.Instant.now());
         when(appointments.findByIdAndClinicIdAndDoctorStaffId(appointment.getId(), clinic.getId(), doctor.getId()))
                 .thenReturn(Optional.of(appointment));

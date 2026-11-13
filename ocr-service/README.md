@@ -4,8 +4,10 @@ This local service extracts text from patient-uploaded PDF, JPEG, and PNG medica
 
 ## Windows setup
 
+Run these from the CareLink project folder.
+
 ```powershell
-cd C:\Users\admin\AI-Doctor-Appointment-FYP\ocr-service
+cd .\ocr-service
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip

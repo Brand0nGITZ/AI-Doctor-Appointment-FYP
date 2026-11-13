@@ -44,6 +44,7 @@ public class PatientBookingService {
     private final ClinicPatientRepository clinicPatients;
     private final AiConsultationRepository consultations;
     private final AttendanceQrService attendanceQr;
+    private final WaitEstimateService waitEstimates;
     private final ClinicScheduleService schedule;
     private final AppointmentReminderRepository reminders;
     private final ClinicStaffRepository staff;
@@ -59,13 +60,15 @@ public class PatientBookingService {
                                  PatientRecordRepository patientRecords, ClinicPatientRepository clinicPatients,
                                  AiConsultationRepository consultations, AttendanceQrService attendanceQr,
                                  ClinicScheduleService schedule, AppointmentReminderRepository reminders,
-                                 ClinicStaffRepository staff, DoctorProfileRepository doctorProfiles) {
+                                 ClinicStaffRepository staff, DoctorProfileRepository doctorProfiles,
+                                 WaitEstimateService waitEstimates) {
         this.slots = slots;
         this.appointments = appointments;
         this.patientRecords = patientRecords;
         this.clinicPatients = clinicPatients;
         this.consultations = consultations;
         this.attendanceQr = attendanceQr;
+        this.waitEstimates = waitEstimates;
         this.schedule = schedule;
         this.reminders = reminders;
         this.staff = staff;
@@ -263,7 +266,8 @@ public class PatientBookingService {
 
     private PatientBookingResponse detailed(Appointment appointment) {
         AttendanceQrResponse qr = attendanceQr.patientQr(appointment);
-        return PatientBookingResponse.from(appointment, appointment.getClinic(), qr, isUpcoming(appointment, qr));
+        return PatientBookingResponse.from(appointment, appointment.getClinic(), qr, isUpcoming(appointment, qr),
+                waitEstimates.estimate(appointment));
     }
 
     /** A visit stays upcoming until check-in closes, or until the consultation ends once checked in, but never past its day. */

@@ -58,15 +58,6 @@ public class Appointment {
     }
 
     public void linkTriage(AiConsultation consultation) { this.triageConsultation = consultation; }
-    /** Only requests made before instant booking still need approval; approving a confirmed booking changes nothing. */
-    public void approve(AppUser reviewer) {
-        if ("WAITING".equals(status) && attendanceQrIssuedAt != null) return;
-        requireStatus("PENDING_REVIEW"); this.status = "WAITING"; reviewedBy = reviewer; reviewedAt = Instant.now();
-        attendanceQrIssuedAt = reviewedAt; updatedAt = reviewedAt;
-    }
-    public void reject(AppUser reviewer, String reason) {
-        requireStatus("PENDING_REVIEW"); this.status = "REJECTED"; reviewReason = clean(reason); reviewedBy = reviewer; reviewedAt = Instant.now(); updatedAt = reviewedAt;
-    }
     public void startConsultation() {
         requireStatus("WAITING"); this.status = "IN_CONSULTATION"; consultationStartedAt = Instant.now(); updatedAt = consultationStartedAt;
     }

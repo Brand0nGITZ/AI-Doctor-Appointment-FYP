@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:patient_app/core/services/push_notification_service.dart';
 import 'package:patient_app/features/home/presentation/reminder_screens.dart';
 
+import 'support/booking_fixtures.dart';
+
 class _FakePushService extends PushNotificationService {
   _FakePushService({this.failSave = false});
 
@@ -109,8 +111,8 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(_app(
-        AppointmentReminderScreen(service: _FakePushService(failSave: true))));
+    await tester.pumpWidget(_app(AppointmentReminderScreen(
+        service: _FakePushService(failSave: true), details: testReminder())));
     await tester.pumpAndSettle();
     await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();

@@ -8,6 +8,8 @@ import 'package:patient_app/features/booking/data/booking_service.dart';
 import 'package:patient_app/features/booking/domain/booking_models.dart';
 import 'package:patient_app/features/booking/presentation/booking_screen.dart';
 
+import 'support/booking_fixtures.dart';
+
 class _BookingServiceStub extends BookingService {
   _BookingServiceStub({this.result = const []})
       : super(dio: Dio(), tokenProvider: () async => 'test-token');
@@ -41,7 +43,7 @@ DoctorListing _doctor(
       speciality: speciality,
       qualification: qualification,
       mmcVerified: qualification != null,
-      clinic: ClinicOption.sample,
+      clinic: testClinic,
       availableSlotCount: slots,
       nextAvailableDate: slots == 0 ? null : DateTime(2026, 11, 9),
       nextAvailableTime: slots == 0 ? null : '09:00:00',
@@ -135,14 +137,14 @@ void main() {
     expect(service.requestedLocation?.latitude, 3.1478);
     expect(service.requestedLocation?.longitude, 101.6953);
     expect(find.text('About 3.7 km away'), findsOneWidget);
-    expect(find.text(ClinicOption.sample.fullAddress), findsNWidgets(2));
+    expect(find.text(testClinic.fullAddress), findsNWidgets(2));
     expect(find.text('Directions'), findsNWidgets(2));
   });
 
   testWidgets('tapping the clinic address copies it', (tester) async {
     String? copied;
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform, (call) async {
+    tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
       if (call.method == 'Clipboard.setData') {
         copied = (call.arguments as Map)['text'] as String;
       }
@@ -154,10 +156,10 @@ void main() {
         _BookingServiceStub(result: [_doctor('Dr. Town', 'General Practice')]);
 
     await _pump(tester, BookingScreen(service: service, locate: _noLocation));
-    await tester.tap(find.text(ClinicOption.sample.fullAddress));
+    await tester.tap(find.text(testClinic.fullAddress));
     await tester.pump();
 
-    expect(copied, ClinicOption.sample.fullAddress);
+    expect(copied, testClinic.fullAddress);
     expect(find.text('Address copied'), findsOneWidget);
   });
 

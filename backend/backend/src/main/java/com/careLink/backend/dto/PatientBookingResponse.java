@@ -10,7 +10,7 @@ public record PatientBookingResponse(UUID appointmentId, String reference, UUID 
                                      String clinicAddress, UUID slotId, String doctorName, String appointmentType,
                                      LocalDate date, LocalTime startTime, LocalTime endTime, String visitReason,
                                      String status, String decisionMessage, Long triageSessionId, AttendanceQrResponse attendanceQr,
-                                     Boolean upcoming, UUID doctorId) {
+                                     Boolean upcoming, UUID doctorId, WaitEstimateResponse waitEstimate) {
     public static PatientBookingResponse from(Appointment appointment, Clinic clinic) {
         var slot = appointment.getSlot();
         return new PatientBookingResponse(appointment.getId(),
@@ -21,13 +21,14 @@ public record PatientBookingResponse(UUID appointmentId, String reference, UUID 
                 appointment.getDate(), appointment.getStartTime(), appointment.getEndTime(),
                 appointment.getVisitReason(), appointment.getStatus(), appointment.getReviewReason(),
                 appointment.getTriageConsultation() == null ? null : appointment.getTriageConsultation().getId(), null, null,
-                appointment.getDoctorStaff() == null ? null : appointment.getDoctorStaff().getId());
+                appointment.getDoctorStaff() == null ? null : appointment.getDoctorStaff().getId(), null);
     }
 
-    public static PatientBookingResponse from(Appointment appointment, Clinic clinic, AttendanceQrResponse attendanceQr, boolean upcoming) {
+    public static PatientBookingResponse from(Appointment appointment, Clinic clinic, AttendanceQrResponse attendanceQr, boolean upcoming,
+                                              WaitEstimateResponse waitEstimate) {
         PatientBookingResponse base = from(appointment, clinic);
         return new PatientBookingResponse(base.appointmentId(), base.reference(), base.clinicId(), base.clinicName(),
                 base.clinicAddress(), base.slotId(), base.doctorName(), base.appointmentType(), base.date(),
-                base.startTime(), base.endTime(), base.visitReason(), base.status(), base.decisionMessage(), base.triageSessionId(), attendanceQr, upcoming, base.doctorId());
+                base.startTime(), base.endTime(), base.visitReason(), base.status(), base.decisionMessage(), base.triageSessionId(), attendanceQr, upcoming, base.doctorId(), waitEstimate);
     }
 }

@@ -10,9 +10,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface TreatmentRepository extends JpaRepository<Treatment, UUID> {
     @EntityGraph(attributePaths = "prescriptions")
-    List<Treatment> findByClinicIdOrderByVisitDateDescCreatedAtDesc(UUID clinicId);
-
-    @EntityGraph(attributePaths = "prescriptions")
     Optional<Treatment> findByIdAndClinicId(UUID id, UUID clinicId);
     @EntityGraph(attributePaths = "prescriptions")
     List<Treatment> findByClinicIdAndDoctorStaffIdOrderByVisitDateDescCreatedAtDesc(UUID clinicId, UUID doctorStaffId);

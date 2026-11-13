@@ -119,27 +119,6 @@ public class AppointmentService {
     }
 
     @Transactional
-    public AppointmentResponse approve(ClinicPrincipal principal, UUID appointmentId) {
-        ClinicStaff admin = verifiedAdmin(principal);
-        Appointment appointment = findOwned(appointmentId, admin.getClinic().getId());
-        try { appointment.approve(admin.getUser()); }
-        catch (IllegalStateException exception) { throw new ApiException(HttpStatus.CONFLICT, exception.getMessage()); }
-        alertPatient(appointment, AppointmentDecisionAlerts.Decision.APPROVED);
-        return AppointmentResponse.from(appointment);
-    }
-
-    @Transactional
-    public AppointmentResponse reject(ClinicPrincipal principal, UUID appointmentId, String reason) {
-        ClinicStaff admin = verifiedAdmin(principal);
-        Appointment appointment = findOwned(appointmentId, admin.getClinic().getId());
-        try { appointment.reject(admin.getUser(), reason); }
-        catch (IllegalStateException exception) { throw new ApiException(HttpStatus.CONFLICT, exception.getMessage()); }
-        releaseSlot(appointment);
-        alertPatient(appointment, AppointmentDecisionAlerts.Decision.REJECTED);
-        return AppointmentResponse.from(appointment);
-    }
-
-    @Transactional
     public AppointmentResponse cancelByClinic(ClinicPrincipal principal, UUID appointmentId, String category, String reason) {
         ClinicStaff admin = verifiedAdmin(principal);
         String chosen = CANCELLATION_REASONS.stream().filter(option -> option.equalsIgnoreCase(category == null ? "" : category.trim()))
@@ -159,12 +138,8 @@ public class AppointmentService {
         try { appointment.cancel(admin.getUser(), chosen + ": " + reason.trim()); }
         catch (IllegalStateException exception) { throw new ApiException(HttpStatus.CONFLICT, exception.getMessage()); }
         releaseSlot(appointment);
-        alertPatient(appointment, AppointmentDecisionAlerts.Decision.CANCELLED);
+        AppointmentDecisionAlerts.alertFor(appointment).ifPresent(events::publishEvent);
         return AppointmentResponse.from(appointment);
-    }
-
-    private void alertPatient(Appointment appointment, AppointmentDecisionAlerts.Decision decision) {
-        AppointmentDecisionAlerts.alertFor(appointment, decision).ifPresent(events::publishEvent);
     }
 
     private Appointment findOwned(UUID appointmentId, UUID clinicId) {

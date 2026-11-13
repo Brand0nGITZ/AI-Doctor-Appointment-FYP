@@ -41,9 +41,11 @@ class AppointmentReminderDetails {
   }
 }
 
-/// The appointment a clinic just approved, rejected or cancelled.
+/// The appointment a clinic just cancelled.
 String? appointmentUpdateId(Map<String, dynamic> data) =>
-    data['type'] == 'APPOINTMENT_UPDATE' ? data['appointmentId'] as String? : null;
+    data['type'] == 'APPOINTMENT_UPDATE'
+        ? data['appointmentId'] as String?
+        : null;
 
 bool isMedicationReminder(Map<String, dynamic> data) =>
     data['type'] == 'MEDICATION_REMINDER';

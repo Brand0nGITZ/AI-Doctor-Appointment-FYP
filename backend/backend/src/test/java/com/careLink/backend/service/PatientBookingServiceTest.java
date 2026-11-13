@@ -37,7 +37,7 @@ class PatientBookingServiceTest {
     List<ClinicStaff> listedDoctors = new java.util.ArrayList<>();
     List<DoctorProfile> listedProfiles = new java.util.ArrayList<>();
     PatientBookingService service = new PatientBookingService(slots, appointments, patientRecords, clinicPatients,
-            consultations, attendanceQr, schedule, reminders, staff, doctorProfiles);
+            consultations, attendanceQr, schedule, reminders, staff, doctorProfiles, mock(WaitEstimateService.class));
     ClinicPrincipal principal = new ClinicPrincipal("patient-uid", "patient@example.com");
     PatientRecord patientRecord = mock(PatientRecord.class);
     AppUser appUser = mock(AppUser.class);
@@ -166,7 +166,7 @@ class PatientBookingServiceTest {
                 .thenReturn(Optional.of(appointment));
         when(slots.findByIdForBooking(oldSlot.getId())).thenReturn(Optional.of(oldSlot));
         when(slots.findByIdForBooking(newSlot.getId())).thenReturn(Optional.of(newSlot));
-        when(attendanceQr.patientQr(appointment)).thenReturn(new AttendanceQrResponse("PENDING_APPROVAL", null,
+        when(attendanceQr.patientQr(appointment)).thenReturn(new AttendanceQrResponse("UNAVAILABLE", null,
                 Instant.now(), Instant.now().plusSeconds(3600), null, "Pending"));
 
         var result = service.reschedule(principal, appointment.getId(), new PatientRescheduleRequest(newSlot.getId()));
@@ -189,7 +189,6 @@ class PatientBookingServiceTest {
 
         Appointment checkedIn = new Appointment(clinic, mock(ClinicPatient.class), oldSlot, "Dr. Clinic", oldSlot.getDate(),
                 oldSlot.getStartTime(), oldSlot.getEndTime(), "ONLINE", "Cough", 1, null);
-        checkedIn.approve(mock(AppUser.class));
         checkedIn.checkIn(mock(AppUser.class), Instant.now());
         Appointment cancelled = new Appointment(clinic, mock(ClinicPatient.class), oldSlot, "Dr. Clinic", oldSlot.getDate(),
                 oldSlot.getStartTime(), oldSlot.getEndTime(), "ONLINE", "Cough", 2, null);
@@ -251,7 +250,6 @@ class PatientBookingServiceTest {
 
     private Appointment checkedIn(Clinic clinic, LocalDate date) {
         Appointment appointment = online(clinic, mock(ClinicPatient.class), date);
-        appointment.approve(new AppUser("admin", "clinic@example.com", "Admin", "+6012"));
         appointment.checkIn(new AppUser("admin", "clinic@example.com", "Admin", "+6012"), Instant.now());
         when(appointments.findPatientAppointment(appointment.getId(), "patient-uid")).thenReturn(Optional.of(appointment));
         when(attendanceQr.patientQr(appointment)).thenReturn(qrUntil(Instant.now().minusSeconds(3600)));
@@ -275,7 +273,6 @@ class PatientBookingServiceTest {
         slot.book();
         Appointment appointment = new Appointment(clinic, mock(ClinicPatient.class), slot, "Dr. Clinic", slot.getDate(),
                 slot.getStartTime(), slot.getEndTime(), "ONLINE", "Persistent cough", 1, null);
-        appointment.approve(mock(AppUser.class));
         appointment.checkIn(mock(AppUser.class), java.time.Instant.now());
         when(appointments.findPatientAppointmentForUpdate(appointment.getId(), "patient-uid"))
                 .thenReturn(Optional.of(appointment));

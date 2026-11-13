@@ -7,7 +7,6 @@ import static org.mockito.Mockito.*;
 import com.careLink.backend.entity.*;
 import com.careLink.backend.repository.PatientDeviceRepository;
 import com.careLink.backend.service.AppointmentDecisionAlerts.Alert;
-import com.careLink.backend.service.AppointmentDecisionAlerts.Decision;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
@@ -21,23 +20,21 @@ class AppointmentDecisionAlertsTest {
     PatientRecord record = mock(PatientRecord.class);
 
     @Test
-    void rejectionAlertKeepsTheClinicReasonOffTheLockScreen() {
+    void cancellationAlertKeepsTheClinicReasonOffTheLockScreen() {
         Appointment appointment = appointment(record);
-        // Only requests made before instant booking can still be rejected.
-        org.springframework.test.util.ReflectionTestUtils.setField(appointment, "status", "PENDING_REVIEW");
-        appointment.reject(new AppUser("uid", "clinic@example.com", "Admin", "+6012"), "Patient has heart trouble");
+        appointment.cancel(new AppUser("uid", "clinic@example.com", "Admin", "+6012"), "Patient has heart trouble");
 
-        Alert alert = AppointmentDecisionAlerts.alertFor(appointment, Decision.REJECTED).orElseThrow();
+        Alert alert = AppointmentDecisionAlerts.alertFor(appointment).orElseThrow();
 
-        assertEquals("Appointment request rejected", alert.title());
-        assertEquals("Heart Clinic could not accept your request for Mon, 9 Nov at 2:30 PM. Tap for details.", alert.body());
+        assertEquals("Appointment cancelled", alert.title());
+        assertEquals("Heart Clinic cancelled your appointment on Mon, 9 Nov at 2:30 PM. Tap for details.", alert.body());
         assertFalse(alert.body().contains("heart trouble"));
         assertEquals(appointment.getId().toString(), alert.data().get("appointmentId"));
     }
 
     @Test
     void patientWithoutAnAppAccountGetsNoAlert() {
-        assertTrue(AppointmentDecisionAlerts.alertFor(appointment(null), Decision.CANCELLED).isEmpty());
+        assertTrue(AppointmentDecisionAlerts.alertFor(appointment(null)).isEmpty());
     }
 
     @Test

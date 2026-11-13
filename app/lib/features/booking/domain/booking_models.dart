@@ -1,30 +1,8 @@
 class DoctorOption {
-  const DoctorOption({
-    required this.name,
-    required this.specialty,
-    required this.yearsExperience,
-    required this.matchPercent,
-    required this.distanceKm,
-    required this.fee,
-    this.registrationNumber = 'MMC 58742',
-  });
+  const DoctorOption({required this.name, required this.specialty});
 
   final String name;
   final String specialty;
-  final int yearsExperience;
-  final int matchPercent;
-  final double distanceKm;
-  final int fee;
-  final String registrationNumber;
-
-  static const sarah = DoctorOption(
-    name: 'Dr. Sarah Tan',
-    specialty: 'General practitioner',
-    yearsExperience: 10,
-    matchPercent: 95,
-    distanceKm: 1.2,
-    fee: 45,
-  );
 }
 
 class ClinicOption {
@@ -62,9 +40,6 @@ class ClinicOption {
         [postcode, city].where((value) => value.isNotEmpty).join(' '),
         state,
       ].where((value) => value.isNotEmpty).join(', ');
-  String get specialtyLabel =>
-      specialities.isEmpty ? 'General consultation' : specialities.join(', ');
-
   factory ClinicOption.fromJson(Map<String, dynamic> json) => ClinicOption(
         id: json['id'] as String,
         name: json['name'] as String,
@@ -80,19 +55,6 @@ class ClinicOption {
         description: json['description'] as String?,
         operatingHours: json['operatingHours'] as String,
       );
-
-  static const sample = ClinicOption(
-    id: 'sample-clinic',
-    name: 'Clinic',
-    phone: '+60120000000',
-    address: 'Clinic address',
-    city: 'Kuala Lumpur',
-    state: 'Kuala Lumpur',
-    postcode: '50000',
-    specialities: ['General consultation'],
-    description: 'Primary care clinic',
-    operatingHours: 'Contact clinic for opening hours',
-  );
 }
 
 class DoctorListing {
@@ -145,15 +107,6 @@ class DoctorListing {
         recommendedFor: json['recommendedFor'] as String?,
         distanceKm: (json['distanceKm'] as num?)?.toDouble(),
       );
-
-  static const sample = DoctorListing(
-    id: 'sample-doctor',
-    name: 'Doctor',
-    speciality: 'General Practice',
-    mmcVerified: false,
-    clinic: ClinicOption.sample,
-    availableSlotCount: 1,
-  );
 }
 
 class AppointmentSlotOption {
@@ -199,15 +152,14 @@ class AppointmentDraft {
     required this.dateLabel,
     required this.timeLabel,
     required this.reason,
-    this.reference = 'CL-88421',
+    required this.reference,
     this.clinic,
     this.slot,
     this.appointmentId,
-    this.status = 'PENDING_REVIEW',
+    this.status = 'WAITING',
     this.attendanceQrPayload,
-    this.attendanceQrState = 'PENDING_APPROVAL',
-    this.attendanceQrMessage =
-        'The attendance QR will appear after clinic approval.',
+    this.attendanceQrState = 'UNAVAILABLE',
+    this.attendanceQrMessage = 'Attendance QR is unavailable.',
     this.attendanceValidFrom,
     this.attendanceValidUntil,
     this.checkedInAt,
@@ -215,6 +167,8 @@ class AppointmentDraft {
     this.upcoming = true,
     this.attendancePatientName,
     this.attendanceClinicName,
+    this.patientsAhead,
+    this.estimatedWaitMinutes,
   });
 
   final DoctorOption doctor;
@@ -238,14 +192,28 @@ class AppointmentDraft {
   final String? attendancePatientName;
   final String? attendanceClinicName;
 
-  /// False once the visit is over, cancelled, rejected or missed. The backend
+  /// False once the visit is over, cancelled or missed. The backend
   /// decides this, so a wrong phone clock cannot change it.
   final bool upcoming;
 
+  /// Only set after check-in, while the patient is waiting for the doctor.
+  final int? patientsAhead;
+  final int? estimatedWaitMinutes;
+
+  /// Short wait line, e.g. "2 ahead · about 40 min". Null until checked in.
+  String? get waitLabel {
+    final ahead = patientsAhead;
+    if (ahead == null) return null;
+    return ahead == 0
+        ? "You're next"
+        : '$ahead ahead · about $estimatedWaitMinutes min';
+  }
+
   String get statusLabel {
     switch (status) {
+      // Requests made before bookings were confirmed automatically.
       case 'PENDING_REVIEW':
-        return upcoming ? 'Pending clinic review' : 'Not reviewed';
+        return 'Not confirmed';
       case 'WAITING':
         if (checkedInAt != null) {
           return upcoming ? 'Checked in' : 'Not completed';
@@ -266,14 +234,6 @@ class AppointmentDraft {
     }
   }
 
-  String get clinicName => clinic?.name ?? 'Kuala Lumpur Family Clinic';
-  String get clinicAddress =>
-      clinic?.fullAddress ?? '12 Jalan Ampang, 50450 Kuala Lumpur';
-
-  static const sample = AppointmentDraft(
-    doctor: DoctorOption.sarah,
-    dateLabel: 'Thu, 13 Aug',
-    timeLabel: '3:30 PM',
-    reason: 'Severe headache since this morning, 7/10. No fever reported.',
-  );
+  String get clinicName => clinic?.name ?? attendanceClinicName ?? 'Clinic';
+  String get clinicAddress => clinic?.fullAddress ?? '';
 }

@@ -92,8 +92,7 @@ export interface QueueAppointment {
 export interface AttendanceCheckInResult {
   appointmentId: string; patientReference: string; patientName: string; clinicName: string; doctorName: string;
   date: string; startTime: string; endTime: string; queueNumber: number; checkedInAt: string;
-  /** The HMAC-SHA256 signature carried in the patient's QR, shown so staff can compare it with the patient's app. */
-  verificationHash?: string | null; message: string;
+  message: string;
 }
 
 export interface AvailableTime { slotId: string | null; startTime: string; endTime: string }

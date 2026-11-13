@@ -4,19 +4,19 @@ Flutter patient application for CareLink. The Medical Records module uploads pri
 
 ## Run the OCR medical-report flow
 
-Keep these three terminals open.
+Keep these three terminals open. Start each one in the CareLink project folder.
 
 ### 1. OCR service
 
 ```powershell
-cd C:\Users\admin\AI-Doctor-Appointment-FYP\ocr-service
+cd .\ocr-service
 .\.venv\Scripts\python.exe -m uvicorn app:app --host 127.0.0.1 --port 8001
 ```
 
 ### 2. Spring Boot API
 
 ```powershell
-cd C:\Users\admin\AI-Doctor-Appointment-FYP\backend\backend
+cd .\backend\backend
 .\mvnw.cmd spring-boot:run
 ```
 
@@ -25,7 +25,7 @@ Wait for `Started BackendApplication` on port 8080.
 ### 3. Flutter Android app
 
 ```powershell
-cd C:\Users\admin\AI-Doctor-Appointment-FYP\app
+cd .\app
 flutter run -d emulator-5554
 ```
 

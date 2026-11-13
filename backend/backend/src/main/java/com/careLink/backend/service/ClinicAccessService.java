@@ -23,12 +23,6 @@ public class ClinicAccessService {
         return new ApplicationStatusResponse(clinic.getVerificationStatus().name(), clinic.getRejectionReason());
     }
 
-    @Transactional(readOnly = true)
-    public DashboardSummaryResponse dashboard(ClinicPrincipal principal) {
-        Clinic clinic = verifiedAdminClinic(principal);
-        return new DashboardSummaryResponse(clinic.getId(), clinic.getName(), "Your verified clinic dashboard is ready.");
-    }
-
     @Transactional
     public ClinicProfileResponse updateProfile(ClinicPrincipal principal, ClinicProfileUpdateRequest request) {
         Clinic clinic = verifiedAdminMembership(principal).getClinic();

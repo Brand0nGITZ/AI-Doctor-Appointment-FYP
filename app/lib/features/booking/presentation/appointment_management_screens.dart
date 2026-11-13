@@ -9,7 +9,7 @@ import 'package:patient_app/features/booking/domain/booking_models.dart';
 class RescheduleAppointmentScreen extends StatefulWidget {
   const RescheduleAppointmentScreen({
     super.key,
-    this.appointment = AppointmentDraft.sample,
+    required this.appointment,
     this.service,
   });
 
@@ -227,7 +227,7 @@ class _RescheduleAppointmentScreenState
 class CancelAppointmentScreen extends StatefulWidget {
   const CancelAppointmentScreen({
     super.key,
-    this.appointment = AppointmentDraft.sample,
+    required this.appointment,
     this.service,
   });
 
@@ -308,7 +308,7 @@ class _CancelAppointmentScreenState extends State<CancelAppointmentScreen> {
         const _NoticeCard(
           title: 'Cancellation policy',
           body:
-              'Cancellation is free until 7:00 AM. Late cancellations may require clinic review.',
+              'You can cancel any time before you check in at the clinic. Your slot is then freed for other patients.',
           tone: _NoticeTone.amber,
         ),
         const SizedBox(height: 8),

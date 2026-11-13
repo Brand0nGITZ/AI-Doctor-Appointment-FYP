@@ -28,7 +28,4 @@ public class ClinicController {
 
     @GetMapping("/api/clinics/application-status")
     ApplicationStatusResponse status(@AuthenticationPrincipal ClinicPrincipal principal) { return service.status(principal); }
-
-    @GetMapping("/api/clinic-dashboard/summary")
-    DashboardSummaryResponse dashboard(@AuthenticationPrincipal ClinicPrincipal principal) { return service.dashboard(principal); }
 }

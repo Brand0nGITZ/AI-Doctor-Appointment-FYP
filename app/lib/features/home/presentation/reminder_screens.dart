@@ -7,10 +7,11 @@ import 'package:patient_app/core/widgets/carelink_ui.dart';
 import 'package:patient_app/features/medication/data/medication_service.dart';
 
 class AppointmentReminderScreen extends StatefulWidget {
-  const AppointmentReminderScreen({super.key, this.details, this.service});
+  const AppointmentReminderScreen(
+      {super.key, required this.details, this.service});
 
-  /// The appointment from a tapped reminder; sample content is shown without it.
-  final AppointmentReminderDetails? details;
+  /// The appointment from a tapped reminder.
+  final AppointmentReminderDetails details;
   final PushNotificationService? service;
 
   @override
@@ -57,50 +58,28 @@ class _AppointmentReminderScreenState extends State<AppointmentReminderScreen> {
       title: 'Appointment reminder',
       activeIndex: 2,
       children: [
-        if (details == null) ...const [
-          _Hero(
-            eyebrow: 'TOMORROW • 9:00 AM',
-            title: 'Your appointment is coming up',
-            subtitle: 'We’ll remind you again one hour before your visit.',
-          ),
-          _Card(
-            children: [
-              _Line('Dr. Sarah Tan', 17, heading: true),
-              _Line('General medicine', 13),
-              _Line('Kuala Lumpur Family Clinic', 14, strong: true),
-              _Line('12 Jalan Ampang • 1.2 km', 12, muted: true),
-              _Line(
-                'In-person appointment • Confirmed',
-                12,
-                strong: true,
-                color: AppTheme.deepTeal,
-              ),
-            ],
-          ),
-        ] else ...[
-          _Hero(
-            eyebrow:
-                '${_dayLabel(details.date)} • ${_clockTime(details.startTime)}',
-            title: 'Your appointment is coming up',
-            subtitle: details.isHourBefore
-                ? 'Your visit starts in about an hour.'
-                : 'We’ll remind you again one hour before your visit.',
-          ),
-          _Card(
-            children: [
-              _Line(details.doctorName, 17, heading: true),
-              _Line(details.clinicName, 14, strong: true),
-              if (details.clinicAddress.isNotEmpty)
-                _Line(details.clinicAddress, 12, muted: true),
-              _Line(
-                '${_longDate(details.date)} • ${_clockTime(details.startTime)}',
-                12,
-                strong: true,
-                color: AppTheme.deepTeal,
-              ),
-            ],
-          ),
-        ],
+        _Hero(
+          eyebrow:
+              '${_dayLabel(details.date)} • ${_clockTime(details.startTime)}',
+          title: 'Your appointment is coming up',
+          subtitle: details.isHourBefore
+              ? 'Your visit starts in about an hour.'
+              : 'We’ll remind you again one hour before your visit.',
+        ),
+        _Card(
+          children: [
+            _Line(details.doctorName, 17, heading: true),
+            _Line(details.clinicName, 14, strong: true),
+            if (details.clinicAddress.isNotEmpty)
+              _Line(details.clinicAddress, 12, muted: true),
+            _Line(
+              '${_longDate(details.date)} • ${_clockTime(details.startTime)}',
+              12,
+              strong: true,
+              color: AppTheme.deepTeal,
+            ),
+          ],
+        ),
         const _Card(
           children: [
             _Line('Before you go', 15, heading: true),
