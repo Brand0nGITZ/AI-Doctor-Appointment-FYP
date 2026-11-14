@@ -34,6 +34,12 @@ public class TreatmentController {
     TreatmentResponse update(@AuthenticationPrincipal ClinicPrincipal principal, @PathVariable UUID id,
                              @Valid @RequestBody TreatmentRequest request) { return service.update(principal, id, request); }
 
+    @PutMapping("/{id}/medical-report")
+    TreatmentResponse writeMedicalReport(@AuthenticationPrincipal ClinicPrincipal principal, @PathVariable UUID id,
+                                         @Valid @RequestBody TreatmentMedicalReportRequest request) {
+        return service.writeMedicalReport(principal, id, request);
+    }
+
     @DeleteMapping("/{id}")
     ResponseEntity<Void> delete(@AuthenticationPrincipal ClinicPrincipal principal, @PathVariable UUID id) {
         service.delete(principal, id);

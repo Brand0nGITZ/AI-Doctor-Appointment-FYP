@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import axios from 'axios'
 import { api } from './api'
 import { DoctorLayout } from './DoctorLayout'
+import { MedicalReportModal } from './MedicalReportModal'
 import type { ApiErrorBody, Treatment } from './types'
 
 const money = new Intl.NumberFormat('en-MY', { style: 'currency', currency: 'MYR' })
@@ -10,6 +11,7 @@ export function DoctorMedicalRecordsPage() {
   const [records, setRecords] = useState<Treatment[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [reporting, setReporting] = useState<Treatment | null>(null)
 
   useEffect(() => {
     let active = true
@@ -35,7 +37,10 @@ export function DoctorMedicalRecordsPage() {
           <div><small>Diagnosis</small><strong>{record.diagnosis}</strong><span>{record.clinicalNotes || 'No clinical notes'}</span></div>
           <div><small>Prescription</small><strong>{record.prescriptions.length} medication{record.prescriptions.length === 1 ? '' : 's'}</strong><span>{record.prescriptions.map(item => `${item.medicationName} (${item.dosage})`).join(', ')}</span></div>
           <div className="record-total"><small>Total</small><strong>{money.format(Number(record.totalAmount))}</strong><span>Completed</span></div>
+          <div className="record-actions"><button type="button" onClick={() => setReporting(record)}>{record.medicalReport ? 'Edit medical report' : 'Write medical report'}</button></div>
         </article>)}</div>
       </section>}
+    {reporting ? <MedicalReportModal record={reporting} onClose={() => setReporting(null)}
+      onSaved={saved => { setRecords(current => current.map(item => item.id === saved.id ? saved : item)); setReporting(null) }} /> : null}
   </section></DoctorLayout>
 }

@@ -7,6 +7,7 @@ import com.careLink.backend.entity.ClinicStaff;
 import com.careLink.backend.entity.DoctorProfile;
 import com.careLink.backend.entity.Invoice;
 import com.careLink.backend.entity.Treatment;
+import com.careLink.backend.entity.TreatmentMedicalReport;
 import com.careLink.backend.exception.ApiException;
 import com.careLink.backend.repository.DoctorProfileRepository;
 import com.careLink.backend.repository.InvoiceRepository;
@@ -38,8 +39,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Builds a downloadable claim statement from a paid invoice (report section 1.4.2). CareLink has no link to any
- * insurer, so the insurer is made up and the document says it is a sample.
+ * Builds a downloadable claim statement from a paid invoice (report section 1.4.2) once the treating doctor has
+ * written the visit's medical report (IMP-24). CareLink has no link to any insurer, so the insurer is made up and
+ * the document says it is a sample.
  */
 @Service
 public class InsuranceClaimService {
@@ -73,11 +75,15 @@ public class InsuranceClaimService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Invoice was not found."));
         if (!invoice.isPaid())
             throw new ApiException(HttpStatus.CONFLICT, "The insurance claim unlocks once this invoice is paid.");
+        if (invoice.getTreatment().getMedicalReport() == null)
+            throw new ApiException(HttpStatus.CONFLICT,
+                    "Your doctor hasn't written the medical report yet. The claim unlocks once they do.");
         return new ClaimFile("insurance-claim-" + invoice.getInvoiceNumber() + ".pdf", render(invoice));
     }
 
     private byte[] render(Invoice invoice) {
         Treatment treatment = invoice.getTreatment();
+        TreatmentMedicalReport report = treatment.getMedicalReport();
         ClinicPatient patient = treatment.getAppointment().getPatient();
         Clinic clinic = invoice.getClinic();
         ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -107,7 +113,13 @@ public class InsuranceClaimService {
         row(details, "Doctor", treatment.getDoctorName());
         row(details, "Registration no.", registrationNumber(treatment));
         row(details, "Date of visit", DATE.format(treatment.getVisitDate()));
-        row(details, "Diagnosis", treatment.getDiagnosis());
+        textRow(details, "Diagnosis", report.getDiagnosis());
+        section(details, "Medical report");
+        textRow(details, "Symptoms", report.getSymptoms());
+        textRow(details, "Diagnosis", report.getDiagnosis());
+        textRow(details, "Reasons for treatment", report.getTreatmentReasons());
+        row(details, "Written by", treatment.getDoctorName());
+        row(details, "Date written", DATE.format(report.getUpdatedAt()));
         page.add(details);
 
         PdfPTable charges = table(new float[] {5, 1, 2});
@@ -171,6 +183,14 @@ public class InsuranceClaimService {
     private static void row(PdfPTable table, String label, String value) {
         table.addCell(cell(label, BODY, Element.ALIGN_LEFT));
         table.addCell(cell(value, BOLD, Element.ALIGN_LEFT));
+    }
+
+    /** The doctor's free text can run to several lines, so its lines get a little more space. */
+    private static void textRow(PdfPTable table, String label, String value) {
+        for (PdfPCell part : new PdfPCell[] {cell(label, BODY, Element.ALIGN_LEFT), cell(value, BOLD, Element.ALIGN_LEFT)}) {
+            part.setLeading(0, 1.3f);
+            table.addCell(part);
+        }
     }
 
     private static void chargeRow(PdfPTable table, String item, String quantity, String amount, Font font) {

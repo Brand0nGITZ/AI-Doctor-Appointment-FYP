@@ -111,7 +111,13 @@ class _InvoiceDetailsScreenState extends State<InvoiceDetailsScreen> {
                     ),
               child: _ChargeBreakdown(invoice),
             ),
-            if (invoice.isPaid) ...[
+            if (invoice.isPaid && !invoice.medicalReportReady)
+              Text(
+                "Your doctor hasn't written the medical report yet. "
+                'The claim unlocks once they do.',
+                style: _small,
+              ),
+            if (invoice.isPaid && invoice.medicalReportReady) ...[
               CareLinkSecondaryButton(
                 label: 'View insurance claim',
                 onPressed: () =>

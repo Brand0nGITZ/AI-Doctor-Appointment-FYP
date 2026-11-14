@@ -1,6 +1,7 @@
 package com.careLink.backend.entity;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.BatchSize;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -32,6 +33,10 @@ public class Treatment {
     @OneToMany(mappedBy = "treatment", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("medicationName ASC")
     private List<TreatmentPrescription> prescriptions = new ArrayList<>();
+    /** At most one row (unique in the database). A lazy, batched list avoids one extra query per loaded treatment. */
+    @OneToMany(mappedBy = "treatment", cascade = CascadeType.ALL, orphanRemoval = true)
+    @BatchSize(size = 100)
+    private List<TreatmentMedicalReport> medicalReports = new ArrayList<>();
 
     protected Treatment() {}
 
@@ -66,6 +71,12 @@ public class Treatment {
         items.forEach(item -> { item.attachTo(this); prescriptions.add(item); });
     }
 
+    /** Writes the visit's medical report, or rewrites it when the doctor edits it later. */
+    public void writeMedicalReport(String symptoms, String diagnosis, String treatmentReasons) {
+        if (medicalReports.isEmpty()) medicalReports.add(new TreatmentMedicalReport(this));
+        medicalReports.get(0).write(symptoms, diagnosis, treatmentReasons);
+    }
+
     public UUID getId() { return id; }
     public Clinic getClinic() { return clinic; }
     public ClinicStaff getDoctorStaff() { return doctorStaff; }
@@ -81,4 +92,5 @@ public class Treatment {
     public BigDecimal getTotalAmount() { return totalAmount; }
     public String getStatus() { return status; }
     public List<TreatmentPrescription> getPrescriptions() { return List.copyOf(prescriptions); }
+    public TreatmentMedicalReport getMedicalReport() { return medicalReports.isEmpty() ? null : medicalReports.get(0); }
 }

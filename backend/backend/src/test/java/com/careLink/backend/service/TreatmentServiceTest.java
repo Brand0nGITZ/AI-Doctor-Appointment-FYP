@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 import com.careLink.backend.dto.PrescriptionRequest;
+import com.careLink.backend.dto.TreatmentMedicalReportRequest;
 import com.careLink.backend.dto.TreatmentRequest;
 import com.careLink.backend.dto.TreatmentResponse;
 import com.careLink.backend.entity.*;
@@ -98,6 +99,35 @@ class TreatmentServiceTest {
         var order = inOrder(invoices);
         order.verify(invoices).ensureEditable(saved);
         order.verify(invoices).syncAfterEdit(saved);
+    }
+
+    @Test
+    void doctorWritesAndLaterEditsTheVisitsMedicalReportEvenAfterPayment() {
+        TreatmentResponse created = service.create(principal, request(List.of()));
+        Treatment saved = savedTreatment();
+        when(treatments.findByIdAndClinicIdAndDoctorStaffId(created.id(), clinic.getId(), doctor.getId()))
+                .thenReturn(Optional.of(saved));
+        doThrow(new ApiException(org.springframework.http.HttpStatus.CONFLICT, "paid"))
+                .when(invoices).ensureEditable(saved);
+        assertNull(created.medicalReport());
+
+        service.writeMedicalReport(principal, created.id(),
+                new TreatmentMedicalReportRequest(" Fever for 3 days ", "Viral fever", "Rest and paracetamol"));
+        var firstReport = saved.getMedicalReport();
+        TreatmentResponse edited = service.writeMedicalReport(principal, created.id(),
+                new TreatmentMedicalReportRequest("Fever for 3 days", "Dengue fever", "Monitor platelets"));
+
+        assertEquals("Fever for 3 days", edited.medicalReport().symptoms());
+        assertEquals("Dengue fever", edited.medicalReport().diagnosis());
+        assertEquals("Monitor platelets", edited.medicalReport().treatmentReasons());
+        assertSame(firstReport, saved.getMedicalReport());
+    }
+
+    @Test
+    void anotherDoctorsVisitCannotGetAMedicalReport() {
+        var error = assertThrows(ApiException.class, () -> service.writeMedicalReport(principal,
+                java.util.UUID.randomUUID(), new TreatmentMedicalReportRequest("Cough", "Flu", "Rest")));
+        assertEquals(org.springframework.http.HttpStatus.NOT_FOUND, error.getStatus());
     }
 
     private Treatment savedTreatment() {

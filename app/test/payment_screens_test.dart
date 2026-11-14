@@ -86,6 +86,20 @@ void main() {
     expect(find.text('View insurance claim'), findsOneWidget);
   });
 
+  testWidgets('paid invoice waits for the doctor medical report',
+      (tester) async {
+    final service =
+        FakePaymentService([testInvoice(paid: true, reportReady: false)]);
+
+    await tester.pumpWidget(
+        _app(InvoiceDetailsScreen(invoiceId: 'inv-1', service: service)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('View insurance claim'), findsNothing);
+    expect(find.textContaining("Your doctor hasn't written the medical report"),
+        findsOneWidget);
+  });
+
   testWidgets('bills screen loads again after Try again', (tester) async {
     final service = _FailsOnce([testInvoice(total: 59)]);
 

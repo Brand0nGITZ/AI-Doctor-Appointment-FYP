@@ -8,6 +8,7 @@ Invoice testInvoice({
   String number = 'INV-20261103-ABC123',
   double total = 59,
   bool paid = false,
+  bool reportReady = true,
   String paidAt = '2026-11-03T08:00:00Z',
 }) =>
     Invoice.fromJson({
@@ -38,6 +39,7 @@ Invoice testInvoice({
       'medicationSubtotal': 9.0,
       'totalAmount': total,
       'currency': 'MYR',
+      'medicalReportReady': reportReady,
       'status': paid ? 'PAID' : 'UNPAID',
       'paymentMethod': paid ? 'STRIPE' : null,
       'paidAt': paid ? paidAt : null,
