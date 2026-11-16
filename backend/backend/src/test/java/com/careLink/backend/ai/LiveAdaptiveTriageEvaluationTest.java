@@ -214,6 +214,28 @@ class LiveAdaptiveTriageEvaluationTest {
         }
     }
 
+    @Test
+    void saysShortFormsBackInFullWordsAndAsksOneThing() {
+        AdaptiveTriageTurn opener = turn("fevr n hedache 2D", initialHistory());
+        report("short-form opener", opener);
+        assertThat(opener.inputQuality()).isEqualTo("VALID");
+        assertThat(opener.reply().toLowerCase(Locale.ROOT))
+                .contains("fever", "headache")
+                .containsAnyOf("2 days", "two days")
+                .doesNotContain("fevr", "hedache", "2d");
+        assertThat(opener.reply().chars().filter(letter -> letter == '?').count()).isLessThanOrEqualTo(1);
+
+        AdaptiveTriageTurn bare = turn("2W", append(initialHistory(), "cough",
+                "You have a cough. How long have you had it?"));
+        report("bare 2W", bare);
+        assertThat(bare.inputQuality()).isEqualTo("VALID");
+        assertThat(bare.reply().toLowerCase(Locale.ROOT))
+                .containsAnyOf("2 weeks", "two weeks", "2-week", "two-week")
+                .doesNotContain("2w");
+        assertThat(bare.symptoms()).anySatisfy(symptom ->
+                assertThat(symptom.duration()).containsIgnoringCase("week"));
+    }
+
     private AdaptiveTriageTurn turn(String message, List<AiChatMessage> history) {
         return service.conductTriageTurn(new AiChatRequest(message, history));
     }
