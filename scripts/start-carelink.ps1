@@ -70,6 +70,44 @@ function Get-DotEnvValue {
     return $null
 }
 
+# Gives the backend a public https address, so the check-in QR link opens on a
+# phone on any network (for example a supervisor testing over a video call).
+# The address is new each time the tunnel starts. Returns $null when there is
+# no tunnel; the QR then uses the address in backend\backend\.env.local.
+function Start-PublicTunnel {
+    $cloudflared = Resolve-Tool "cloudflared.exe" @("C:\Program Files (x86)\cloudflared\cloudflared.exe")
+    $tunnelLog = Join-Path $logDirectory "tunnel.err.log"
+    $tunnelRunning = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -eq "cloudflared.exe" -and $_.CommandLine -match "localhost:8080" }
+    if (-not $cloudflared) {
+        Write-Host "[MISSING] cloudflared (winget install Cloudflare.cloudflared); the check-in QR link will only open on this Wi-Fi." -ForegroundColor Red
+        return $null
+    }
+    if ($tunnelRunning) {
+        Write-Host "[RUNNING] Public tunnel for the check-in QR link" -ForegroundColor Yellow
+    } else {
+        Remove-Item -LiteralPath $tunnelLog -ErrorAction SilentlyContinue
+        try {
+            Start-LoggedProcess "Public tunnel for the check-in QR link" $cloudflared @(
+                "tunnel", "--no-autoupdate", "--url", "http://localhost:8080"
+            ) $root "tunnel"
+        } catch {
+            Write-Host "[BLOCKED] cloudflared could not start ($($_.Exception.Message)); the check-in QR link will only open on this Wi-Fi." -ForegroundColor Red
+            return $null
+        }
+    }
+    foreach ($attempt in 1..30) {
+        $address = Select-String -LiteralPath $tunnelLog -Pattern "https://[a-z0-9-]+\.trycloudflare\.com" -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+        if ($address) {
+            return $address.Matches[0].Value
+        }
+        Start-Sleep -Seconds 1
+    }
+    Write-Host "[WARNING] The public tunnel gave no address; the check-in QR link will only open on this Wi-Fi." -ForegroundColor DarkYellow
+    return $null
+}
+
 Write-Host "Starting CareLink from: $root" -ForegroundColor Cyan
 
 # Tool locations installed on this PC. The PATH fallbacks make the launcher
@@ -133,6 +171,10 @@ if (Test-Port 8080) {
     $env:SPRING_PROFILES_ACTIVE = ""
     Remove-Item Env:SPRING_APPLICATION_JSON -ErrorAction SilentlyContinue
     Remove-Item Env:FIREBASE_SERVICE_ACCOUNT_PATH -ErrorAction SilentlyContinue
+    $publicUrl = Start-PublicTunnel
+    if ($publicUrl) {
+        $env:CARELINK_PUBLIC_BASE_URL = $publicUrl
+    }
     Start-LoggedProcess "Spring Boot backend" $mavenWrapper @("spring-boot:run") $backendDirectory "backend"
 }
 
@@ -244,6 +286,9 @@ Write-Host ""
 Write-Host "CareLink startup commands have been issued." -ForegroundColor Cyan
 Write-Host "OCR health:     http://127.0.0.1:8001/health"
 Write-Host "Backend:       http://127.0.0.1:8080"
+if ($publicUrl) {
+    Write-Host "QR link:       $publicUrl (works on any network while this tunnel runs)"
+}
 Write-Host "Clinic portal: http://localhost:5173"
 Write-Host "Logs:          $logDirectory"
 Write-Host ""
