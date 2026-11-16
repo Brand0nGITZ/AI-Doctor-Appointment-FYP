@@ -15,7 +15,7 @@ public record AttendanceQrResponse(String state, String payload, Instant validFr
     }
 
     public AttendanceQrResponse withDetails(String patientName, String clinicName) {
-        String hash = payload == null ? null : payload.substring(payload.lastIndexOf('|') + 1);
+        String hash = payload == null ? null : payload.substring(payload.lastIndexOf('.') + 1);
         return new AttendanceQrResponse(state, payload, validFrom, validUntil, checkedInAt, message, patientName, clinicName, hash);
     }
 }

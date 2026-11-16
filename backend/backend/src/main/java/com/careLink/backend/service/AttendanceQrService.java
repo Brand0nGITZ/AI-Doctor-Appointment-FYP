@@ -1,5 +1,6 @@
 package com.careLink.backend.service;
 
+import com.careLink.backend.dto.AppointmentPageResponse;
 import com.careLink.backend.dto.AttendanceCheckInResponse;
 import com.careLink.backend.dto.AttendanceQrResponse;
 import com.careLink.backend.entity.Appointment;
@@ -27,6 +28,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AttendanceQrService {
     private static final String PREFIX = "carelink-attendance|1";
+    /** Where the QR link opens the appointment details page. */
+    private static final String PAGE_PATH = "/appointment/";
     /** The reference printed under the patient's QR, for when the camera cannot read it. */
     private static final Pattern MANUAL_CODE = Pattern.compile("^(?:CL-?)?([0-9a-f]{8})$", Pattern.CASE_INSENSITIVE);
     private static final ZoneId CLINIC_ZONE = ZoneId.of("Asia/Kuala_Lumpur");
@@ -35,15 +38,18 @@ public class AttendanceQrService {
     private final ClinicAccessService access;
     private final SecretKeySpec key;
     private final Duration checkInEarlyWindow;
+    private final String publicBaseUrl;
 
     public AttendanceQrService(AppointmentRepository appointments, ClinicAccessService access,
                                @Value("${carelink.attendance-qr-secret:}") String secret,
-                               @Value("${carelink.attendance-check-in-early-minutes:30}") long earlyMinutes) {
+                               @Value("${carelink.attendance-check-in-early-minutes:30}") long earlyMinutes,
+                               @Value("${carelink.public-base-url}") String publicBaseUrl) {
         this.appointments = appointments;
         this.access = access;
         this.key = secret == null || secret.isBlank() ? null
                 : new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
         this.checkInEarlyWindow = Duration.ofMinutes(Math.max(0, earlyMinutes));
+        this.publicBaseUrl = publicBaseUrl.replaceAll("/+$", "");
     }
 
     public AttendanceQrResponse patientQr(Appointment appointment) {
@@ -105,10 +111,40 @@ public class AttendanceQrService {
                 now, verificationHash(appointment), "Attendance confirmed. The patient is checked in and ready for the queue.");
     }
 
+    /**
+     * The details anyone sees when they scan the patient's QR with an ordinary phone camera. The page needs no login,
+     * so the name is masked and nothing is shown once the appointment day is over.
+     */
+    @Transactional(readOnly = true)
+    public AppointmentPageResponse page(String token) {
+        ParsedToken parsed = parse(token);
+        Appointment appointment = verified(appointments.findById(parsed.appointmentId()).orElseThrow(() -> invalidCode()), parsed);
+        if (appointment.getDate().isBefore(LocalDate.now(CLINIC_ZONE)))
+            throw new ApiException(HttpStatus.GONE, "This appointment has passed.");
+        String name = appointment.getPatient().getFullName();
+        return new AppointmentPageResponse(name == null || name.isBlank() ? "***" : name.strip().charAt(0) + "***",
+                appointment.getClinic().getName(),
+                appointment.getDoctorName(), appointment.getDate(), appointment.getStartTime(), appointment.getEndTime(),
+                "CL-" + appointment.getId().toString().substring(0, 8).toUpperCase(Locale.ROOT), pageStatus(appointment));
+    }
+
+    private static String pageStatus(Appointment appointment) {
+        return switch (appointment.getStatus()) {
+            case "CANCELLED", "REJECTED" -> "Cancelled";
+            case "COMPLETED" -> "Completed";
+            case "NO_SHOW" -> "Missed";
+            case "IN_CONSULTATION" -> "In consultation";
+            default -> appointment.getAttendanceCheckedInAt() != null ? "Checked in" : "Confirmed";
+        };
+    }
+
     private Appointment findBySignedQr(String payload, UUID clinicId) {
         ParsedToken parsed = parse(payload);
-        Appointment appointment = appointments.findByIdAndClinicIdForUpdate(parsed.appointmentId(), clinicId)
-                .orElseThrow(() -> invalidCode());
+        return verified(appointments.findByIdAndClinicIdForUpdate(parsed.appointmentId(), clinicId)
+                .orElseThrow(() -> invalidCode()), parsed);
+    }
+
+    private Appointment verified(Appointment appointment, ParsedToken parsed) {
         if (appointment.getAttendanceQrIssuedAt() == null
                 || appointment.getAttendanceQrIssuedAt().toEpochMilli() != parsed.issuedAt()
                 || !validSignature(appointment, parsed.signature())) throw invalidCode();
@@ -141,11 +177,12 @@ public class AttendanceQrService {
         return instant.atZone(CLINIC_ZONE).toLocalTime().format(DISPLAY_TIME);
     }
 
+    /** A link, so a phone camera opens the details page; the front desk scanner reads the same link to check in. */
     private String payload(Appointment appointment) {
         requireKey();
         long issuedAt = appointment.getAttendanceQrIssuedAt().toEpochMilli();
         String unsigned = PREFIX + "|" + appointment.getId() + "|" + issuedAt;
-        return unsigned + "|" + signature(appointment, unsigned);
+        return publicBaseUrl + PAGE_PATH + appointment.getId() + "." + issuedAt + "." + signature(appointment, unsigned);
     }
 
     /** The HMAC-SHA256 signature the patient's QR carries, shown to staff so the two can be compared. */
@@ -172,12 +209,14 @@ public class AttendanceQrService {
         }
     }
 
+    /** Reads the scanned link, or just the part after its last slash. */
     private ParsedToken parse(String payload) {
         if (payload == null) throw invalidCode();
-        String[] parts = payload.trim().split("\\|", -1);
+        String link = payload.trim();
+        String[] parts = link.substring(link.lastIndexOf('/') + 1).split("\\.", -1);
         try {
-            if (parts.length != 5 || !"carelink-attendance".equals(parts[0]) || !"1".equals(parts[1])) throw invalidCode();
-            return new ParsedToken(UUID.fromString(parts[2]), Long.parseLong(parts[3]), parts[4]);
+            if (parts.length != 3) throw invalidCode();
+            return new ParsedToken(UUID.fromString(parts[0]), Long.parseLong(parts[1]), parts[2]);
         } catch (IllegalArgumentException exception) { throw invalidCode(); }
     }
 

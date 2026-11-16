@@ -19,7 +19,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 class AttendanceQrServiceTest {
     AppointmentRepository appointments = mock(AppointmentRepository.class);
     ClinicAccessService access = mock(ClinicAccessService.class);
-    AttendanceQrService service = new AttendanceQrService(appointments, access, "test-attendance-secret", 30);
+    AttendanceQrService service = new AttendanceQrService(appointments, access, "test-attendance-secret", 30, "http://192.168.0.2:8080/");
     ClinicPrincipal principal = new ClinicPrincipal("admin-uid", "clinic@example.com");
     Clinic clinic = new Clinic("Clinic", "REG-QR", "+6012", "clinic@example.com", "Address", "City", "State",
             "50000", List.of("General Practice"), null, "Mon-Fri", "credential.pdf");
@@ -172,6 +172,66 @@ class AttendanceQrServiceTest {
     }
 
     @Test
+    void theQrIsALinkThatOpensTheAppointmentDetails() {
+        Appointment appointment = appointment(LocalDate.now().plusDays(1), LocalTime.NOON, LocalTime.of(12, 20));
+        when(appointments.findById(appointment.getId())).thenReturn(Optional.of(appointment));
+
+        String link = service.patientQr(appointment).payload();
+        var page = service.page(link.substring(link.lastIndexOf('/') + 1));
+
+        assertTrue(link.startsWith("http://192.168.0.2:8080/appointment/" + appointment.getId() + "."), link);
+        assertEquals("P***", page.patientName(), "The page needs no login, so it must not show the full name.");
+        assertEquals("Clinic", page.clinicName());
+        assertEquals(LocalTime.NOON, page.startTime());
+        assertEquals("CL-" + appointment.getId().toString().substring(0, 8).toUpperCase(), page.reference());
+        assertEquals("Confirmed", page.status());
+    }
+
+    @Test
+    void thePageShowsNothingOnceTheAppointmentDayIsOver() {
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur"));
+        Appointment earlierToday = appointment(today, LocalTime.MIN, LocalTime.of(0, 1));
+        Appointment yesterday = appointment(today.minusDays(1), LocalTime.NOON, LocalTime.of(12, 20));
+        when(appointments.findById(earlierToday.getId())).thenReturn(Optional.of(earlierToday));
+        when(appointments.findById(yesterday.getId())).thenReturn(Optional.of(yesterday));
+
+        assertEquals("P***", service.page(pageToken(earlierToday)).patientName());
+        assertEquals(410, assertThrows(ApiException.class, () -> service.page(pageToken(yesterday))).getStatus().value());
+    }
+
+    /** The link for a booking, taken before its QR can expire. */
+    private String pageToken(Appointment appointment) {
+        LocalDate date = appointment.getDate();
+        ReflectionTestUtils.setField(appointment, "date", LocalDate.now().plusDays(1));
+        String link = service.patientQr(appointment).payload();
+        ReflectionTestUtils.setField(appointment, "date", date);
+        return link.substring(link.lastIndexOf('/') + 1);
+    }
+
+    @Test
+    void aChangedOrMadeUpLinkShowsNoDetails() {
+        Appointment appointment = appointment(LocalDate.now().plusDays(1), LocalTime.NOON, LocalTime.of(12, 20));
+        when(appointments.findById(appointment.getId())).thenReturn(Optional.of(appointment));
+        String link = service.patientQr(appointment).payload();
+        String token = link.substring(link.lastIndexOf('/') + 1);
+        String changed = token.substring(0, token.length() - 1) + (token.endsWith("A") ? "B" : "A");
+
+        assertEquals(400, assertThrows(ApiException.class, () -> service.page(changed)).getStatus().value());
+        assertEquals(400, assertThrows(ApiException.class, () -> service.page("not-a-link")).getStatus().value());
+    }
+
+    @Test
+    void theFrontDeskChecksInWithTheScannedLink() {
+        Appointment appointment = dueNow();
+        when(appointments.findByIdAndClinicIdForUpdate(appointment.getId(), clinic.getId())).thenReturn(Optional.of(appointment));
+
+        var result = service.checkIn(principal, service.patientQr(appointment).payload());
+
+        assertEquals(appointment.getId(), result.appointmentId());
+        assertNotNull(appointment.getAttendanceCheckedInAt());
+    }
+
+    @Test
     void rejectsMalformedQrCode() {
         ApiException error = assertThrows(ApiException.class, () -> service.checkIn(principal, "not-a-carelink-code"));
         assertEquals(400, error.getStatus().value());
@@ -195,7 +255,7 @@ class AttendanceQrServiceTest {
         assertEquals("AVAILABLE", qr.state());
         assertEquals("Patient One", qr.patientName());
         assertEquals("Clinic", qr.clinicName());
-        assertEquals(qr.payload().substring(qr.payload().lastIndexOf('|') + 1), qr.verificationHash());
+        assertEquals(qr.payload().substring(qr.payload().lastIndexOf('.') + 1), qr.verificationHash());
         assertEquals(43, qr.verificationHash().length(), "A base64url HMAC-SHA256 signature is 43 characters.");
     }
 
@@ -214,7 +274,7 @@ class AttendanceQrServiceTest {
 
     @Test
     void withoutASigningKeyTheQrIsUnavailableInsteadOfFailing() {
-        AttendanceQrService unsigned = new AttendanceQrService(appointments, access, "", 30);
+        AttendanceQrService unsigned = new AttendanceQrService(appointments, access, "", 30, "http://192.168.0.2:8080");
         Appointment appointment = appointment(LocalDate.now().plusDays(1), LocalTime.NOON, LocalTime.of(12, 20));
 
         var qr = unsigned.patientQr(appointment);
