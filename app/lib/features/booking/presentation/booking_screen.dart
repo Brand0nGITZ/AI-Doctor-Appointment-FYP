@@ -32,6 +32,7 @@ class _BookingScreenState extends State<BookingScreen> {
   late Future<List<DoctorListing>> _doctors;
   String? _specialty;
   bool _specialtyChosen = false;
+  bool _located = true;
 
   @override
   void initState() {
@@ -47,6 +48,7 @@ class _BookingScreenState extends State<BookingScreen> {
   /// Without a location the list still loads, just without distances.
   Future<List<DoctorListing>> _fetch() async {
     final location = await (widget.locate ?? currentPatientLocation)();
+    _located = location != null;
     return _service.doctors(
       triageSessionId: widget.triageSessionId,
       location: location,
@@ -193,6 +195,13 @@ class _BookingScreenState extends State<BookingScreen> {
             ),
           ],
         ),
+        if (!_located) ...[
+          const SizedBox(height: 10),
+          Text(
+            'Turn on location to see how far each clinic is.',
+            style: AppType.text(color: AppTheme.textLight, fontSize: 15),
+          ),
+        ],
         const SizedBox(height: 14),
         for (final doctor in shown) ...[
           _DoctorRow(doctor: doctor, onTap: () => _open(doctor)),

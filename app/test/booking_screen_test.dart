@@ -135,14 +135,15 @@ void main() {
     expect(service.requestedLocation?.latitude, 3.1478);
     expect(service.requestedLocation?.longitude, 101.6953);
     expect(find.text('About 3.7 km away'), findsOneWidget);
+    expect(find.textContaining('Turn on location'), findsNothing);
     expect(find.text(ClinicOption.sample.fullAddress), findsNWidgets(2));
     expect(find.text('Directions'), findsNWidgets(2));
   });
 
   testWidgets('tapping the clinic address copies it', (tester) async {
     String? copied;
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform, (call) async {
+    tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
       if (call.method == 'Clipboard.setData') {
         copied = (call.arguments as Map)['text'] as String;
       }
@@ -161,7 +162,7 @@ void main() {
     expect(find.text('Address copied'), findsOneWidget);
   });
 
-  testWidgets('without location the list loads with no distances',
+  testWidgets('without location the list loads with no distances and says why',
       (tester) async {
     final service =
         _BookingServiceStub(result: [_doctor('Dr. Town', 'General Practice')]);
@@ -172,6 +173,8 @@ void main() {
     expect(service.requestedLocation, isNull);
     expect(find.text('Dr. Town'), findsOneWidget);
     expect(find.textContaining('km away'), findsNothing);
+    expect(find.text('Turn on location to see how far each clinic is.'),
+        findsOneWidget);
   });
 
   testWidgets('without triage it starts on general practitioners',
