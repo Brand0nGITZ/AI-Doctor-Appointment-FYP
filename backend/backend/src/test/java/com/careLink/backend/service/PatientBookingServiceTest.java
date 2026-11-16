@@ -409,6 +409,23 @@ class PatientBookingServiceTest {
     }
 
     @Test
+    void anUrgentAssessmentPutsTheSoonestDoctorBeforeTheNearest() {
+        LocalDate date = LocalDate.now().plusDays(2);
+        ClinicStaff nearLater = doctor(clinicAt(3.1284, 101.6682), "General Practice", true);
+        ClinicStaff farSooner = doctor(clinicAt(3.0267, 101.6166), "General Practice", true);
+        when(slots.findAvailableForPatients(any(), any(), any(), any())).thenReturn(List.of(
+                slot(nearLater, date.plusDays(3), 9), slot(farSooner, date, 16)));
+
+        completedTriage(7L, "URGENT", "General Practice");
+        var urgent = service.doctors(principal, date, date.plusDays(7), 7L, PATIENT_LAT, PATIENT_LON);
+        completedTriage(8L, "ROUTINE", "General Practice");
+        var routine = service.doctors(principal, date, date.plusDays(7), 8L, PATIENT_LAT, PATIENT_LON);
+
+        assertEquals(List.of(farSooner.getId(), nearLater.getId()), urgent.stream().map(doctor -> doctor.id()).toList());
+        assertEquals(List.of(nearLater.getId(), farSooner.getId()), routine.stream().map(doctor -> doctor.id()).toList());
+    }
+
+    @Test
     void rejectsAnImpossibleLocation() {
         LocalDate date = LocalDate.now().plusDays(2);
         ApiException error = assertThrows(ApiException.class,
