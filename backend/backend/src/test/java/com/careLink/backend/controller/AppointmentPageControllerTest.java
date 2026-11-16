@@ -19,7 +19,7 @@ class AppointmentPageControllerTest {
     @Test
     void showsTheDetailsAndTreatsNamesAsPlainText() {
         when(attendance.page("token")).thenReturn(new AppointmentPageResponse("<script>alert(1)</script>", "Clinic & Co",
-                "Dr. Lee", LocalDate.of(2026, 11, 16), LocalTime.NOON, LocalTime.of(12, 20), "CL-45641D45", "Confirmed"));
+                "Dr. Lee", LocalDate.of(2026, 11, 16), LocalTime.NOON, LocalTime.of(12, 20), "Confirmed"));
 
         var response = controller.appointment("token");
 
@@ -28,7 +28,7 @@ class AppointmentPageControllerTest {
         assertFalse(response.getBody().contains("<script>"));
         assertTrue(response.getBody().contains("Clinic &amp; Co"));
         assertTrue(response.getBody().contains("Mon, 16 Nov 2026, 12:00 PM &ndash; 12:20 PM"));
-        assertTrue(response.getBody().contains("CL-45641D45"));
+        assertFalse(response.getBody().contains("Reference"), "The check-in code is for the patient and the clinic only.");
     }
 
     @Test

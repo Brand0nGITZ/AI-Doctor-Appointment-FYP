@@ -41,7 +41,7 @@ public class AppointmentPageController {
                     + row("Doctor", page.doctorName())
                     + row("Appointment", page.date().format(DATE) + ", " + page.startTime().format(TIME)
                             + " – " + page.endTime().format(TIME))
-                    + row("Reference", page.reference()) + row("Status", page.status()) + "</dl>";
+                    + row("Status", page.status()) + "</dl>";
             return ResponseEntity.ok(PAGE.formatted(details));
         } catch (ApiException refused) {
             boolean passed = refused.getStatus() == HttpStatus.GONE;

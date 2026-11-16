@@ -183,7 +183,6 @@ class AttendanceQrServiceTest {
         assertEquals("P***", page.patientName(), "The page needs no login, so it must not show the full name.");
         assertEquals("Clinic", page.clinicName());
         assertEquals(LocalTime.NOON, page.startTime());
-        assertEquals("CL-" + appointment.getId().toString().substring(0, 8).toUpperCase(), page.reference());
         assertEquals("Confirmed", page.status());
     }
 

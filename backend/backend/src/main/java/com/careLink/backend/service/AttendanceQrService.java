@@ -125,7 +125,7 @@ public class AttendanceQrService {
         return new AppointmentPageResponse(name == null || name.isBlank() ? "***" : name.strip().charAt(0) + "***",
                 appointment.getClinic().getName(),
                 appointment.getDoctorName(), appointment.getDate(), appointment.getStartTime(), appointment.getEndTime(),
-                "CL-" + appointment.getId().toString().substring(0, 8).toUpperCase(Locale.ROOT), pageStatus(appointment));
+                pageStatus(appointment));
     }
 
     private static String pageStatus(Appointment appointment) {
