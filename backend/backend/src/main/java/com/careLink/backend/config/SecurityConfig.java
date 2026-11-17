@@ -21,6 +21,8 @@ public class SecurityConfig {
                 .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/clinic-registration/ssm-extract").permitAll()
                 // Stripe cannot send a Firebase token; the webhook verifies Stripe's signature instead.
                 .requestMatchers("/api/v1/payments/stripe/webhook", "/payments/return").permitAll()
+                // A phone that scans a check-in QR has no login; the signed link is checked instead.
+                .requestMatchers(org.springframework.http.HttpMethod.GET, "/appointment/*").permitAll()
                 .anyRequest().authenticated())
                 .exceptionHandling(errors -> errors.authenticationEntryPoint((request, response, exception) ->
                         response.sendError(401, "A valid Firebase ID token is required.")))

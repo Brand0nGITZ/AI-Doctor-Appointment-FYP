@@ -38,6 +38,12 @@ public class PatientBookingService {
             .thenComparing(DoctorRow::distanceKm, Comparator.nullsLast(Comparator.naturalOrder()))
             .thenComparing(DoctorRow::nextOpening, Comparator.nullsLast(Comparator.naturalOrder()))
             .thenComparing(row -> row.doctor().getUser().getFullName());
+    /** For an urgent assessment the soonest opening matters more than the distance. */
+    private static final Comparator<DoctorRow> SOONEST_FIRST = Comparator
+            .comparing((DoctorRow row) -> !row.bookable())
+            .thenComparing(DoctorRow::nextOpening, Comparator.nullsLast(Comparator.naturalOrder()))
+            .thenComparing(DoctorRow::distanceKm, Comparator.nullsLast(Comparator.naturalOrder()))
+            .thenComparing(row -> row.doctor().getUser().getFullName());
     private final AppointmentSlotRepository slots;
     private final AppointmentRepository appointments;
     private final PatientRecordRepository patientRecords;
@@ -97,14 +103,16 @@ public class PatientBookingService {
         Map<UUID, DoctorProfile> profiles = doctorProfiles.findByUserIdIn(
                         listed.stream().map(doctor -> doctor.getUser().getId()).toList())
                 .stream().collect(Collectors.toMap(profile -> profile.getUser().getId(), profile -> profile));
+        AiConsultation triage = triageSessionId == null ? null : completedTriage(principal, triageSessionId);
+        boolean urgent = triage != null && "URGENT".equals(triage.getUrgencyLevel());
         List<DoctorRow> ranked = listed.stream()
                 .filter(doctor -> profiles.containsKey(doctor.getUser().getId()))
                 .map(doctor -> new DoctorRow(doctor, profiles.get(doctor.getUser().getId()),
                         openSlots.getOrDefault(doctor.getId(), List.of()),
                         located ? distanceKm(latitude, longitude, doctor.getClinic()) : null))
-                .sorted(BEST_MATCH).toList();
+                .sorted(urgent ? SOONEST_FIRST : BEST_MATCH).toList();
 
-        String specialty = triageSessionId == null ? null : completedTriage(principal, triageSessionId).getSpecialist();
+        String specialty = triage == null ? null : triage.getSpecialist();
         if (specialty == null || EMERGENCY_DEPARTMENT.equals(specialty))
             return ranked.stream().map(row -> row.response(null)).toList();
         String wanted = OLD_GENERAL_PRACTICE.equals(specialty) ? GENERAL_PRACTICE : specialty;
