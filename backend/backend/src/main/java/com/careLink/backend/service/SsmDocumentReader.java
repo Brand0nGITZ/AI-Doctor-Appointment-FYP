@@ -77,7 +77,10 @@ public final class SsmDocumentReader {
 
         String name = labelled(lines, NAME_LABELS, false);
         if (name == null) name = lines.stream().filter(line -> line.toUpperCase(Locale.ROOT).matches(".*\\b(SDN\\.? ?BHD\\.?|BERHAD|ENTERPRISE|KLINIK|CLINIC)\\b.*")
-                && !line.toLowerCase(Locale.ROOT).contains("suruhanjaya")).findFirst().orElse(null);
+                && !line.toLowerCase(Locale.ROOT).contains("suruhanjaya")).findFirst()
+                // OCR specks can garble a label ("Nama a Perniagaan : X"), so keep only what follows an early colon.
+                .map(line -> line.indexOf(':') >= 0 && line.indexOf(':') < 40 ? line.substring(line.indexOf(':') + 1) : line)
+                .orElse(null);
         String address = labelled(lines, ADDRESS_LABELS, true);
         String owner = labelled(lines, OWNER_LABELS, false);
         if (owner != null) owner = owner.replaceAll("\\(?\\d{6}-?\\d{2}-?\\d{4}\\)?", "").replaceAll("\\s{2,}", " ").trim(); // drop IC numbers
