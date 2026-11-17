@@ -69,6 +69,29 @@ class InsuranceClaimServiceTest {
     }
 
     @Test
+    void paidInvoiceGivesTheMedicalReportOnItsOwnWithoutClaimOrCharges() throws Exception {
+        invoice.markPaidAtCounter(staffUser, Instant.parse("2026-09-06T03:00:00Z"));
+
+        var report = service.medicalReportFor(patient, invoice.getId());
+
+        assertEquals("medical-report-" + invoice.getInvoiceNumber() + ".pdf", report.filename());
+        String text = new PdfTextExtractor(new PdfReader(report.content())).getTextFromPage(1);
+        for (String expected : List.of("Medical Report", "Aisha Lim", "900101-10-1234", "KL Family Clinic", "Dr. Lee",
+                "Fever and body ache for 3 days", "Viral fever with dehydration",
+                "Paracetamol for fever; fluids for dehydration", "No doctor's signature or clinic stamp is included."))
+            assertTrue(text.contains(expected), expected);
+        for (String absent : List.of("Insurance", InsuranceClaimService.INSURER, "RM 59.00", "Private note"))
+            assertFalse(text.contains(absent), absent);
+    }
+
+    @Test
+    void medicalReportStaysLockedUntilPaid() {
+        var error = assertThrows(ApiException.class, () -> service.medicalReportFor(patient, invoice.getId()));
+        assertEquals(HttpStatus.CONFLICT, error.getStatus());
+        assertEquals("The medical report unlocks once this invoice is paid.", error.getMessage());
+    }
+
+    @Test
     void addressDoesNotRepeatWhatTheClinicAlreadyTyped() {
         Clinic clinic = new Clinic("Clinic", "REG-2", "+6012", "c@example.com", "1 Jalan Test, Kuala Lumpur WP 50000",
                 "Kuala Lumpur", "WP", "50000", List.of("General Practice"), "Description", "Mon-Fri", "credential.pdf");

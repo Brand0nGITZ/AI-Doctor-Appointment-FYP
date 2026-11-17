@@ -178,8 +178,17 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
           path: '/payments/invoice/claim',
           redirect: (context, state) =>
               state.extra is Invoice ? null : '/payments',
-          builder: (context, state) =>
-              InsuranceClaimScreen(invoice: state.extra! as Invoice),
+          builder: (context, state) => InvoiceDocumentScreen(
+              invoice: state.extra! as Invoice,
+              document: InvoiceDocument.insuranceClaim),
+        ),
+        GoRoute(
+          path: '/payments/invoice/report',
+          redirect: (context, state) =>
+              state.extra is Invoice ? null : '/payments',
+          builder: (context, state) => InvoiceDocumentScreen(
+              invoice: state.extra! as Invoice,
+              document: InvoiceDocument.medicalReport),
         ),
         GoRoute(
           // Also opened by the carelink://app/payments/confirm deep link that

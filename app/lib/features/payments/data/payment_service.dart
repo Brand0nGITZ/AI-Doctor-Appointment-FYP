@@ -43,10 +43,17 @@ class PaymentService {
     return Uri.parse(response.data!['checkoutUrl'] as String);
   }
 
-  /// The backend only returns this PDF once the invoice is paid.
-  Future<Uint8List> insuranceClaim(String invoiceId) async {
+  /// The backend only returns these PDFs once the invoice is paid and the
+  /// doctor has written the medical report.
+  Future<Uint8List> insuranceClaim(String invoiceId) =>
+      _pdf('/api/v1/payments/invoices/$invoiceId/insurance-claim');
+
+  Future<Uint8List> medicalReport(String invoiceId) =>
+      _pdf('/api/v1/payments/invoices/$invoiceId/medical-report');
+
+  Future<Uint8List> _pdf(String path) async {
     final response = await _dio.get<List<int>>(
-      '/api/v1/payments/invoices/$invoiceId/insurance-claim',
+      path,
       options: (await _options()).copyWith(responseType: ResponseType.bytes),
     );
     return Uint8List.fromList(response.data!);

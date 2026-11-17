@@ -83,6 +83,7 @@ void main() {
 
     expect(find.textContaining('Pay RM'), findsNothing);
     expect(find.textContaining('Paid online'), findsOneWidget);
+    expect(find.text('View medical report'), findsOneWidget);
     expect(find.text('View insurance claim'), findsOneWidget);
   });
 
@@ -95,6 +96,7 @@ void main() {
         _app(InvoiceDetailsScreen(invoiceId: 'inv-1', service: service)));
     await tester.pumpAndSettle();
 
+    expect(find.text('View medical report'), findsNothing);
     expect(find.text('View insurance claim'), findsNothing);
     expect(find.textContaining("Your doctor hasn't written the medical report"),
         findsOneWidget);
@@ -117,10 +119,28 @@ void main() {
     final invoice = testInvoice(paid: true);
     final service = FakePaymentService([invoice])..claimFails = true;
 
-    await tester.pumpWidget(
-        _app(InsuranceClaimScreen(invoice: invoice, service: service)));
+    await tester.pumpWidget(_app(InvoiceDocumentScreen(
+        invoice: invoice,
+        document: InvoiceDocument.insuranceClaim,
+        service: service)));
     await tester.pumpAndSettle();
 
+    expect(find.text('Insurance claim'), findsOneWidget);
+    expect(find.text('Try again'), findsOneWidget);
+    expect(find.text('Save a copy'), findsNothing);
+  });
+
+  testWidgets('medical report opens on its own screen', (tester) async {
+    final invoice = testInvoice(paid: true);
+    final service = FakePaymentService([invoice])..claimFails = true;
+
+    await tester.pumpWidget(_app(InvoiceDocumentScreen(
+        invoice: invoice,
+        document: InvoiceDocument.medicalReport,
+        service: service)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Medical report'), findsOneWidget);
     expect(find.text('Try again'), findsOneWidget);
     expect(find.text('Save a copy'), findsNothing);
   });

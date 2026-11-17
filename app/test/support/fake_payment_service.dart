@@ -68,4 +68,10 @@ class FakePaymentService implements PaymentService {
     if (claimFails) throw StateError('claim unavailable');
     return Uint8List(0);
   }
+
+  @override
+  Future<Uint8List> medicalReport(String invoiceId) async {
+    if (claimFails) throw StateError('report unavailable');
+    return Uint8List(0);
+  }
 }
