@@ -22,8 +22,6 @@ class ExtractedMedicalValue {
   static final _numericResult = RegExp(r'^[<>]?\d+(?:\.\d+)?$');
   static final _textResult = RegExp(r'^[A-Za-z][A-Za-z .-]{0,39}$');
 
-  String get displayValue => '$value${unit == null ? '' : ' $unit'}';
-
   /// Only low-confidence OCR results can be corrected, and a patient can
   /// revisit a correction they already made.
   bool get isEditable => (confidence ?? 100) < 80 || manuallyEdited;

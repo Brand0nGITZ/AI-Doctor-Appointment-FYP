@@ -22,5 +22,4 @@ public final class AuthRequests {
             @NotBlank @Size(max = 30)
             @Pattern(regexp = PatientInputRules.PHONE, message = PatientInputRules.PHONE_MESSAGE) String phone) {}
 
-    public record ClinicUpdate(@NotBlank @Size(max = 500) String operatingHours) {}
 }

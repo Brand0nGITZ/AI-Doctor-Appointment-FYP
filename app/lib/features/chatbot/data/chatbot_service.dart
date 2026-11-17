@@ -105,7 +105,6 @@ class TriageResultData {
 
   static const emergency = 'EMERGENCY';
   static const urgent = 'URGENT';
-  static const routine = 'ROUTINE';
 
   final int sessionId;
   final String urgency;

@@ -31,21 +31,20 @@ Do not put the Firebase Admin service-account JSON in the repository.
 
 ## Backend secrets
 
-Create a Firebase service account from Firebase Console / Google Cloud IAM and store its JSON outside the repository. In the ignored `backend/backend/.env` file configure:
+Create a Firebase service account from Firebase Console / Google Cloud IAM and store its JSON outside the repository. In the ignored `backend/backend/.env` file configure these (the full list is in `backend/backend/.env.example`):
 
 ```properties
-SUPABASE_URL=https://hhzcbveaixhhciydwqru.supabase.co
+SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=your-server-only-service-role-key
-FIREBASE_PROJECT_ID=your-shared-firebase-project-id
 FIREBASE_SERVICE_ACCOUNT_PATH=C:/secure/path/firebase-service-account.json
-APP_ALLOWED_ORIGINS=http://localhost:5173
+CLINIC_WEB_ORIGIN=http://localhost:5173
 ```
 
 Never place `SUPABASE_SERVICE_ROLE_KEY` in Flutter, React, source control, screenshots, or chat. The old publishable key is not sufficient for backend-owned database writes.
 
 ## Database migration
 
-`supabase/migrations/20260905152144_firebase_patient_identity.sql` is applied to the hosted project. It:
+Most tables are created by the backend's Flyway migrations (`backend/backend/src/main/resources/db/migration`). The patient sign-up functions are the exception: they live only in `supabase/migrations/20260905152144_firebase_patient_identity.sql`, which is already applied to the hosted project. Keep the `supabase` folder. The file:
 
 - disables the old Supabase Auth signup trigger;
 - adds `patients.app_user_id -> app_users.id`;

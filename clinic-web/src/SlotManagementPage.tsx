@@ -82,7 +82,7 @@ export function SlotManagementPage() {
   const [busy, setBusy] = useState(false)
   const [walkInOpen, setWalkInOpen] = useState(false)
   const [batchOpen, setBatchOpen] = useState(false)
-  const [reviewing, setReviewing] = useState<{ appointment: QueueAppointment; action: 'approve' | 'reject' | 'cancel' } | null>(null)
+  const [cancelling, setCancelling] = useState<QueueAppointment | null>(null)
   const [decisionReason, setDecisionReason] = useState('')
   const [cancelCategory, setCancelCategory] = useState('')
   const range = useMemo(() => monthRange(month), [month])
@@ -194,23 +194,20 @@ export function SlotManagementPage() {
     finally { setBusy(false) }
   }
 
-  function openReview(appointment: QueueAppointment, action: 'approve' | 'reject' | 'cancel') {
-    setReviewing({ appointment, action }); setDecisionReason(''); setCancelCategory(''); setError('')
+  function openCancel(appointment: QueueAppointment) {
+    setCancelling(appointment); setDecisionReason(''); setCancelCategory(''); setError('')
   }
 
-  async function reviewAppointment() {
-    if (!reviewing) return
-    const { appointment, action } = reviewing
-    if (action === 'cancel' && !cancelCategory) { setError('Choose a cancellation reason.'); return }
-    if (action !== 'approve' && !decisionReason.trim()) { setError('Enter a clear reason for the patient.'); return }
+  async function cancelAppointment() {
+    if (!cancelling) return
+    if (!cancelCategory) { setError('Choose a cancellation reason.'); return }
+    if (!decisionReason.trim()) { setError('Enter a clear reason for the patient.'); return }
     setBusy(true)
     setError(''); setNotice('')
     try {
-      await api.patch(`/api/appointments/${appointment.id}/${action}`, action === 'cancel'
-        ? { category: cancelCategory, reason: decisionReason.trim() }
-        : { reason: decisionReason.trim() })
-      setNotice(action === 'approve' ? 'Appointment approved and added to the doctor queue.' : `Appointment ${action === 'reject' ? 'rejected' : 'cancelled'}.`)
-      setReviewing(null); setDecisionReason(''); await loadSlots(false)
+      await api.patch(`/api/appointments/${cancelling.id}/cancel`, { category: cancelCategory, reason: decisionReason.trim() })
+      setNotice('Appointment cancelled.')
+      setCancelling(null); setDecisionReason(''); await loadSlots(false)
     } catch (caught) { setError(errorMessage(caught)) }
     finally { setBusy(false) }
   }
@@ -266,7 +263,7 @@ export function SlotManagementPage() {
               <span className={`queue-status ${appointment.status.toLowerCase().replaceAll('_', '-')}`}>{appointment.status.replaceAll('_', ' ')}</span>
               <div className="appointment-review-actions">{(() => {
                 const cancel = clinicCancelState(appointment)
-                return cancel === 'open' ? <button className="appointment-action cancel" type="button" onClick={() => openReview(appointment, 'cancel')}>Cancel appointment</button>
+                return cancel === 'open' ? <button className="appointment-action cancel" type="button" onClick={() => openCancel(appointment)}>Cancel appointment</button>
                   : cancel === 'closed' ? <span className="cancel-closed" title="Clinics can only cancel an online booking at least 1 hour before it starts.">Cancellation closed</span> : null
               })()}</div>
             </article>)}</div>}
@@ -298,16 +295,15 @@ export function SlotManagementPage() {
         <footer><button className="secondary" type="button" onClick={closeEditor}>Cancel</button><button className="danger-button" type="button" disabled={busy || selectedSlot.bookedCount > 0} onClick={remove}>{busy ? 'Deleting…' : 'Delete slot'}</button></footer>
       </section>
     </div> : null}
-    {reviewing ? <div className="slot-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !busy) setReviewing(null) }}>
-      <section className={`slot-modal appointment-decision-modal ${reviewing.action}`} role="dialog" aria-modal="true" aria-labelledby="appointment-decision-title">
-        <header><div><span className="eyebrow">Appointment review</span><h2 id="appointment-decision-title">{reviewing.action === 'approve' ? 'Approve this appointment?' : reviewing.action === 'reject' ? 'Reject this request?' : 'Cancel this appointment?'}</h2></div><button type="button" disabled={busy} onClick={() => setReviewing(null)} aria-label="Close">×</button></header>
-        <div className="decision-patient-summary"><span>Q{reviewing.appointment.queueNumber}</span><div><strong>{reviewing.appointment.patientName}</strong><small>{displayTime(reviewing.appointment.startTime)}–{displayTime(reviewing.appointment.endTime)} · {reviewing.appointment.doctorName}</small><p>{reviewing.appointment.visitReason}</p></div></div>
-        {reviewing.action === 'approve' ? <div className="decision-guidance approve">The patient will see the approved status and receive their attendance QR in the mobile app.</div> : <>{reviewing.action === 'cancel' ? <>
-          <div className="decision-guidance cancel">The patient is notified in the app with your reason and message. Their slot reopens, and they can book another time from the app. If they paid in advance, arrange the refund at the counter.{reviewing.appointment.bookingSource === 'ONLINE' ? <> Online bookings can only be cancelled until <strong>{displayTime(cancelCutoff(reviewing.appointment))}</strong>, 1 hour before the appointment.</> : null}</div>
-          <label className="decision-message"><span>Cancellation reason *</span><select required value={cancelCategory} onChange={event => { setCancelCategory(event.target.value); setError('') }}><option value="">Choose a reason</option>{CANCELLATION_REASONS.map(reason => <option key={reason} value={reason}>{reason}</option>)}</select></label>
-        </> : null}<label className="decision-message"><span>Message to patient *</span><textarea autoFocus={reviewing.action !== 'cancel'} maxLength={reviewing.action === 'cancel' ? 440 : 500} required value={decisionReason} onChange={event => { setDecisionReason(event.target.value); setError('') }} placeholder={reviewing.action === 'reject' ? 'Explain why this appointment cannot be accepted and what the patient should do next.' : 'For example: The doctor is unavailable due to an emergency. Please book another time in the app.'} /><small>{decisionReason.length}/{reviewing.action === 'cancel' ? 440 : 500} · This message is shown in the patient app.</small></label></>}
+    {cancelling ? <div className="slot-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !busy) setCancelling(null) }}>
+      <section className="slot-modal appointment-decision-modal cancel" role="dialog" aria-modal="true" aria-labelledby="appointment-decision-title">
+        <header><div><span className="eyebrow">Appointment</span><h2 id="appointment-decision-title">Cancel this appointment?</h2></div><button type="button" disabled={busy} onClick={() => setCancelling(null)} aria-label="Close">×</button></header>
+        <div className="decision-patient-summary"><span>Q{cancelling.queueNumber}</span><div><strong>{cancelling.patientName}</strong><small>{displayTime(cancelling.startTime)}–{displayTime(cancelling.endTime)} · {cancelling.doctorName}</small><p>{cancelling.visitReason}</p></div></div>
+        <div className="decision-guidance cancel">The patient is notified in the app with your reason and message. Their slot reopens, and they can book another time from the app. If they paid in advance, arrange the refund at the counter.{cancelling.bookingSource === 'ONLINE' ? <> Online bookings can only be cancelled until <strong>{displayTime(cancelCutoff(cancelling))}</strong>, 1 hour before the appointment.</> : null}</div>
+        <label className="decision-message"><span>Cancellation reason *</span><select required value={cancelCategory} onChange={event => { setCancelCategory(event.target.value); setError('') }}><option value="">Choose a reason</option>{CANCELLATION_REASONS.map(reason => <option key={reason} value={reason}>{reason}</option>)}</select></label>
+        <label className="decision-message"><span>Message to patient *</span><textarea maxLength={440} required value={decisionReason} onChange={event => { setDecisionReason(event.target.value); setError('') }} placeholder="For example: The doctor is unavailable due to an emergency. Please book another time in the app." /><small>{decisionReason.length}/440 · This message is shown in the patient app.</small></label>
         {error ? <div className="alert error">{error}</div> : null}
-        <footer><button className="secondary" type="button" disabled={busy} onClick={() => setReviewing(null)}>Go back</button><button className={reviewing.action === 'approve' ? 'primary' : 'danger-button'} type="button" disabled={busy} onClick={() => void reviewAppointment()}>{busy ? 'Saving…' : reviewing.action === 'approve' ? 'Approve appointment' : reviewing.action === 'reject' ? 'Reject appointment' : 'Cancel appointment'}</button></footer>
+        <footer><button className="secondary" type="button" disabled={busy} onClick={() => setCancelling(null)}>Go back</button><button className="danger-button" type="button" disabled={busy} onClick={() => void cancelAppointment()}>{busy ? 'Saving…' : 'Cancel appointment'}</button></footer>
       </section>
     </div> : null}
     {batchOpen ? <BatchSlotModal doctors={doctors} initialDate={selectedDate} operatingHours={profile?.operatingHours} breakHours={profile?.breakHours} onClose={() => setBatchOpen(false)} onSaved={() => void loadSlots()} /> : null}

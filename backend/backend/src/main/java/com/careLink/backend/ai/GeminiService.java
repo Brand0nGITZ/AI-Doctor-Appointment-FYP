@@ -182,7 +182,7 @@ public class GeminiService {
     public GeminiService(
             RestClient geminiRestClient,
             @Value("${google.ai.model}") String model,
-            @Value("${google.ai.fallback-model:gemini-3.5-flash-lite}") String fallbackModel,
+            @Value("${google.ai.fallback-model}") String fallbackModel,
             JsonMapper jsonMapper
     ) {
         this.client = geminiRestClient;

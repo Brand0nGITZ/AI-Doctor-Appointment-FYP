@@ -13,7 +13,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 class AppointmentTimeScreen extends StatefulWidget {
   const AppointmentTimeScreen({
     super.key,
-    this.doctor = DoctorListing.sample,
+    required this.doctor,
     this.service,
     this.triageSessionId,
     this.chatbotService,
@@ -308,7 +308,7 @@ class _AppointmentTimeScreenState extends State<AppointmentTimeScreen> {
 class AppointmentBookedScreen extends StatelessWidget {
   const AppointmentBookedScreen({
     super.key,
-    this.appointment = AppointmentDraft.sample,
+    required this.appointment,
   });
 
   final AppointmentDraft appointment;
@@ -405,15 +405,110 @@ class AppointmentBookedScreen extends StatelessWidget {
   }
 }
 
+/// Estimated wait (P-FR15). Shown only while the visit is still ahead.
+class _WaitCard extends StatelessWidget {
+  const _WaitCard(this.appointment);
+
+  final AppointmentDraft appointment;
+
+  @override
+  Widget build(BuildContext context) {
+    final String title;
+    String? note;
+    if (appointment.status == 'IN_CONSULTATION') {
+      title = "You're with the doctor now";
+    } else if (appointment.waitLabel != null) {
+      title = appointment.waitLabel!;
+      note =
+          'The doctor may see more urgent patients first, so this time can change.';
+    } else {
+      title = 'Your wait time will show after you check in';
+    }
+    return CareLinkCard(
+      radius: 14,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.schedule_rounded, color: AppTheme.deepTeal),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: _title17),
+                if (note != null) ...[
+                  const SizedBox(height: 4),
+                  Text(note, style: _body15),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shows a symptom-check reason as a short heading and one point per
+/// sentence. The backend saves it as
+/// "AI symptom assessment (URGENT, General Practice): <summary>".
+class _VisitReason extends StatelessWidget {
+  const _VisitReason(this.reason);
+
+  final String reason;
+
+  static final _fromTriage = RegExp(
+      r'^AI symptom assessment \(([A-Z_]+), ([^)]*)\):\s*(.*)$',
+      dotAll: true);
+
+  @override
+  Widget build(BuildContext context) {
+    final text = _body15.copyWith(color: AppTheme.textDark);
+    final match = _fromTriage.firstMatch(reason);
+    if (match == null) return Text(reason, style: text);
+    final urgency = match.group(1)!;
+    final points = match
+        .group(3)!
+        .split(RegExp(r'(?<=[.!?])\s+'))
+        .map((point) => point.trim())
+        .where((point) => point.isNotEmpty);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Symptom check: ${urgency[0]}${urgency.substring(1).toLowerCase()} · ${match.group(2)}',
+          style: _title17,
+        ),
+        for (final point in points) ...[
+          const SizedBox(height: 6),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('•  ', style: text),
+              Expanded(child: Text(point, style: text)),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// The page stops refreshing once the patient has been called in or the
+/// visit is over.
+bool _waitIsOver(AppointmentDraft appointment) =>
+    !appointment.upcoming ||
+    !const {'PENDING_REVIEW', 'WAITING'}.contains(appointment.status);
+
 class AppointmentDetailsScreen extends StatefulWidget {
   const AppointmentDetailsScreen({
     super.key,
-    this.appointment = AppointmentDraft.sample,
+    this.appointment,
     this.appointmentId,
     this.service,
   });
 
-  final AppointmentDraft appointment;
+  final AppointmentDraft? appointment;
 
   /// Opens this appointment instead, for example from a tapped alert.
   final String? appointmentId;
@@ -426,7 +521,7 @@ class AppointmentDetailsScreen extends StatefulWidget {
 
 class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
   late final BookingService _bookingService;
-  late AppointmentDraft _appointment;
+  AppointmentDraft? _appointment;
   Timer? _refreshTimer;
   bool _refreshing = false;
   bool _loadingLatest = false;
@@ -438,7 +533,7 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
     super.initState();
     _bookingService = widget.service ?? BookingService();
     _appointment = widget.appointment;
-    if (_appointment.appointmentId != null) {
+    if (_appointment?.appointmentId != null) {
       _refresh();
       _refreshTimer = Timer.periodic(
         const Duration(seconds: 5),
@@ -483,21 +578,23 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
   }
 
   Future<void> _refresh({bool silent = false}) async {
-    if (_refreshing || _appointment.appointmentId == null) return;
+    final current = _appointment;
+    if (_refreshing || current?.appointmentId == null) return;
     _refreshing = true;
     if (!silent && mounted) setState(() => _refreshError = null);
     try {
-      final updated = await _bookingService.refreshAppointment(_appointment);
+      final updated = await _bookingService.refreshAppointment(current!);
       if (mounted) {
         setState(() {
           _appointment = updated;
           _refreshError = null;
         });
+        if (_waitIsOver(updated)) _refreshTimer?.cancel();
       }
     } catch (_) {
       if (!silent && mounted) {
         setState(() => _refreshError =
-            'Could not refresh the clinic decision. Pull again in a moment.');
+            'Could not refresh your appointment. Pull again in a moment.');
       }
     } finally {
       _refreshing = false;
@@ -505,12 +602,13 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
   }
 
   void _showQr(BuildContext context) {
-    final payload = _appointment.attendanceQrPayload;
-    if (payload == null) return;
+    final appointment = _appointment;
+    final payload = appointment?.attendanceQrPayload;
+    if (appointment == null || payload == null) return;
     showDialog<void>(
       context: context,
       builder: (context) =>
-          _CheckInQrDialog(appointment: _appointment, payload: payload),
+          _CheckInQrDialog(appointment: appointment, payload: payload),
     );
   }
 
@@ -531,13 +629,23 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
               textAlign: TextAlign.center, style: _heading20),
           const SizedBox(height: 8),
           Text(
-              'Book an appointment first, then the clinic decision and attendance QR will appear here.',
+              'Book an appointment first, then its details and attendance QR will appear here.',
               textAlign: TextAlign.center,
               style: _body15),
         ],
       );
     }
     final appointment = _appointment;
+    if (appointment == null) {
+      return _BookingPage(
+        title: 'Appointment details',
+        children: [
+          const SizedBox(height: 40),
+          Text(_refreshError ?? 'Could not load your appointment.',
+              textAlign: TextAlign.center, style: _body15),
+        ],
+      );
+    }
     final qrAvailable = appointment.attendanceQrPayload != null &&
         appointment.attendanceQrState == 'AVAILABLE';
     final checkedIn = appointment.attendanceQrState == 'CHECKED_IN';
@@ -661,6 +769,12 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
             ],
           ),
         ),
+        if (appointment.upcoming &&
+            const {'WAITING', 'IN_CONSULTATION'}
+                .contains(appointment.status)) ...[
+          const SizedBox(height: 12),
+          _WaitCard(appointment),
+        ],
         const SizedBox(height: 20),
         Text(appointment.clinicName, style: _section17),
         const SizedBox(height: 8),
@@ -674,8 +788,7 @@ class _AppointmentDetailsScreenState extends State<AppointmentDetailsScreen> {
         const SizedBox(height: 8),
         CareLinkCard(
           radius: 14,
-          child: Text(appointment.reason,
-              style: _body15.copyWith(color: AppTheme.textDark)),
+          child: _VisitReason(appointment.reason),
         ),
         const SizedBox(height: 24),
         if (appointment.status == 'REJECTED')
@@ -974,9 +1087,9 @@ class AppointmentStatusBadge extends StatelessWidget {
   }
 }
 
-/// Teal for confirmed visits, amber for pending, red for missed or rejected.
+/// Teal for confirmed visits, amber for unconfirmed, red for missed or rejected.
 StampTone appointmentStampTone(String statusLabel) => switch (statusLabel) {
-      'Pending clinic review' => StampTone.amber,
+      'Not confirmed' => StampTone.amber,
       'Confirmed' || 'Checked in' || 'In consultation' => StampTone.teal,
       'Missed' || 'No-show' || 'Rejected' => StampTone.red,
       _ => StampTone.muted,
@@ -1018,66 +1131,94 @@ class AppointmentTicket extends StatelessWidget {
       bandColor: missed || muted ? AppTheme.mutedBand : AppTheme.deepTeal,
       onTap: onTap,
       bodyPadding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        appointment.timeLabel,
+                        maxLines: 1,
+                        style: AppType.mono(
+                          color:
+                              missed ? AppTheme.textLight : AppTheme.textDark,
+                          fontSize: 34,
+                          height: 36 / 34,
+                          letterSpacing: -0.5,
+                          decoration:
+                              missed ? TextDecoration.lineThrough : null,
+                          decorationColor: AppTheme.textLight,
+                        ),
+                      ),
+                    ),
+                    if (showDate) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        appointment.dateLabel,
+                        style: AppType.text(
+                          color: AppTheme.textDark,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          height: 22 / 17,
+                        ),
+                      ),
+                    ],
+                    SizedBox(height: showDate ? 14 : 10),
+                    Text(
+                      appointment.doctor.name,
+                      style: AppType.text(
+                        color: AppTheme.textDark,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        height: 22 / 17,
+                      ),
+                    ),
+                    Text(
+                      appointment.doctor.specialty,
+                      style: AppType.text(
+                        color: AppTheme.textLight,
+                        fontSize: 15,
+                        height: 20 / 15,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Flexible(
+                child: CareLinkStamp(label: label, tone: tone, large: showDate),
+              ),
+            ],
+          ),
+          if (appointment.waitLabel != null) ...[
+            const SizedBox(height: 12),
+            Row(
               children: [
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
+                const Icon(Icons.schedule_rounded,
+                    size: 18, color: AppTheme.deepTeal),
+                const SizedBox(width: 6),
+                Expanded(
                   child: Text(
-                    appointment.timeLabel,
-                    maxLines: 1,
-                    style: AppType.mono(
-                      color: missed ? AppTheme.textLight : AppTheme.textDark,
-                      fontSize: 34,
-                      height: 36 / 34,
-                      letterSpacing: -0.5,
-                      decoration: missed ? TextDecoration.lineThrough : null,
-                      decorationColor: AppTheme.textLight,
-                    ),
-                  ),
-                ),
-                if (showDate) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    appointment.dateLabel,
+                    appointment.waitLabel!,
                     style: AppType.text(
-                      color: AppTheme.textDark,
-                      fontSize: 17,
+                      color: AppTheme.deepTeal,
+                      fontSize: 15,
                       fontWeight: FontWeight.w700,
-                      height: 22 / 17,
+                      height: 20 / 15,
                     ),
-                  ),
-                ],
-                SizedBox(height: showDate ? 14 : 10),
-                Text(
-                  appointment.doctor.name,
-                  style: AppType.text(
-                    color: AppTheme.textDark,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    height: 22 / 17,
-                  ),
-                ),
-                Text(
-                  appointment.doctor.specialty,
-                  style: AppType.text(
-                    color: AppTheme.textLight,
-                    fontSize: 15,
-                    height: 20 / 15,
                   ),
                 ),
               ],
             ),
-          ),
-          const SizedBox(width: 12),
-          Flexible(
-            child: CareLinkStamp(label: label, tone: tone, large: showDate),
-          ),
+          ],
         ],
       ),
     );

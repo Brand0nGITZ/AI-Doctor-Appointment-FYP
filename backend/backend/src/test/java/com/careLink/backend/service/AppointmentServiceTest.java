@@ -158,14 +158,13 @@ class AppointmentServiceTest {
         ClinicPatient patient = new ClinicPatient(clinic, "PT-1", "Siti Aminah", "+60123456789", "900101-14-1001",
                 LocalDate.of(1990, 1, 1), "FEMALE", null, null);
         patient.linkPatientRecord(new PatientRecord("900101-14-1001", LocalDate.of(1990, 1, 1), "FEMALE", null, null));
-        Appointment appointment = new Appointment(clinic, patient, null, null, "Dr. Lee", LocalDate.of(2026, 11, 9),
+        Appointment appointment = new Appointment(clinic, patient, null, null, "Dr. Lee", LocalDate.now().plusDays(1),
                 LocalTime.of(14, 30), LocalTime.of(15, 0), "ONLINE", "Headache", 1, null);
-        // Only requests made before instant booking can still be rejected.
-        org.springframework.test.util.ReflectionTestUtils.setField(appointment, "status", "PENDING_REVIEW");
         when(staff.findByUserFirebaseUid("uid")).thenReturn(Optional.of(new ClinicStaff(user, clinic)));
         when(appointments.findByIdAndClinicId(appointment.getId(), clinic.getId())).thenReturn(Optional.of(appointment));
 
-        service.reject(new ClinicPrincipal("uid", "clinic@example.com"), appointment.getId(), "Doctor unavailable");
+        service.cancelByClinic(new ClinicPrincipal("uid", "clinic@example.com"), appointment.getId(), "Doctor unavailable",
+                "The doctor is away today.");
 
         verify(events).publishEvent(any(AppointmentDecisionAlerts.Alert.class));
     }

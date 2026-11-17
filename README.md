@@ -1,74 +1,44 @@
 # CareLink — AI-Driven Clinic Management and Patient Consultation Ecosystem
 
-This repository contains three application areas:
+CareLink connects patients and clinics. Patients check their symptoms with an AI assistant, book a doctor, check in with a QR code, see their wait time, pay their bill and keep their medical reports. Clinics manage doctors, slots, the patient queue, treatments, billing and reports.
 
-- `clinic-web`: React + TypeScript clinic registration and authentication portal.
-- `backend/backend`: Spring Boot REST API, Firebase token verification, Supabase PostgreSQL persistence, and private credential upload.
-- `app`: existing Flutter patient prototype.
+## Parts of the project
 
-## One-click startup (Windows)
+| Folder | What it is |
+| --- | --- |
+| `app` | Flutter patient app (Android) |
+| `clinic-web` | React + TypeScript website for clinic staff, doctors and the CareLink admin |
+| `backend/backend` | Spring Boot 4 (Java 21) API shared by the app and the website |
+| `ocr-service` | Local PaddleOCR service that reads text from uploaded medical reports |
+| `docs` | API list, architecture notes and setup guides |
 
-Double-click `Start CareLink.cmd` in the repository root. The launcher starts only services that are not already running, launches the Pixel 7 emulator when necessary, and stores service output in `.carelink-logs`.
+Firebase Authentication handles sign-in for everyone. Supabase provides the PostgreSQL database and private file storage; only the backend talks to it. Gemini (symptom check) and Stripe (card payments, test mode) are called from the backend only.
 
-OCR dependencies must be installed once in `ocr-service/.venv`, and the backend environment file must contain valid Supabase and Firebase configuration.
+## One-click start (Windows)
 
-## Clinic registration foundation
+Double-click `Start CareLink.cmd` in the project folder. It starts whichever of the OCR service, backend, Stripe webhook forwarding, clinic website, Android emulator and patient app are not already running, and writes logs to `.carelink-logs`.
 
-Clinic representatives create an email/password account with Firebase, then submit clinic details and a PDF/JPEG/PNG credential (maximum 10 MB) to Spring Boot. The backend verifies the Firebase ID token, uploads the file to the private Supabase `clinic-credentials` bucket, and transactionally creates `app_users`, `clinics`, and `clinic_staff` records. Only the private object path is stored.
+Before the first run:
 
-`PENDING` and `REJECTED` clinics are restricted to the application-status page. Only `VERIFIED` clinics can call the dashboard endpoint. Disabled users are rejected by the backend. These rules are also reflected in React route guards.
+1. Install the OCR service's packages once (see [ocr-service/README.md](ocr-service/README.md)).
+2. Create `backend/backend/.env` from `backend/backend/.env.example` and fill in the Supabase, Firebase and Gemini values. The backend reads `.env` (and `.env.local`) by itself.
+3. Create `clinic-web/.env.local` from `clinic-web/.env.example` and set the Firebase web API key.
 
-If Firebase account creation succeeds but backend registration fails, the account remains signed in and the same registration form can be submitted again. The UI does not create another Firebase account. This avoids unsafe automated account deletion and makes storage/database outages recoverable.
+Never commit `.env` files or put secrets in `.env.example` or in `VITE_` variables.
 
-## Prerequisites (Windows)
+## Running each part by hand
 
-1. Install Java 21 and Node.js 24 LTS (or a currently supported Node.js LTS).
-2. In Firebase Console for project `ai-doctor-appointment-fyp`, enable **Authentication → Sign-in method → Email/Password**.
-3. Configure a Firebase password policy requiring at least 8 characters, uppercase, lowercase, and a number. The web client applies the same rule without sending passwords to Spring Boot.
-4. Create/download a Firebase Admin service-account JSON and keep it outside this repository.
-5. In Supabase, create a **private** Storage bucket named `clinic-credentials`. Do not add public read policies.
-6. Obtain the Supabase PostgreSQL JDBC connection details and service-role key. The service-role key is backend-only.
-
-## Environment setup (PowerShell)
-
-Copy the templates:
-
-```powershell
-Copy-Item .\clinic-web\.env.example .\clinic-web\.env.local
-Copy-Item .\backend\backend\.env.example .\backend\backend\.env.local
-```
-
-Edit `clinic-web\.env.local` and set the Firebase Web API key. Firebase web configuration is intentionally client-visible.
-
-Spring Boot reads operating-system environment variables rather than `.env.local` automatically. Set them for the current PowerShell session (replace every placeholder):
-
-```powershell
-$env:SUPABASE_DB_URL = 'jdbc:postgresql://YOUR_HOST:5432/postgres?sslmode=require'
-$env:SUPABASE_DB_USERNAME = 'postgres.YOUR_PROJECT_REF'
-$env:SUPABASE_DB_PASSWORD = 'YOUR_DATABASE_PASSWORD'
-$env:SUPABASE_PROJECT_URL = 'https://hhzcbveaixhhciydwqru.supabase.co'
-$env:SUPABASE_SERVICE_ROLE_KEY = 'YOUR_SERVICE_ROLE_KEY'
-$env:FIREBASE_SERVICE_ACCOUNT_PATH = 'C:\secure\firebase-service-account.json'
-$env:CLINIC_WEB_ORIGIN = 'http://localhost:5173'
-```
-
-Never put real secrets in `.env.example`, commit them, or expose them through `VITE_` variables.
-
-## Start the backend
-
-Flyway applies `V1__clinic_registration_foundation.sql` at startup. It creates the three clinic tables when absent and adds the registration fields when the tables already exist.
+Backend (database changes are applied by Flyway at startup, `src/main/resources/db/migration`):
 
 ```powershell
 Set-Location .\backend\backend
-.\mvnw.cmd clean test
+.\mvnw.cmd test
 .\mvnw.cmd spring-boot:run
 ```
 
 The API starts at `http://localhost:8080`.
 
-## Start the clinic web app
-
-Open a second PowerShell window:
+Clinic website:
 
 ```powershell
 Set-Location .\clinic-web
@@ -77,30 +47,22 @@ npm run test
 npm run dev
 ```
 
-Open `http://localhost:5173/clinic/register`.
+Open `http://localhost:5173/clinic/login`. New clinics register at `/clinic/register`; the admin signs in at `/admin/login`.
 
-For a production build:
+Patient app and OCR service: see [app/README.md](app/README.md) and [ocr-service/README.md](ocr-service/README.md).
 
-```powershell
-npm run build
-```
+## Prerequisites
 
-## Manual access-state test
+- Java 21, Node.js 24 LTS, Flutter (stable), Python 3.11 for the OCR service, and Android Studio with a Pixel 7 emulator.
+- Firebase project `ai-doctor-appointment-fyp` with Email/Password sign-in enabled, and a Firebase Admin service-account JSON kept outside this folder.
+- Supabase private storage buckets `clinic-credentials` and `medical-reports`.
+- Optional: the Stripe CLI to forward test payments to the backend.
 
-1. Register a unique Firebase email and clinic registration number. Confirm redirect to `/clinic/application-status` with `PENDING` status.
-2. Locate the clinic row in Supabase Table Editor. For a verified test, set `verification_status` to `VERIFIED`, sign out/in, and confirm `/clinic/dashboard` opens.
-3. Set `verification_status` to `REJECTED` and add a `rejection_reason`. Sign out/in and confirm the reason appears on the status page and the dashboard remains blocked.
-4. Set the related `app_users.is_active` to `false`; protected backend requests must return `403`.
-5. Test logout from the status page and dashboard. Direct protected-route navigation must return to login.
-6. Test password mismatch, a `.txt` credential, and a file larger than 10 MB; each must be rejected before submission.
+## More detail
 
-Use only synthetic clinic information and non-sensitive sample credentials during development.
+- [docs/api_contract.md](docs/api_contract.md): every backend endpoint.
+- [docs/identity_setup.md](docs/identity_setup.md): Firebase sign-in setup.
+- [docs/admin_setup.md](docs/admin_setup.md): creating the CareLink admin account.
+- [docs/system_architecture.md](docs/system_architecture.md): how the parts fit together.
 
-## Clinic endpoints
-
-- `POST /api/clinic-registration` — multipart parts `data` (JSON) and `credential` (file).
-- `GET /api/clinics/me`
-- `GET /api/clinics/application-status`
-- `GET /api/clinic-dashboard/summary` — verified clinics only.
-
-Every clinic endpoint requires `Authorization: Bearer <Firebase-ID-token>`.
+Use only made-up patient and clinic data during development.

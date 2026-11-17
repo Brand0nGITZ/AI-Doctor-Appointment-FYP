@@ -56,9 +56,6 @@ public class AttendanceQrService {
         if (appointment.getAttendanceCheckedInAt() != null)
             return new AttendanceQrResponse("CHECKED_IN", null, validFrom, validUntil,
                     appointment.getAttendanceCheckedInAt(), "You are checked in. Please wait for the doctor to call you.");
-        if ("PENDING_REVIEW".equals(appointment.getStatus()))
-            return new AttendanceQrResponse("PENDING_APPROVAL", null, validFrom, validUntil, null,
-                    "The attendance QR will appear after the clinic approves this appointment.");
         if (appointment.getAttendanceQrIssuedAt() == null || "REJECTED".equals(appointment.getStatus())
                 || "CANCELLED".equals(appointment.getStatus()))
             return new AttendanceQrResponse("UNAVAILABLE", null, validFrom, validUntil, null,
@@ -102,7 +99,7 @@ public class AttendanceQrService {
         return new AttendanceCheckInResponse(appointment.getId(), appointment.getPatient().getReference(),
                 appointment.getPatient().getFullName(), appointment.getClinic().getName(), appointment.getDoctorName(),
                 appointment.getDate(), appointment.getStartTime(), appointment.getEndTime(), appointment.getQueueNumber(),
-                now, verificationHash(appointment), "Attendance confirmed. The patient is checked in and ready for the queue.");
+                now, "Attendance confirmed. The patient is checked in and ready for the queue.");
     }
 
     private Appointment findBySignedQr(String payload, UUID clinicId) {
@@ -123,7 +120,7 @@ public class AttendanceQrService {
             throw new ApiException(HttpStatus.CONFLICT, "That code matches more than one appointment. Please scan the patient's QR instead.");
         Appointment appointment = matches.get(0);
         if (appointment.getAttendanceQrIssuedAt() == null)
-            throw new ApiException(HttpStatus.CONFLICT, "This appointment has not been approved for check-in.");
+            throw new ApiException(HttpStatus.CONFLICT, "This appointment has no check-in QR.");
         return appointment;
     }
 
@@ -146,12 +143,6 @@ public class AttendanceQrService {
         long issuedAt = appointment.getAttendanceQrIssuedAt().toEpochMilli();
         String unsigned = PREFIX + "|" + appointment.getId() + "|" + issuedAt;
         return unsigned + "|" + signature(appointment, unsigned);
-    }
-
-    /** The HMAC-SHA256 signature the patient's QR carries, shown to staff so the two can be compared. */
-    private String verificationHash(Appointment appointment) {
-        if (key == null || appointment.getAttendanceQrIssuedAt() == null) return null;
-        return signature(appointment, PREFIX + "|" + appointment.getId() + "|" + appointment.getAttendanceQrIssuedAt().toEpochMilli());
     }
 
     private boolean validSignature(Appointment appointment, String supplied) {

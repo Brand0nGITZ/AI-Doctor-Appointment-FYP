@@ -76,11 +76,10 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
         ),
         GoRoute(
           path: '/reminders/appointment',
+          redirect: (context, state) =>
+              state.extra is AppointmentReminderDetails ? null : '/home',
           builder: (context, state) => AppointmentReminderScreen(
-            details: state.extra is AppointmentReminderDetails
-                ? state.extra! as AppointmentReminderDetails
-                : null,
-          ),
+              details: state.extra! as AppointmentReminderDetails),
         ),
         GoRoute(
           path: '/reminders/medicine',
@@ -147,19 +146,17 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
         ),
         GoRoute(
           path: '/appointments/reschedule',
+          redirect: (context, state) =>
+              state.extra is AppointmentDraft ? null : '/appointments',
           builder: (context, state) => RescheduleAppointmentScreen(
-            appointment: state.extra is AppointmentDraft
-                ? state.extra! as AppointmentDraft
-                : AppointmentDraft.sample,
-          ),
+              appointment: state.extra! as AppointmentDraft),
         ),
         GoRoute(
           path: '/appointments/cancel',
+          redirect: (context, state) =>
+              state.extra is AppointmentDraft ? null : '/appointments',
           builder: (context, state) => CancelAppointmentScreen(
-            appointment: state.extra is AppointmentDraft
-                ? state.extra! as AppointmentDraft
-                : AppointmentDraft.sample,
-          ),
+              appointment: state.extra! as AppointmentDraft),
         ),
         GoRoute(
           path: '/payments',

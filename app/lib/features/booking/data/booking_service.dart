@@ -68,26 +68,20 @@ class BookingService {
     final attendance = data['attendanceQr'] as Map<String, dynamic>?;
     return AppointmentDraft(
       doctor: DoctorOption(
-        name: data['doctorName'] as String,
-        specialty: data['appointmentType'] as String,
-        yearsExperience: 0,
-        matchPercent: 0,
-        distanceKm: 0,
-        fee: 0,
-        registrationNumber: '',
-      ),
+          name: data['doctorName'] as String,
+          specialty: data['appointmentType'] as String),
       dateLabel: appointmentDateLabel(DateTime.parse(data['date'] as String)),
       timeLabel: appointmentTimeLabel(data['startTime'] as String),
       reason: data['visitReason'] as String,
       reference: data['reference'] as String,
       appointmentId: data['appointmentId'] as String,
-      status: data['status'] as String? ?? 'PENDING_REVIEW',
+      status: data['status'] as String? ?? 'WAITING',
       attendanceQrPayload: attendance?['payload'] as String?,
       attendancePatientName: attendance?['patientName'] as String?,
       attendanceClinicName: attendance?['clinicName'] as String?,
-      attendanceQrState: attendance?['state'] as String? ?? 'PENDING_APPROVAL',
-      attendanceQrMessage: attendance?['message'] as String? ??
-          'The attendance QR will appear after clinic approval.',
+      attendanceQrState: attendance?['state'] as String? ?? 'UNAVAILABLE',
+      attendanceQrMessage:
+          attendance?['message'] as String? ?? 'Attendance QR is unavailable.',
       attendanceValidFrom:
           DateTime.tryParse(attendance?['validFrom'] as String? ?? ''),
       attendanceValidUntil:
@@ -111,14 +105,8 @@ class BookingService {
     final attendance = data['attendanceQr'] as Map<String, dynamic>?;
     return AppointmentDraft(
       doctor: DoctorOption(
-        name: data['doctorName'] as String,
-        specialty: data['appointmentType'] as String,
-        yearsExperience: current.doctor.yearsExperience,
-        matchPercent: current.doctor.matchPercent,
-        distanceKm: current.doctor.distanceKm,
-        fee: current.doctor.fee,
-        registrationNumber: current.doctor.registrationNumber,
-      ),
+          name: data['doctorName'] as String,
+          specialty: data['appointmentType'] as String),
       dateLabel: appointmentDateLabel(DateTime.parse(data['date'] as String)),
       timeLabel: appointmentTimeLabel(data['startTime'] as String),
       reason: data['visitReason'] as String,
@@ -139,6 +127,9 @@ class BookingService {
           DateTime.tryParse(attendance?['checkedInAt'] as String? ?? ''),
       decisionMessage: data['decisionMessage'] as String?,
       upcoming: data['upcoming'] as bool? ?? true,
+      patientsAhead: (data['waitEstimate'] as Map?)?['patientsAhead'] as int?,
+      estimatedWaitMinutes:
+          (data['waitEstimate'] as Map?)?['estimatedMinutes'] as int?,
       clinic: current.clinic,
       slot: current.slot,
     );
@@ -197,12 +188,7 @@ class BookingService {
     return AppointmentDraft(
       doctor: DoctorOption(
           name: data['doctorName'] as String,
-          specialty: data['appointmentType'] as String,
-          yearsExperience: 0,
-          matchPercent: 0,
-          distanceKm: 0,
-          fee: 0,
-          registrationNumber: ''),
+          specialty: data['appointmentType'] as String),
       dateLabel: appointmentDateLabel(date),
       timeLabel: appointmentTimeLabel(data['startTime'] as String),
       reason: data['visitReason'] as String,
@@ -225,6 +211,9 @@ class BookingService {
       clinic: clinic,
       slot: slot,
       upcoming: data['upcoming'] as bool? ?? true,
+      patientsAhead: (data['waitEstimate'] as Map?)?['patientsAhead'] as int?,
+      estimatedWaitMinutes:
+          (data['waitEstimate'] as Map?)?['estimatedMinutes'] as int?,
     );
   }
 

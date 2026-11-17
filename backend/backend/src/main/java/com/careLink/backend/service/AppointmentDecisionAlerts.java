@@ -18,13 +18,11 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
- * Tells the patient when a clinic approves, rejects or cancels an appointment. These are not reminders,
- * so the reminder switch does not apply. The clinic's reason stays in the app, off the lock screen.
+ * Tells the patient when the clinic cancels their appointment. This is not a reminder, so the reminder switch
+ * does not apply. The clinic's reason stays in the app, off the lock screen.
  */
 @Service
 public class AppointmentDecisionAlerts {
-    public enum Decision { APPROVED, REJECTED, CANCELLED }
-
     public record Alert(Long patientRecordId, String title, String body, Map<String, String> data) {}
 
     private static final Logger log = LoggerFactory.getLogger(AppointmentDecisionAlerts.class);
@@ -40,22 +38,13 @@ public class AppointmentDecisionAlerts {
     }
 
     /** Empty for a walk-in patient with no app account. */
-    public static Optional<Alert> alertFor(Appointment appointment, Decision decision) {
+    public static Optional<Alert> alertFor(Appointment appointment) {
         PatientRecord patient = appointment.getPatient().getPatientRecord();
         if (patient == null) return Optional.empty();
         String clinic = appointment.getClinic().getName();
         String when = appointment.getDate().format(DATE) + " at " + appointment.getStartTime().format(TIME);
-        String title = switch (decision) {
-            case APPROVED -> "Appointment confirmed";
-            case REJECTED -> "Appointment request rejected";
-            case CANCELLED -> "Appointment cancelled";
-        };
-        String body = switch (decision) {
-            case APPROVED -> clinic + " confirmed your appointment on " + when + ".";
-            case REJECTED -> clinic + " could not accept your request for " + when + ". Tap for details.";
-            case CANCELLED -> clinic + " cancelled your appointment on " + when + ". Tap for details.";
-        };
-        return Optional.of(new Alert(patient.getId(), title, body, Map.of(
+        String body = clinic + " cancelled your appointment on " + when + ". Tap for details.";
+        return Optional.of(new Alert(patient.getId(), "Appointment cancelled", body, Map.of(
                 "type", "APPOINTMENT_UPDATE", "appointmentId", appointment.getId().toString())));
     }
 

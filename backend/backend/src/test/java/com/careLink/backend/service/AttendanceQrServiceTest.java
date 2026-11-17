@@ -37,17 +37,16 @@ class AttendanceQrServiceTest {
     }
 
     @Test
-    void pendingAppointmentDoesNotExposeQrPayload() {
+    void anOldUnconfirmedRequestHasNoQr() {
         Appointment appointment = legacyRequest(LocalDate.now(), LocalTime.NOON, LocalTime.of(12, 30));
         var qr = service.patientQr(appointment);
-        assertEquals("PENDING_APPROVAL", qr.state());
+        assertEquals("UNAVAILABLE", qr.state());
         assertNull(qr.payload());
     }
 
     @Test
-    void approvalCreatesSignedQrThatIsRejectedBeforeAppointmentTime() {
+    void aBookingsSignedQrIsRefusedBeforeAppointmentTime() {
         Appointment appointment = appointment(LocalDate.now().plusDays(1), LocalTime.NOON, LocalTime.of(12, 30));
-        appointment.approve(adminUser);
         var qr = service.patientQr(appointment);
         when(appointments.findByIdAndClinicIdForUpdate(appointment.getId(), clinic.getId())).thenReturn(Optional.of(appointment));
 
@@ -71,7 +70,6 @@ class AttendanceQrServiceTest {
         LocalDateTime now = LocalDateTime.now(ZoneId.of("Asia/Kuala_Lumpur"));
         Appointment appointment = new Appointment(clinic, patient, null, null, "Dr. Lee", now.toLocalDate(), now.toLocalTime(),
                 LocalTime.MAX, "ONLINE", "Consultation", 1, null);
-        appointment.approve(adminUser);
         return appointment;
     }
 
@@ -107,7 +105,6 @@ class AttendanceQrServiceTest {
     @Test
     void manualCodeIsStillLimitedToTheCheckInWindow() {
         Appointment appointment = appointment(LocalDate.now().plusDays(1), LocalTime.NOON, LocalTime.of(12, 30));
-        appointment.approve(adminUser);
         manualCodeFinds(appointment);
         ApiException error = assertThrows(ApiException.class, () -> service.checkIn(principal, manualCode(appointment)));
         assertTrue(error.getMessage().contains("not active yet"));
@@ -138,7 +135,6 @@ class AttendanceQrServiceTest {
     void qrWindowStartsThirtyMinutesBeforeAndEndsWhenTheSlotEnds() {
         LocalDate date = LocalDate.now().plusDays(1);
         Appointment appointment = appointment(date, LocalTime.of(10, 0), LocalTime.of(10, 20));
-        appointment.approve(adminUser);
 
         var qr = service.patientQr(appointment);
 
@@ -149,7 +145,6 @@ class AttendanceQrServiceTest {
     @Test
     void checkInIsRefusedOnceTheSlotHasEnded() {
         Appointment appointment = appointment(LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur")).minusDays(1), LocalTime.of(8, 0), LocalTime.of(8, 20));
-        appointment.approve(adminUser);
         manualCodeFinds(appointment);
 
         ApiException error = assertThrows(ApiException.class, () -> service.checkIn(principal, manualCode(appointment)));
@@ -161,7 +156,6 @@ class AttendanceQrServiceTest {
     @Test
     void aNoShowCannotBeCheckedInAndItsQrIsExpired() {
         Appointment appointment = appointment(LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur")).minusDays(1), LocalTime.of(8, 0), LocalTime.of(8, 20));
-        appointment.approve(adminUser);
         ReflectionTestUtils.setField(appointment, "status", "NO_SHOW");
         manualCodeFinds(appointment);
 
@@ -195,21 +189,17 @@ class AttendanceQrServiceTest {
         assertEquals("AVAILABLE", qr.state());
         assertEquals("Patient One", qr.patientName());
         assertEquals("Clinic", qr.clinicName());
-        assertEquals(qr.payload().substring(qr.payload().lastIndexOf('|') + 1), qr.verificationHash());
-        assertEquals(43, qr.verificationHash().length(), "A base64url HMAC-SHA256 signature is 43 characters.");
     }
 
     @Test
-    void theFrontDeskSeesTheSameHashAsThePatientsQr() {
+    void theFrontDeskSeesWhoWasCheckedIn() {
         Appointment appointment = dueNow();
-        String patientHash = service.patientQr(appointment).verificationHash();
         manualCodeFinds(appointment);
 
         var result = service.checkIn(principal, manualCode(appointment));
 
         assertEquals("Clinic", result.clinicName());
         assertEquals("Patient One", result.patientName());
-        assertEquals(patientHash, result.verificationHash());
     }
 
     @Test
@@ -221,7 +211,6 @@ class AttendanceQrServiceTest {
 
         assertEquals("UNAVAILABLE", qr.state());
         assertNull(qr.payload());
-        assertNull(qr.verificationHash());
     }
 
     private Appointment appointment(LocalDate date, LocalTime start, LocalTime end) {

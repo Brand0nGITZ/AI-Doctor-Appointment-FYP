@@ -692,7 +692,7 @@ class _TodaysMedicineCardState extends State<TodaysMedicineCard> {
   }
 }
 
-/// The patient's next visit. Refreshes on its own so a clinic decision or a
+/// The patient's next visit. Refreshes on its own so a clinic cancellation or a
 /// booking made on another screen shows up without restarting the app.
 class UpcomingAppointmentCard extends StatefulWidget {
   const UpcomingAppointmentCard({super.key, this.service});

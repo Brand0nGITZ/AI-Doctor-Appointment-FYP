@@ -21,17 +21,17 @@ class ClinicAccessServiceTest {
 
     @BeforeEach void membership() { when(repository.findByUserFirebaseUid("uid")).thenReturn(Optional.of(new ClinicStaff(user, clinic))); }
 
-    @Test void pendingClinicIsDeniedDashboard() { assertEquals(403, assertThrows(ApiException.class, () -> service.dashboard(principal)).getStatus().value()); }
+    @Test void pendingClinicIsDeniedDashboard() { assertEquals(403, assertThrows(ApiException.class, () -> service.verifiedAdminClinic(principal)).getStatus().value()); }
 
     @Test void verifiedClinicCanOpenDashboard() {
         clinic.setVerificationStatus(VerificationStatus.VERIFIED, null);
-        assertEquals("Clinic", service.dashboard(principal).clinicName());
+        assertEquals("Clinic", service.verifiedAdminClinic(principal).getName());
     }
 
     @Test void rejectedClinicIsDeniedAndReasonIsReturned() {
         clinic.setVerificationStatus(VerificationStatus.REJECTED, "Document is unreadable");
         assertEquals("Document is unreadable", service.status(principal).rejectionReason());
-        assertThrows(ApiException.class, () -> service.dashboard(principal));
+        assertThrows(ApiException.class, () -> service.verifiedAdminClinic(principal));
     }
 
     @Test void disabledUserIsDenied() {

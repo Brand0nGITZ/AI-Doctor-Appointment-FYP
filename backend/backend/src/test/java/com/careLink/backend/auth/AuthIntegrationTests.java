@@ -148,14 +148,6 @@ class AuthIntegrationTests {
                 argThat(body -> body.get("p_firebase_uid").equals("firebase-uid")));
     }
 
-    @Test
-    void patientCannotUpdateClinic() throws Exception {
-        mvc.perform(patch("/api/v1/auth/clinic").header("Authorization", "Bearer firebase-token")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"operatingHours\":\"Mon-Fri\"}"))
-                .andExpect(status().isForbidden());
-    }
-
     private ResultActions register(String name, String phone, String ic) throws Exception {
         return mvc.perform(post("/api/v1/auth/register")
                 .header("Authorization", "Bearer firebase-token")

@@ -376,15 +376,20 @@ class CareLinkStamp extends StatelessWidget {
 
   Widget _stamp() {
     final ink = tone.ink;
-    final text = Text(
-      label.toUpperCase(),
-      textAlign: TextAlign.center,
-      style: AppType.text(
-        color: ink,
-        fontSize: large ? 15 : 13,
-        fontWeight: FontWeight.w700,
-        letterSpacing: large ? 1.6 : 1.1,
-        height: large ? 19 / 15 : 16 / 13,
+    // One line, shrunk to fit, so a long word like CONSULTATION never
+    // breaks mid-word in a narrow space.
+    final text = FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(
+        label.toUpperCase(),
+        maxLines: 1,
+        style: AppType.text(
+          color: ink,
+          fontSize: large ? 15 : 13,
+          fontWeight: FontWeight.w700,
+          letterSpacing: large ? 1.6 : 1.1,
+          height: large ? 19 / 15 : 16 / 13,
+        ),
       ),
     );
     final padding = large
@@ -447,36 +452,6 @@ class _DashedStampPainter extends CustomPainter {
   @override
   bool shouldRepaint(_DashedStampPainter old) =>
       old.color != color || old.width != width;
-}
-
-/// A status label in list rows and detail screens. It keeps its old colour
-/// API so callers pass an ink; it now renders as a small straight stamp.
-class CareLinkStatusBadge extends StatelessWidget {
-  const CareLinkStatusBadge({
-    super.key,
-    required this.label,
-    this.backgroundColor = AppTheme.tealWash,
-    this.foregroundColor = AppTheme.deepTeal,
-    this.height = 28,
-    this.fontSize = 12,
-  });
-
-  final String label;
-  final Color backgroundColor;
-  final Color foregroundColor;
-  final double height;
-  final double fontSize;
-
-  @override
-  Widget build(BuildContext context) {
-    final tone = switch (foregroundColor.toARGB32()) {
-      0xFF8A5A00 => StampTone.amber,
-      0xFFB4232C => StampTone.red,
-      0xFF4A6262 || 0xFF5E7474 || 0xFF123A3A => StampTone.muted,
-      _ => StampTone.teal,
-    };
-    return CareLinkStamp(label: label, tone: tone, large: false);
-  }
 }
 
 /// Card stock: the base surface for every grouped block.
@@ -667,104 +642,6 @@ String careLinkInitials(String name) {
   final first = parts.first[0];
   final second = parts.length > 1 ? parts[1][0] : '';
   return (first + second).toUpperCase();
-}
-
-class CareLinkInfoCard extends StatelessWidget {
-  const CareLinkInfoCard({
-    super.key,
-    required this.title,
-    required this.subtitle,
-    required this.meta,
-    this.icon,
-    this.onTap,
-    this.height = 124,
-    this.badge,
-  });
-
-  final String title;
-  final String subtitle;
-  final String meta;
-  final IconData? icon;
-  final VoidCallback? onTap;
-  final double height;
-  final Widget? badge;
-
-  @override
-  Widget build(BuildContext context) {
-    return CareLinkCard(
-      onTap: onTap,
-      padding: EdgeInsets.zero,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: height),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              if (icon != null) ...[
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: AppTheme.tealWash,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  alignment: Alignment.center,
-                  child: Icon(icon, size: 22, color: AppTheme.primaryTeal),
-                ),
-                const SizedBox(width: 14),
-              ],
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            title,
-                            style: AppType.text(
-                              color: AppTheme.textDark,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                              height: 21 / 16,
-                            ),
-                          ),
-                        ),
-                        if (badge != null) ...[
-                          const SizedBox(width: 8),
-                          badge!,
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      subtitle,
-                      style: AppType.text(
-                        color: AppTheme.textLight,
-                        fontSize: 15,
-                        height: 20 / 15,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      meta,
-                      style: AppType.text(
-                        color: AppTheme.textLight,
-                        fontSize: 14,
-                        height: 19 / 14,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 /// Material 3 navigation bar: full width on card stock with a pill indicator.

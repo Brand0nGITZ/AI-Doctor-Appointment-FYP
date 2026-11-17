@@ -7,6 +7,8 @@ import 'package:patient_app/features/booking/domain/booking_models.dart';
 import 'package:patient_app/features/booking/presentation/appointment_flow_screens.dart';
 import 'package:patient_app/features/booking/presentation/appointment_management_screens.dart';
 
+import 'support/booking_fixtures.dart';
+
 AppointmentSlotOption _slot(String id, DateTime date, String start) =>
     AppointmentSlotOption(
       id: id,
@@ -26,12 +28,13 @@ final _nextMonday = _slot('next-monday', DateTime(2026, 11, 16), '14:00:00');
 
 AppointmentDraft _appointment({String timeLabel = '9:00 AM'}) =>
     AppointmentDraft(
-      doctor: DoctorOption.sarah,
+      doctor: testDoctor,
+      reference: 'CL-TEST',
       dateLabel: 'Mon, 9 Nov',
       timeLabel: timeLabel,
       reason: 'Cough',
       appointmentId: 'appointment-1',
-      clinic: ClinicOption.sample,
+      clinic: testClinic,
       slot: _current,
     );
 

@@ -34,7 +34,6 @@ class DoctorMedicalReportServiceTest {
         patient.linkPatientRecord(patientRecord);
         appointment = new Appointment(clinic, patient, null, doctor, "Dr Lee", LocalDate.now(), LocalTime.of(10, 0),
                 LocalTime.of(10, 20), "ONLINE", "Review results", 1, null);
-        appointment.approve(doctor.getUser());
         when(patientRecord.getId()).thenReturn(42L);
         when(access.verifiedDoctorMembership(principal, true)).thenReturn(doctor);
         when(appointments.findByIdAndClinicIdAndDoctorStaffId(appointment.getId(), clinic.getId(), doctor.getId()))

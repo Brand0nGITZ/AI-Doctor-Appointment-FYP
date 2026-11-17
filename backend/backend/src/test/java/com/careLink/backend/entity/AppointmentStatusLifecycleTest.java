@@ -18,39 +18,6 @@ class AppointmentStatusLifecycleTest {
         assertEquals("WAITING", appointment.getStatus());
         assertNotNull(appointment.getAttendanceQrIssuedAt());
         assertStatusSynced(appointment);
-
-        // Approving a booking that is already confirmed changes nothing.
-        appointment.approve(reviewer());
-        assertEquals("WAITING", appointment.getStatus());
-    }
-
-    @Test
-    void anOlderRequestStillWaitingForReviewCanBeApproved() {
-        Appointment appointment = legacyRequest();
-
-        appointment.approve(reviewer());
-
-        assertEquals("WAITING", appointment.getStatus());
-        assertNotNull(appointment.getAttendanceQrIssuedAt());
-    }
-
-    @Test
-    void clinicCanRejectAPendingOnlineAppointment() {
-        Appointment appointment = legacyRequest();
-
-        appointment.reject(reviewer(), "Doctor unavailable");
-
-        assertEquals("REJECTED", appointment.getStatus());
-        assertEquals("Doctor unavailable", appointment.getReviewReason());
-        assertStatusSynced(appointment);
-    }
-
-    /** A request made before instant booking, still waiting for the clinic. */
-    private Appointment legacyRequest() {
-        Appointment appointment = onlineAppointment();
-        org.springframework.test.util.ReflectionTestUtils.setField(appointment, "status", "PENDING_REVIEW");
-        org.springframework.test.util.ReflectionTestUtils.setField(appointment, "attendanceQrIssuedAt", null);
-        return appointment;
     }
 
     private Appointment onlineAppointment() {
@@ -64,9 +31,6 @@ class AppointmentStatusLifecycleTest {
                 slot.getEndTime(), "ONLINE", "Check-up", 1, null);
     }
 
-    private AppUser reviewer() {
-        return new AppUser("reviewer-uid", "admin@example.com", "Clinic Admin", "+60123456789");
-    }
 
     private void assertStatusSynced(Appointment appointment) {
         String clinicStatus = AppointmentResponse.from(appointment).status();

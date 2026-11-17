@@ -24,6 +24,8 @@ import 'package:provider/provider.dart';
 
 import 'support/fake_payment_service.dart';
 
+import 'support/booking_fixtures.dart';
+
 class _DesignTestIdentity implements FirebaseIdentityProvider {
   @override
   bool get hasCurrentUser => false;
@@ -74,12 +76,12 @@ void main() {
       ),
       const ChatHistoryScreen(),
       const BookingScreen(),
-      const AppointmentTimeScreen(),
-      const AppointmentBookedScreen(),
-      const AppointmentDetailsScreen(),
-      const RescheduleAppointmentScreen(),
-      const CancelAppointmentScreen(),
-      const AppointmentReminderScreen(),
+      const AppointmentTimeScreen(doctor: testDoctorListing),
+      const AppointmentBookedScreen(appointment: testAppointment),
+      const AppointmentDetailsScreen(appointment: testAppointment),
+      const RescheduleAppointmentScreen(appointment: testAppointment),
+      const CancelAppointmentScreen(appointment: testAppointment),
+      AppointmentReminderScreen(details: testReminder()),
       const MedicineReminderScreen(),
       PaymentScreen(service: payments),
       InvoiceDetailsScreen(invoiceId: 'inv-1', service: payments),

@@ -48,12 +48,6 @@ public class AuthService {
                         "p_phone", input.phone().trim())));
     }
 
-    public Map<String, Object> updateClinic(String idToken, AuthRequests.ClinicUpdate input) {
-        tokenVerifier.verify(idToken);
-        throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                "Use the clinic staff application for clinic updates.");
-    }
-
     public static String bearer(String authorization) {
         if (authorization == null || !authorization.startsWith("Bearer ")
                 || authorization.substring(7).isBlank()) {

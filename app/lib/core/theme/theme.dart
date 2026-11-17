@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 /// stock on a Clinic Mint ground, deep teal header bands, stamped status.
 class AppTheme {
   // Ink and ground.
-  static const Color primaryColor = Color(0xFF123A3A);
   static const Color textDark = Color(0xFF123A3A);
   static const Color textLight = Color(0xFF4A6262);
   // Placeholder and tertiary text; 4.8:1 on card stock.
@@ -16,10 +15,8 @@ class AppTheme {
 
   // Teal: deep teal carries bands, filled buttons and teal text; logo teal is
   // for the logo, icons and accents only, never behind small white text.
-  static const Color brandText = Color(0xFF00756C);
   static const Color deepTeal = Color(0xFF00756C);
   static const Color primaryTeal = Color(0xFF009C8F);
-  static const Color accentColor = Color(0xFF00756C);
   static const Color tealWash = Color(0xFFE3F1EE);
   static const Color tealIndicator = Color(0xFFCDEBE5);
 
@@ -29,10 +26,6 @@ class AppTheme {
   static const Color redInk = Color(0xFFB4232C);
   static const Color redWash = Color(0xFFFBECEC);
   static const Color mutedBand = Color(0xFF4A6262);
-
-  static const Color errorColor = redInk;
-  static const Color warningColor = amberInk;
-  static const Color infoColor = deepTeal;
 
   static ThemeData get lightTheme {
     const scheme = ColorScheme.light(

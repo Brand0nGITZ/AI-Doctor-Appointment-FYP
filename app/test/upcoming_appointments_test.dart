@@ -7,6 +7,8 @@ import 'package:patient_app/features/booking/domain/booking_models.dart';
 import 'package:patient_app/features/booking/presentation/appointment_flow_screens.dart';
 import 'package:patient_app/features/home/presentation/home_screen.dart';
 
+import 'support/booking_fixtures.dart';
+
 class _FakeBookingService extends BookingService {
   _FakeBookingService(this.result)
       : super(dio: Dio(), tokenProvider: () async => 'token');
@@ -27,7 +29,8 @@ class _FakeBookingService extends BookingService {
 AppointmentDraft _appointment(String status,
         {bool upcoming = true, DateTime? checkedInAt}) =>
     AppointmentDraft(
-      doctor: DoctorOption.sarah,
+      doctor: testDoctor,
+      reference: 'CL-TEST',
       dateLabel: 'Thu, 5 Nov',
       timeLabel: '9:00 AM',
       reason: 'Cough',
@@ -44,9 +47,8 @@ Future<void> _pump(WidgetTester tester, Widget child) async {
 
 void main() {
   test('status labels follow the real appointment state', () {
-    expect(_appointment('PENDING_REVIEW').statusLabel, 'Pending clinic review');
     expect(_appointment('PENDING_REVIEW', upcoming: false).statusLabel,
-        'Not reviewed');
+        'Not confirmed');
     expect(_appointment('WAITING').statusLabel, 'Confirmed');
     expect(_appointment('WAITING', upcoming: false).statusLabel, 'Missed');
     expect(_appointment('NO_SHOW', upcoming: false).statusLabel, 'No-show');
@@ -73,11 +75,11 @@ void main() {
     await _pump(
         tester,
         UpcomingAppointmentCard(
-            service: _FakeBookingService([_appointment('PENDING_REVIEW')])));
+            service: _FakeBookingService([_appointment('WAITING')])));
 
     expect(find.text('9:00 AM'), findsOneWidget);
     expect(find.text('Thu, 5 Nov'), findsOneWidget);
-    expect(find.text('PENDING CLINIC REVIEW'), findsOneWidget);
+    expect(find.text('CONFIRMED'), findsOneWidget);
   });
 
   testWidgets('home card ignores past visits', (tester) async {
@@ -119,7 +121,7 @@ void main() {
     await tester.pump();
     expect(find.text('CONFIRMED'), findsNothing);
     expect(find.text('MISSED'), findsOneWidget);
-    expect(find.text('NOT REVIEWED'), findsOneWidget);
+    expect(find.text('NOT CONFIRMED'), findsOneWidget);
   });
 
   testWidgets('an empty Upcoming tab says so instead of staying blank',

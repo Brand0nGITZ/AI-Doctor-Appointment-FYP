@@ -37,17 +37,6 @@ public class AppointmentController {
         access.verifiedAdminClinic(principal); return ResponseEntity.status(HttpStatus.CREATED).body(service.registerWalkIn(principal, request));
     }
 
-    @PatchMapping("/{appointmentId}/approve")
-    AppointmentResponse approve(@AuthenticationPrincipal ClinicPrincipal principal, @PathVariable java.util.UUID appointmentId) {
-        access.verifiedAdminClinic(principal); return service.approve(principal, appointmentId);
-    }
-
-    @PatchMapping("/{appointmentId}/reject")
-    AppointmentResponse reject(@AuthenticationPrincipal ClinicPrincipal principal, @PathVariable java.util.UUID appointmentId,
-                               @Valid @RequestBody AppointmentDecisionRequest request) {
-        access.verifiedAdminClinic(principal); return service.reject(principal, appointmentId, request.reason());
-    }
-
     @PatchMapping("/{appointmentId}/cancel")
     AppointmentResponse cancel(@AuthenticationPrincipal ClinicPrincipal principal, @PathVariable java.util.UUID appointmentId,
                                @Valid @RequestBody ClinicCancellationRequest request) {
