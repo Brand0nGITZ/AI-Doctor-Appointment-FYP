@@ -117,7 +117,9 @@ export interface Treatment {
   id: string; appointmentId: string; patientReference: string; patientName: string; doctorName: string; visitDate: string;
   diagnosis: string; clinicalNotes?: string; consultationFee: number; medicationSubtotal: number;
   totalAmount: number; status: 'COMPLETED'; prescriptions: PrescriptionItem[];
+  medicalReport?: TreatmentMedicalReport | null;
 }
+export interface TreatmentMedicalReport { symptoms: string; diagnosis: string; treatmentReasons: string; updatedAt: string }
 export interface PrescriptionInput { medicationCode: string; dosage: string; quantity: number }
 export interface TreatmentInput {
   appointmentId: string; patientReference: string; patientName: string; doctorName: string; visitDate: string;

@@ -42,12 +42,15 @@ class InsuranceClaimServiceTest {
                 new BigDecimal("50.00"), new BigDecimal("9.00"),
                 List.of(new TreatmentPrescription("PCM500", "Paracetamol 500 mg", "1 tablet twice daily", 18,
                         new BigDecimal("0.50"))));
+        treatment.writeMedicalReport("Fever and body ache for 3 days, with a sore throat and dry cough. No breathing difficulty.",
+                "Viral fever with dehydration",
+                "Paracetamol for fever; fluids for dehydration. Reviewed again if the fever lasts beyond five days or worsens.");
         invoice = new Invoice(treatment);
         when(invoices.findPatientInvoice(invoice.getId(), "patient-uid")).thenReturn(Optional.of(invoice));
     }
 
     @Test
-    void paidInvoiceProducesClaimFromTheVisitRecords() throws Exception {
+    void paidInvoiceProducesClaimFromTheVisitRecordsAndMedicalReport() throws Exception {
         invoice.markPaidAtCounter(staffUser, Instant.parse("2026-09-06T03:00:00Z"));
 
         var claim = service.claimFor(patient, invoice.getId());
@@ -56,11 +59,36 @@ class InsuranceClaimServiceTest {
         PdfReader pdf = new PdfReader(claim.content());
         assertEquals(1, pdf.getNumberOfPages());
         String text = new PdfTextExtractor(pdf).getTextFromPage(1);
-        for (String expected : List.of("Aisha Lim", "900101-10-1234", "KL Family Clinic", "Dr. Lee", "Viral fever",
+        for (String expected : List.of("Aisha Lim", "900101-10-1234", "KL Family Clinic", "Dr. Lee",
+                "Medical report", "Fever and body ache for 3 days", "Viral fever with dehydration",
+                "Paracetamol for fever; fluids for dehydration", "No doctor's signature or clinic stamp is included.",
                 "Paracetamol 500 mg", "RM 59.00", invoice.getInvoiceNumber(), "Paid at clinic counter",
                 InsuranceClaimService.INSURER, "Not sent to any insurer"))
             assertTrue(text.contains(expected), expected);
         assertFalse(text.contains("Private note"));
+    }
+
+    @Test
+    void paidInvoiceGivesTheMedicalReportOnItsOwnWithoutClaimOrCharges() throws Exception {
+        invoice.markPaidAtCounter(staffUser, Instant.parse("2026-09-06T03:00:00Z"));
+
+        var report = service.medicalReportFor(patient, invoice.getId());
+
+        assertEquals("medical-report-" + invoice.getInvoiceNumber() + ".pdf", report.filename());
+        String text = new PdfTextExtractor(new PdfReader(report.content())).getTextFromPage(1);
+        for (String expected : List.of("Medical Report", "Aisha Lim", "900101-10-1234", "KL Family Clinic", "Dr. Lee",
+                "Fever and body ache for 3 days", "Viral fever with dehydration",
+                "Paracetamol for fever; fluids for dehydration", "No doctor's signature or clinic stamp is included."))
+            assertTrue(text.contains(expected), expected);
+        for (String absent : List.of("Insurance", InsuranceClaimService.INSURER, "RM 59.00", "Private note"))
+            assertFalse(text.contains(absent), absent);
+    }
+
+    @Test
+    void medicalReportStaysLockedUntilPaid() {
+        var error = assertThrows(ApiException.class, () -> service.medicalReportFor(patient, invoice.getId()));
+        assertEquals(HttpStatus.CONFLICT, error.getStatus());
+        assertEquals("The medical report unlocks once this invoice is paid.", error.getMessage());
     }
 
     @Test
@@ -69,6 +97,21 @@ class InsuranceClaimServiceTest {
                 "Kuala Lumpur", "WP", "50000", List.of("General Practice"), "Description", "Mon-Fri", "credential.pdf");
 
         assertEquals("1 Jalan Test, Kuala Lumpur WP 50000", InsuranceClaimService.address(clinic));
+    }
+
+    @Test
+    void paidInvoiceHasNoClaimUntilTheDoctorWritesTheMedicalReport() {
+        Treatment unreported = new Treatment(invoice.getClinic(), invoice.getTreatment().getDoctorStaff(),
+                invoice.getTreatment().getAppointment());
+        unreported.update("PT-1", "Aisha Lim", "Dr. Lee", LocalDate.of(2026, 9, 6), "Viral fever", null,
+                new BigDecimal("50.00"), BigDecimal.ZERO, List.of());
+        Invoice waiting = new Invoice(unreported);
+        waiting.markPaidAtCounter(staffUser, Instant.parse("2026-09-06T03:00:00Z"));
+        when(invoices.findPatientInvoice(waiting.getId(), "patient-uid")).thenReturn(Optional.of(waiting));
+
+        var error = assertThrows(ApiException.class, () -> service.claimFor(patient, waiting.getId()));
+        assertEquals(HttpStatus.CONFLICT, error.getStatus());
+        assertTrue(error.getMessage().contains("medical report"));
     }
 
     @Test

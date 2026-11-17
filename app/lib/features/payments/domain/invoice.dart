@@ -38,6 +38,7 @@ class Invoice {
     required this.createdAt,
     this.paymentMethod,
     this.paidAt,
+    this.medicalReportReady = false,
   });
 
   factory Invoice.fromJson(Map<String, dynamic> json) => Invoice(
@@ -59,6 +60,7 @@ class Invoice {
         paidAt: json['paidAt'] == null
             ? null
             : DateTime.parse(json['paidAt'] as String).toLocal(),
+        medicalReportReady: json['medicalReportReady'] as bool? ?? false,
       );
 
   final String id;
@@ -75,6 +77,9 @@ class Invoice {
   final String? paymentMethod;
   final DateTime? paidAt;
 
+  /// The insurance claim also needs the doctor's medical report for the visit.
+  final bool medicalReportReady;
+
   bool get isPaid => status == 'PAID';
 
   String get paymentMethodLabel => switch (paymentMethod) {
@@ -87,16 +92,36 @@ class Invoice {
 String formatRinggit(double amount) => 'RM ${amount.toStringAsFixed(2)}';
 
 const _months = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
 ];
 
 String formatInvoiceDate(DateTime date) =>
     '${date.day} ${_months[date.month - 1]} ${date.year}';
 
 const _fullMonths = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
 ];
 
 String formatInvoiceMonth(DateTime date) =>

@@ -111,16 +111,24 @@ class _InvoiceDetailsScreenState extends State<InvoiceDetailsScreen> {
                     ),
               child: _ChargeBreakdown(invoice),
             ),
-            if (invoice.isPaid) ...[
+            if (invoice.isPaid && !invoice.medicalReportReady)
+              Text(
+                "Your doctor hasn't written the medical report yet. "
+                'The report and the insurance claim unlock once they do.',
+                style: _small,
+              ),
+            if (invoice.isPaid && invoice.medicalReportReady) ...[
+              CareLinkSecondaryButton(
+                label: 'View medical report',
+                onPressed: () =>
+                    context.push('/payments/invoice/report', extra: invoice),
+              ),
               CareLinkSecondaryButton(
                 label: 'View insurance claim',
                 onPressed: () =>
                     context.push('/payments/invoice/claim', extra: invoice),
               ),
-              Text(
-                'Sample claim for demonstration. It is not sent to any insurer.',
-                style: _small,
-              ),
+              Text(InvoiceDocument.insuranceClaim.note!, style: _small),
             ],
           ],
         );
@@ -129,35 +137,66 @@ class _InvoiceDetailsScreenState extends State<InvoiceDetailsScreen> {
   }
 }
 
-/// Opens the claim PDF inside the app. Saving a copy is the patient's choice.
-class InsuranceClaimScreen extends StatefulWidget {
-  const InsuranceClaimScreen({super.key, required this.invoice, this.service});
+/// The two PDFs a paid invoice unlocks once the doctor has written the
+/// medical report. Not every patient claims insurance, so the report is
+/// also available on its own.
+enum InvoiceDocument {
+  medicalReport('Medical report', 'medical-report', null),
+  insuranceClaim('Insurance claim', 'insurance-claim',
+      'Sample claim for demonstration. It is not sent to any insurer.');
+
+  const InvoiceDocument(this.title, this.filePrefix, this.note);
+
+  final String title;
+  final String filePrefix;
+  final String? note;
+
+  Future<Uint8List> fetch(PaymentService service, String invoiceId) =>
+      this == medicalReport
+          ? service.medicalReport(invoiceId)
+          : service.insuranceClaim(invoiceId);
+}
+
+/// Opens an invoice's PDF inside the app. Saving a copy is the patient's
+/// choice.
+class InvoiceDocumentScreen extends StatefulWidget {
+  const InvoiceDocumentScreen({
+    super.key,
+    required this.invoice,
+    required this.document,
+    this.service,
+  });
 
   final Invoice invoice;
+  final InvoiceDocument document;
   final PaymentService? service;
 
   @override
-  State<InsuranceClaimScreen> createState() => _InsuranceClaimScreenState();
+  State<InvoiceDocumentScreen> createState() => _InvoiceDocumentScreenState();
 }
 
-class _InsuranceClaimScreenState extends State<InsuranceClaimScreen> {
+class _InvoiceDocumentScreenState extends State<InvoiceDocumentScreen> {
   late final PaymentService _service = widget.service ?? PaymentService();
-  late Future<Uint8List> _claim = _service.insuranceClaim(widget.invoice.id);
+  late Future<Uint8List> _pdf = _load();
   bool _saving = false;
 
+  Future<Uint8List> _load() =>
+      widget.document.fetch(_service, widget.invoice.id);
+
   Future<void> _saveCopy(Uint8List bytes) async {
+    final document = widget.document;
     setState(() => _saving = true);
     try {
       final saved = await FilePicker.saveFile(
-        dialogTitle: 'Save insurance claim',
-        fileName: 'insurance-claim-${widget.invoice.invoiceNumber}.pdf',
+        dialogTitle: 'Save ${document.title.toLowerCase()}',
+        fileName: '${document.filePrefix}-${widget.invoice.invoiceNumber}.pdf',
         type: FileType.custom,
         allowedExtensions: const ['pdf'],
         bytes: bytes,
       );
       if (mounted && saved != null) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Insurance claim saved.')),
+          SnackBar(content: Text('${document.title} saved.')),
         );
       }
     } catch (error) {
@@ -180,13 +219,13 @@ class _InsuranceClaimScreenState extends State<InsuranceClaimScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               CareLinkAppBar(
-                title: 'Insurance claim',
+                title: widget.document.title,
                 onBack: () => context.pop(),
               ),
               const SizedBox(height: 8),
               Expanded(
                 child: FutureBuilder<Uint8List>(
-                  future: _claim,
+                  future: _pdf,
                   builder: (context, snapshot) {
                     if (snapshot.connectionState != ConnectionState.done) {
                       return const Center(child: CircularProgressIndicator());
@@ -204,10 +243,7 @@ class _InsuranceClaimScreenState extends State<InsuranceClaimScreen> {
                           const SizedBox(height: 14),
                           CareLinkSecondaryButton(
                             label: 'Try again',
-                            onPressed: () => setState(() {
-                              _claim =
-                                  _service.insuranceClaim(widget.invoice.id);
-                            }),
+                            onPressed: () => setState(() => _pdf = _load()),
                           ),
                         ],
                       );
@@ -230,12 +266,14 @@ class _InsuranceClaimScreenState extends State<InsuranceClaimScreen> {
                           label: _saving ? 'Saving...' : 'Save a copy',
                           onPressed: _saving ? null : () => _saveCopy(bytes),
                         ),
-                        const SizedBox(height: 10),
-                        Text(
-                          'Sample claim for demonstration. It is not sent to any insurer.',
-                          textAlign: TextAlign.center,
-                          style: _small,
-                        ),
+                        if (widget.document.note != null) ...[
+                          const SizedBox(height: 10),
+                          Text(
+                            widget.document.note!,
+                            textAlign: TextAlign.center,
+                            style: _small,
+                          ),
+                        ],
                       ],
                     );
                   },

@@ -8,6 +8,7 @@ Invoice testInvoice({
   String number = 'INV-20261103-ABC123',
   double total = 59,
   bool paid = false,
+  bool reportReady = true,
   String paidAt = '2026-11-03T08:00:00Z',
 }) =>
     Invoice.fromJson({
@@ -38,6 +39,7 @@ Invoice testInvoice({
       'medicationSubtotal': 9.0,
       'totalAmount': total,
       'currency': 'MYR',
+      'medicalReportReady': reportReady,
       'status': paid ? 'PAID' : 'UNPAID',
       'paymentMethod': paid ? 'STRIPE' : null,
       'paidAt': paid ? paidAt : null,
@@ -64,6 +66,12 @@ class FakePaymentService implements PaymentService {
   @override
   Future<Uint8List> insuranceClaim(String invoiceId) async {
     if (claimFails) throw StateError('claim unavailable');
+    return Uint8List(0);
+  }
+
+  @override
+  Future<Uint8List> medicalReport(String invoiceId) async {
+    if (claimFails) throw StateError('report unavailable');
     return Uint8List(0);
   }
 }

@@ -43,14 +43,22 @@ public class PaymentController {
         return service.startCheckout(principal, invoiceId, baseUrl);
     }
 
-    /** Only available once the invoice is paid. */
+    /** Both documents unlock once the invoice is paid and the doctor has written the medical report. */
     @GetMapping("/api/v1/payments/invoices/{invoiceId}/insurance-claim")
     ResponseEntity<byte[]> insuranceClaim(@AuthenticationPrincipal ClinicPrincipal principal, @PathVariable UUID invoiceId) {
-        InsuranceClaimService.ClaimFile claim = insuranceClaims.claimFor(principal, invoiceId);
+        return pdf(insuranceClaims.claimFor(principal, invoiceId));
+    }
+
+    @GetMapping("/api/v1/payments/invoices/{invoiceId}/medical-report")
+    ResponseEntity<byte[]> medicalReport(@AuthenticationPrincipal ClinicPrincipal principal, @PathVariable UUID invoiceId) {
+        return pdf(insuranceClaims.medicalReportFor(principal, invoiceId));
+    }
+
+    private static ResponseEntity<byte[]> pdf(InsuranceClaimService.PdfFile file) {
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF)
                 .header(HttpHeaders.CONTENT_DISPOSITION,
-                        ContentDisposition.attachment().filename(claim.filename()).build().toString())
-                .body(claim.content());
+                        ContentDisposition.attachment().filename(file.filename()).build().toString())
+                .body(file.content());
     }
 
     // Stripe (public, verified by signature)

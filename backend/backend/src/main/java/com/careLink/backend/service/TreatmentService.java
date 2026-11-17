@@ -75,6 +75,15 @@ public class TreatmentService {
         return TreatmentResponse.from(treatment);
     }
 
+    /** The treating doctor writes or edits the visit's medical report; paid visits too, since claims come after payment. */
+    @Transactional
+    public TreatmentResponse writeMedicalReport(ClinicPrincipal principal, UUID id, TreatmentMedicalReportRequest request) {
+        Treatment treatment = findOwned(id, verifiedDoctor(principal));
+        treatment.writeMedicalReport(request.symptoms().trim(), request.diagnosis().trim(),
+                request.treatmentReasons().trim());
+        return TreatmentResponse.from(treatment);
+    }
+
     @Transactional
     public void delete(ClinicPrincipal principal, UUID id) {
         ClinicStaff doctor = verifiedDoctor(principal);

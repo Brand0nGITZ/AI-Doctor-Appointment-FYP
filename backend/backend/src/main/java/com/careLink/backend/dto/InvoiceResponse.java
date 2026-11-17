@@ -13,7 +13,7 @@ public record InvoiceResponse(UUID id, String invoiceNumber, String clinicName, 
                               LocalDate visitDate, String diagnosis, List<LineItem> lineItems,
                               BigDecimal consultationFee, BigDecimal medicationSubtotal, BigDecimal totalAmount,
                               String currency, String status, String paymentMethod, Instant paidAt, String paidByName,
-                              Instant createdAt) {
+                              Instant createdAt, boolean medicalReportReady) {
 
     public record LineItem(String description, String detail, int quantity, BigDecimal unitPrice, BigDecimal lineTotal) {}
 
@@ -28,6 +28,7 @@ public record InvoiceResponse(UUID id, String invoiceNumber, String clinicName, 
                 treatment.getPatientName(), treatment.getDoctorName(), treatment.getVisitDate(), treatment.getDiagnosis(),
                 lines, invoice.getConsultationFee(), invoice.getMedicationSubtotal(), invoice.getTotalAmount(),
                 invoice.getCurrency(), invoice.getStatus(), invoice.getPaymentMethod(), invoice.getPaidAt(),
-                invoice.getPaidBy() == null ? null : invoice.getPaidBy().getFullName(), invoice.getCreatedAt());
+                invoice.getPaidBy() == null ? null : invoice.getPaidBy().getFullName(), invoice.getCreatedAt(),
+                treatment.getMedicalReport() != null);
     }
 }
