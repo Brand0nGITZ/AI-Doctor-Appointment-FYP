@@ -35,7 +35,7 @@ export function DoctorMedicalRecordsPage() {
         <div className="treatment-records">{records.map(record => <article key={record.id}>
           <div className="record-patient"><span>{record.patientName.split(' ').map(part => part[0]).join('')}</span><div><strong>{record.patientName}</strong><small>{record.patientReference} · {record.visitDate}</small></div></div>
           <div><small>Diagnosis</small><strong>{record.diagnosis}</strong><span>{record.clinicalNotes || 'No clinical notes'}</span></div>
-          <div><small>Prescription</small><strong>{record.prescriptions.length} medication{record.prescriptions.length === 1 ? '' : 's'}</strong><span>{record.prescriptions.map(item => `${item.medicationName} (${item.dosage})`).join(', ')}</span></div>
+          <div><small>Prescription</small><strong>{record.prescriptions.length === 0 ? 'No medicine' : `${record.prescriptions.length} medication${record.prescriptions.length === 1 ? '' : 's'}`}</strong><span>{record.prescriptions.map(item => `${item.medicationName} (${item.dosage})`).join(', ')}</span></div>
           <div className="record-total"><small>Total</small><strong>{money.format(Number(record.totalAmount))}</strong><span>Completed</span></div>
           <div className="record-actions"><button type="button" onClick={() => setReporting(record)}>{record.medicalReport ? 'Edit medical report' : 'Write medical report'}</button></div>
         </article>)}</div>

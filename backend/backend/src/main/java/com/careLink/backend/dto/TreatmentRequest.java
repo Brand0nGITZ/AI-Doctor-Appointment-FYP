@@ -16,5 +16,5 @@ public record TreatmentRequest(
         @NotBlank @Size(max = 300) String diagnosis,
         @Size(max = 4000) String clinicalNotes,
         @NotNull @DecimalMin("0.00") @DecimalMax("99999.99") BigDecimal consultationFee,
-        @NotNull @Size(min = 1, max = 12) List<@Valid PrescriptionRequest> prescriptions
+        @NotNull @Size(max = 12) List<@Valid PrescriptionRequest> prescriptions
 ) {}

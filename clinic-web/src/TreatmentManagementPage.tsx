@@ -103,7 +103,7 @@ export function TreatmentManagementPage() {
   }
 
   function removeMedication(index: number) {
-    if (!form || form.prescriptions.length === 1) { setError('A treatment requires at least one medication.'); return }
+    if (!form) return
     setForm({ ...form, prescriptions: form.prescriptions.filter((_, itemIndex) => itemIndex !== index) })
   }
 
@@ -163,6 +163,7 @@ export function TreatmentManagementPage() {
 
       <section className="consultation-card prescription-card">
         <div className="card-heading"><div><span className="eyebrow">Prescription</span><h2>Medication</h2></div><button className="secondary compact-button" type="button" onClick={addMedication}>+ Add medication</button></div>
+        {form.prescriptions.length === 0 ? <p>No medicine for this consultation. The bill is the consultation fee only.</p> : null}
         <div className="prescription-list">{form.prescriptions.map((item, index) => {
           const medication = medicineByCode.get(item.medicationCode) as MedicationOption | undefined
           return <article className="prescription-row" key={`${index}-${item.medicationCode}`}>

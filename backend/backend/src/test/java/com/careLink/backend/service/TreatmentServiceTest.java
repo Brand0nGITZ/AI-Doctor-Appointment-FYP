@@ -65,6 +65,20 @@ class TreatmentServiceTest {
     }
 
     @Test
+    void consultationWithoutMedicineIsBilledForTheFeeOnly() {
+        TreatmentRequest request = request(List.of());
+        try (var validation = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
+            assertTrue(validation.getValidator().validate(request).isEmpty());
+        }
+
+        TreatmentResponse response = service.create(principal, request);
+
+        assertEquals(new BigDecimal("0.00"), response.medicationSubtotal());
+        assertEquals(new BigDecimal("50.00"), response.totalAmount());
+        assertTrue(response.prescriptions().isEmpty());
+    }
+
+    @Test
     void paidTreatmentCannotBeEditedOrDeleted() {
         TreatmentResponse created = service.create(principal, request(List.of()));
         Treatment saved = savedTreatment();

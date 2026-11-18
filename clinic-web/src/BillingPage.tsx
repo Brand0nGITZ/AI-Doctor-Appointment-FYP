@@ -18,6 +18,14 @@ function paidLabel(invoice: ClinicInvoice) {
     : `Paid online · ${when}`
 }
 
+/** The front desk hands medicine over only once the bill is paid, so payment is when it is collected. */
+export function medicineLabel(invoice: ClinicInvoice) {
+  // The first line is always the consultation fee; any further lines are medicines.
+  if (invoice.lineItems.length <= 1) return invoice.status === 'PAID' ? 'No medicine' : ''
+  if (invoice.status !== 'PAID') return 'Hand over medicine after payment'
+  return `Medicine collected · ${invoice.paidAt ? new Date(invoice.paidAt).toLocaleString('en-MY') : ''}`
+}
+
 export function BillingPage() {
   const [invoices, setInvoices] = useState<ClinicInvoice[]>([])
   const [filter, setFilter] = useState<'UNPAID' | 'PAID'>('UNPAID')
@@ -50,7 +58,7 @@ export function BillingPage() {
     .reduce((sum, invoice) => sum + invoice.totalAmount, 0)
 
   return <ClinicLayout><section className="treatment-page">
-    <header className="slots-header"><div><span className="eyebrow">Front desk billing</span><h1>Invoices</h1><p>Invoices are created when a doctor saves a consultation. Record payments received at the counter here; online payments update automatically.</p></div></header>
+    <header className="slots-header"><div><span className="eyebrow">Front desk billing</span><h1>Invoices</h1><p>Invoices are created when a doctor saves a consultation. Record payments received at the counter here; online payments update automatically. Hand over medicine only once the bill is paid.</p></div></header>
     {error ? <div className="alert error treatment-alert">{error}</div> : null}
     {loading ? <div className="treatment-loading"><span className="slot-loader" />Loading invoices…</div>
       : <section className="records-section">
@@ -64,7 +72,7 @@ export function BillingPage() {
           : <div className="treatment-records">{shown.map(invoice => <article key={invoice.id}>
             <div className="record-patient"><span>{invoice.patientName.split(' ').map(part => part[0]).join('').slice(0, 3)}</span><div><strong>{invoice.patientName}</strong><small>{invoice.invoiceNumber} · {invoice.visitDate}</small></div></div>
             <div><small>Consultation</small><strong>{invoice.doctorName}</strong><span>{invoice.diagnosis}</span></div>
-            <div><small>Status</small><strong>{invoice.status === 'PAID' ? 'Paid' : 'Unpaid'}</strong><span>{paidLabel(invoice)}</span></div>
+            <div><small>Status</small><strong>{invoice.status === 'PAID' ? 'Paid' : 'Unpaid'}</strong><span>{paidLabel(invoice)}</span>{medicineLabel(invoice) ? <span>{medicineLabel(invoice)}</span> : null}</div>
             <div className="record-total"><small>Total</small><strong>{money.format(invoice.totalAmount)}</strong>
               {invoice.status === 'UNPAID'
                 ? <button type="button" className="secondary" style={{ whiteSpace: 'nowrap' }} disabled={busyId === invoice.id} onClick={() => void markPaid(invoice)}>{busyId === invoice.id ? 'Saving…' : 'Mark paid at counter'}</button>
