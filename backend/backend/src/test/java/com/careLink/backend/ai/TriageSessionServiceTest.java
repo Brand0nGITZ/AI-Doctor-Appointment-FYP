@@ -73,6 +73,27 @@ class TriageSessionServiceTest {
     }
 
     @Test
+    void sendsTheWholeChatSoTheOpeningComplaintIsNotForgotten() {
+        var consultation = consultation();
+        var history = new java.util.ArrayList<AiConsultationMessage>();
+        history.add(new AiConsultationMessage(
+                consultation, "ASSISTANT", TriageSessionService.INITIAL_PROMPT, 1));
+        history.add(new AiConsultationMessage(consultation, "PATIENT", "Diarrhea and headache", 2));
+        for (int sequence = 3; sequence <= 31; sequence++) {
+            history.add(new AiConsultationMessage(consultation,
+                    sequence % 2 == 1 ? "ASSISTANT" : "PATIENT", "message " + sequence, sequence));
+        }
+        when(consultations.findByIdAndPatientAppUserFirebaseUid(73L, "patient-uid"))
+                .thenReturn(Optional.of(consultation));
+        when(messages.findByConsultationIdOrderBySequenceNumberAsc(73L)).thenReturn(history);
+
+        AiChatRequest request = service.addPatientMessage(73L, "patient-uid", "More than a week ago");
+
+        assertEquals(31, request.history().size());
+        assertEquals("Diarrhea and headache", request.history().get(1).text());
+    }
+
+    @Test
     void finalizeSessionPersistsResultAndCompletesConsultation() {
         var consultation = consultation();
         when(consultations.findByIdAndPatientAppUserFirebaseUid(73L, "patient-uid"))

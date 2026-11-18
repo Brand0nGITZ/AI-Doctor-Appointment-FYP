@@ -133,7 +133,6 @@ public class TriageSessionService {
                 .map(message -> new AiChatMessage(
                         "PATIENT".equals(message.getSenderType()) ? "user" : "assistant",
                         message.getText()))
-                .skip(Math.max(0, history.size() - 20L))
                 .toList();
         Integer age = patient.getDateOfBirth() == null ? null
                 : Period.between(patient.getDateOfBirth(), LocalDate.now()).getYears();
