@@ -52,22 +52,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
           _ => entry.value.text.trim(),
         },
     };
-    final message = await auth.register(details);
-    if (!mounted || message == null) return;
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Account created'),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Go to login'),
-          ),
-        ],
-      ),
-    );
-    if (mounted) context.go('/login');
+    // On success the router moves on to "Check your email".
+    await auth.register(details);
   }
 
   String? _validate(String key, String? value) {

@@ -9,6 +9,10 @@ abstract class FirebaseIdentityProvider {
   Future<void> signIn(String email, String password);
   Future<void> sendPasswordResetEmail(String email);
   Future<String> idToken({bool forceRefresh = false});
+
+  /// Asks Firebase again whether the patient opened the verification link.
+  Future<bool> emailVerified();
+  Future<void> sendEmailVerification();
   Future<void> deleteCurrentUser();
   Future<void> signOut();
 }
@@ -46,6 +50,23 @@ class DefaultFirebaseIdentityProvider implements FirebaseIdentityProvider {
   }
 
   @override
+  Future<bool> emailVerified() async {
+    await _firebaseAuth.currentUser?.reload();
+    final user = _firebaseAuth.currentUser;
+    if (user == null || !user.emailVerified) return false;
+    // The backend reads email_verified from the ID token, which Firebase only
+    // renews hourly, so fetch a new one as soon as the link has been opened.
+    final claims = (await user.getIdTokenResult()).claims;
+    if (claims?['email_verified'] != true) await user.getIdToken(true);
+    return true;
+  }
+
+  @override
+  Future<void> sendEmailVerification() async {
+    await _firebaseAuth.currentUser?.sendEmailVerification();
+  }
+
+  @override
   Future<void> deleteCurrentUser() async {
     await _firebaseAuth.currentUser?.delete();
   }
@@ -72,10 +93,12 @@ class AuthService {
     }
   }
 
-  Future<String> register(Map<String, String> details) async {
+  Future<UserModel> register(Map<String, String> details) async {
     await _identity.createUser(details['email']!, details['password']!);
+    final String token;
+    final Map<String, dynamic> user;
     try {
-      final token = await _identity.idToken(forceRefresh: true);
+      token = await _identity.idToken(forceRefresh: true);
       final response =
           await _dio.post<Map<String, dynamic>>('/api/v1/auth/register',
               data: {
@@ -84,11 +107,16 @@ class AuthService {
                 'identityNumber': details['identityNumber'],
               },
               options: Options(headers: {'Authorization': 'Bearer $token'}));
-      return response.data!['message'] as String;
+      user = response.data!['user'] as Map<String, dynamic>;
     } catch (_) {
       await _identity.deleteCurrentUser();
       rethrow;
     }
+    // The account stays even if this send fails; "Resend email" can retry.
+    try {
+      await _identity.sendEmailVerification();
+    } catch (_) {}
+    return UserModel.fromJson(user, token, emailVerified: false);
   }
 
   Future<UserModel?> restore() async {
@@ -106,13 +134,27 @@ class AuthService {
   }
 
   Future<UserModel> profile({Map<String, String>? changes}) async {
+    final verified = await _identity.emailVerified();
     final token = await _identity.idToken();
     final response = await _dio.request<Map<String, dynamic>>('/api/v1/auth/me',
         data: changes,
         options: Options(
             method: changes == null ? 'GET' : 'PATCH',
             headers: {'Authorization': 'Bearer $token'}));
-    return UserModel.fromJson(response.data!, token);
+    return UserModel.fromJson(response.data!, token, emailVerified: verified);
+  }
+
+  Future<bool> emailVerified() => _identity.emailVerified();
+
+  Future<void> resendVerificationEmail() => _identity.sendEmailVerification();
+
+  /// "Wrong email? Start again": the backend removes the unverified sign-up,
+  /// its patient profile and its Firebase login, freeing the IC number.
+  Future<void> startAgain() async {
+    final token = await _identity.idToken();
+    await _dio.delete<void>('/api/v1/auth/me',
+        options: Options(headers: {'Authorization': 'Bearer $token'}));
+    await _identity.signOut();
   }
 
   Future<void> logout() => _identity.signOut();

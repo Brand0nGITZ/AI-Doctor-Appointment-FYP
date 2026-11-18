@@ -13,6 +13,10 @@ class WidgetTestIdentity implements FirebaseIdentityProvider {
   @override
   Future<void> createUser(String email, String password) async {}
   @override
+  Future<bool> emailVerified() async => true;
+  @override
+  Future<void> sendEmailVerification() async {}
+  @override
   Future<void> deleteCurrentUser() async {}
   @override
   Future<String> idToken({bool forceRefresh = false}) async => 'test-token';

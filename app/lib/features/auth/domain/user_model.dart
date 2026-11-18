@@ -7,6 +7,10 @@ class UserModel {
   final String phone;
   final String identityNumber;
 
+  /// From Firebase, not the backend: false until the patient opens the link
+  /// in the verification email.
+  final bool emailVerified;
+
   UserModel({
     required this.id,
     required this.email,
@@ -15,9 +19,11 @@ class UserModel {
     required this.token,
     this.phone = '',
     this.identityNumber = '',
+    this.emailVerified = true,
   });
 
-  factory UserModel.fromJson(Map<String, dynamic> json, String token) {
+  factory UserModel.fromJson(Map<String, dynamic> json, String token,
+      {bool emailVerified = true}) {
     return UserModel(
       id: json['userId'],
       email: json['email'] ?? '',
@@ -26,6 +32,7 @@ class UserModel {
       token: token,
       phone: json['phone'] ?? '',
       identityNumber: json['identityNumber'] ?? '',
+      emailVerified: emailVerified,
     );
   }
 }

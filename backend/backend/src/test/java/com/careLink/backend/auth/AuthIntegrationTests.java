@@ -1,6 +1,12 @@
 package com.careLink.backend.auth;
 
+import com.careLink.backend.service.FirebaseUserProvisioner;
+import com.google.firebase.auth.UserMetadata;
+import com.google.firebase.auth.UserRecord;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,6 +34,7 @@ class AuthIntegrationTests {
     @Autowired WebApplicationContext context;
     @MockitoBean SupabaseGateway gateway;
     @MockitoBean FirebaseTokenVerifier tokenVerifier;
+    @MockitoBean FirebaseUserProvisioner accounts;
     private MockMvc mvc;
 
     @BeforeEach
@@ -146,6 +153,62 @@ class AuthIntegrationTests {
                 .andExpect(status().isOk());
         verify(gateway).request(eq(HttpMethod.POST), eq("/rest/v1/rpc/update_firebase_patient_profile"),
                 argThat(body -> body.get("p_firebase_uid").equals("firebase-uid")));
+    }
+
+    @Test
+    void startAgainRemovesAnUnverifiedSignUp() throws Exception {
+        UserRecord signUp = account(false, Instant.now());
+        when(accounts.find("firebase-uid")).thenReturn(Optional.of(signUp));
+        mvc.perform(delete("/api/v1/auth/me").header("Authorization", "Bearer firebase-token"))
+                .andExpect(status().isNoContent());
+        verify(gateway).request(HttpMethod.DELETE, "/rest/v1/app_users?role=eq.PATIENT&firebase_uid=eq.firebase-uid", null);
+        verify(accounts).deleteQuietly("firebase-uid");
+    }
+
+    @Test
+    void startAgainNeverRemovesAVerifiedAccount() throws Exception {
+        UserRecord signUp = account(true, Instant.now());
+        when(accounts.find("firebase-uid")).thenReturn(Optional.of(signUp));
+        mvc.perform(delete("/api/v1/auth/me").header("Authorization", "Bearer firebase-token"))
+                .andExpect(status().isConflict());
+        verifyNoInteractions(gateway);
+        verify(accounts, never()).deleteQuietly(any());
+    }
+
+    @Test
+    void anIcHeldOverADayWithoutVerifyingGoesToTheNewSignUp() throws Exception {
+        holdIc("old-uid", account(false, Instant.now().minus(Duration.ofHours(25))));
+        when(gateway.request(eq(HttpMethod.POST), eq("/rest/v1/rpc/register_firebase_patient"), anyMap()))
+                .thenReturn(profile());
+        register("Test Patient", "0123456789", "070521-10-1234").andExpect(status().isCreated());
+        verify(gateway).request(HttpMethod.DELETE, "/rest/v1/app_users?role=eq.PATIENT&firebase_uid=eq.old-uid", null);
+        verify(accounts).deleteQuietly("old-uid");
+    }
+
+    @Test
+    void anIcStaysWithAVerifiedOrRecentSignUp() throws Exception {
+        for (UserRecord holder : List.of(account(true, Instant.now().minus(Duration.ofDays(30))),
+                account(false, Instant.now().minus(Duration.ofHours(23))))) {
+            holdIc("old-uid", holder);
+            register("Test Patient", "0123456789", "070521-10-1234");
+        }
+        verify(gateway, never()).request(eq(HttpMethod.DELETE), anyString(), any());
+        verify(accounts, never()).deleteQuietly(any());
+    }
+
+    private void holdIc(String uid, UserRecord holder) {
+        when(gateway.request(HttpMethod.GET, "/rest/v1/patients?select=app_users(firebase_uid,role)&ic_number=eq.070521-10-1234", null))
+                .thenReturn(List.of(Map.of("app_users", Map.of("firebase_uid", uid, "role", "PATIENT"))));
+        when(accounts.find(uid)).thenReturn(Optional.of(holder));
+    }
+
+    private static UserRecord account(boolean verified, Instant created) {
+        UserRecord record = mock(UserRecord.class);
+        UserMetadata metadata = mock(UserMetadata.class);
+        when(record.isEmailVerified()).thenReturn(verified);
+        when(record.getUserMetadata()).thenReturn(metadata);
+        when(metadata.getCreationTimestamp()).thenReturn(created.toEpochMilli());
+        return record;
     }
 
     private ResultActions register(String name, String phone, String ic) throws Exception {

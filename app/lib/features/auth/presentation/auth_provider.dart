@@ -37,13 +37,31 @@ class AuthProvider extends ChangeNotifier {
         _currentUser = await _service.login(email, password);
       });
 
-  Future<String?> register(Map<String, String> details) async {
-    String? message;
-    await _run(() async {
-      message = await _service.register(details);
-    });
-    return message;
+  /// Signs the new patient in unverified; the router shows "Check your email".
+  Future<bool> register(Map<String, String> details) => _run(() async {
+        _currentUser = await _service.register(details);
+      });
+
+  /// Called every few seconds by "Check your email". Quiet: a failed check
+  /// shows nothing and the next one tries again.
+  Future<void> refreshEmailVerified() async {
+    if (_isLoading || _currentUser == null || _currentUser!.emailVerified) {
+      return;
+    }
+    try {
+      if (!await _service.emailVerified()) return;
+      _currentUser = await _service.profile();
+      notifyListeners();
+    } catch (_) {}
   }
+
+  Future<bool> resendVerificationEmail() =>
+      _run(_service.resendVerificationEmail);
+
+  Future<bool> startAgain() => _run(() async {
+        await _service.startAgain();
+        _currentUser = null;
+      });
 
   Future<bool> reloadProfile() => _run(() async {
         _currentUser = await _service.profile();

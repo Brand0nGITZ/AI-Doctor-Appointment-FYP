@@ -23,7 +23,7 @@ public class FirebaseAdminTokenVerifier implements FirebaseTokenVerifier {
             FirebaseToken token = FirebaseAuth.getInstance(app).verifyIdToken(idToken, false);
             String email = token.getEmail();
             if (email == null || email.isBlank()) throw new ApiException(HttpStatus.UNAUTHORIZED, "Firebase account has no email address.");
-            return new VerifiedFirebaseToken(token.getUid(), email, false);
+            return new VerifiedFirebaseToken(token.getUid(), email, false, token.isEmailVerified());
         } catch (FirebaseAuthException exception) {
             log.warn("Firebase ID token verification failed with code {}: {}", exception.getAuthErrorCode(), exception.getMessage());
             throw new ApiException(HttpStatus.UNAUTHORIZED, "Firebase ID token is invalid or expired.");

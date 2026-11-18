@@ -50,7 +50,8 @@ class _MyAppState extends State<MyApp> {
   }
 
   void _syncPush() {
-    final signedIn = _auth.currentUser != null;
+    // Unverified patients cannot reach the backend's patient routes yet.
+    final signedIn = _auth.currentUser?.emailVerified == true;
     if (signedIn && !_pushStarted) {
       _pushStarted = true;
       _push

@@ -6,6 +6,8 @@ import 'package:patient_app/features/auth/presentation/auth_provider.dart';
 class FakeFirebaseIdentity implements FirebaseIdentityProvider {
   bool signedIn = false;
   bool deleted = false;
+  bool verified = true;
+  int verificationEmails = 0;
   String? email;
   String? password;
 
@@ -33,6 +35,12 @@ class FakeFirebaseIdentity implements FirebaseIdentityProvider {
 
   @override
   Future<String> idToken({bool forceRefresh = false}) async => 'firebase-token';
+
+  @override
+  Future<bool> emailVerified() async => verified;
+
+  @override
+  Future<void> sendEmailVerification() async => verificationEmails++;
 
   @override
   Future<void> deleteCurrentUser() async {
@@ -82,16 +90,64 @@ void main() {
       expect(options.data.containsKey('password'), isFalse);
       handler.resolve(Response(
           requestOptions: options,
-          data: {'message': 'Patient account created.'}));
+          data: {'message': 'Patient account created.', 'user': user}));
     }));
-    final message = await AuthService(dio: dio, identity: identity).register({
+    final created = await AuthService(dio: dio, identity: identity).register({
       'email': 'patient@example.com',
       'password': 'password',
       'fullName': 'Saved Patient',
       'phone': '0123456789',
       'identityNumber': '070521-10-1234'
     });
-    expect(message, 'Patient account created.');
+    expect(created.fullName, 'Saved Patient');
+    expect(created.emailVerified, isFalse);
+    expect(identity.verificationEmails, 1);
+  });
+
+  test('an unverified patient stays unverified until the link is opened',
+      () async {
+    final dio = Dio();
+    final identity = FakeFirebaseIdentity()
+      ..signedIn = true
+      ..verified = false;
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+      handler.resolve(Response(requestOptions: options, data: user));
+    }));
+    final auth =
+        AuthProvider(service: AuthService(dio: dio, identity: identity));
+
+    expect(await auth.login('patient@example.com', 'password'), isTrue);
+    expect(auth.currentUser!.emailVerified, isFalse);
+    await auth.refreshEmailVerified();
+    expect(auth.currentUser!.emailVerified, isFalse);
+    expect(auth.errorMessage, isNull);
+
+    identity.verified = true; // the patient opened the link
+    await auth.refreshEmailVerified();
+    expect(auth.currentUser!.emailVerified, isTrue);
+  });
+
+  test('start again asks the backend to remove the sign-up, then signs out',
+      () async {
+    final dio = Dio();
+    final identity = FakeFirebaseIdentity()
+      ..signedIn = true
+      ..verified = false;
+    final calls = <String>[];
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+      calls.add('${options.method} ${options.path}');
+      handler.resolve(Response(
+          requestOptions: options,
+          data: options.method == 'GET' ? user : null));
+    }));
+    final auth =
+        AuthProvider(service: AuthService(dio: dio, identity: identity));
+    await auth.login('patient@example.com', 'password');
+
+    expect(await auth.startAgain(), isTrue);
+    expect(calls.last, 'DELETE /api/v1/auth/me');
+    expect(auth.currentUser, isNull);
+    expect(identity.signedIn, isFalse);
   });
 
   test('failed database sync removes newly created Firebase account', () async {
