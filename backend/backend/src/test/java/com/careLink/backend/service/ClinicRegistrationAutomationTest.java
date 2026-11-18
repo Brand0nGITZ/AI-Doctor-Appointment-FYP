@@ -105,6 +105,24 @@ class ClinicRegistrationAutomationTest {
     }
 
     @Test
+    void holdsACertificateWhoseOldNumberAnotherClinicRegistered() {
+        // Another clinic registered the old number; this application gives the new one, so submit could not catch it.
+        var passed = ClinicVerificationService.assess("Klinik Amy Family", "202101012345", COMPANY_PROFILE, KKM_LICENCE, TODAY);
+        var held = ClinicVerificationService.withRegisteredElsewhere(passed, number -> number.equals("1412345-A"));
+
+        assertFalse(held.passed());
+        assertEquals(List.of("The SSM certificate (1412345-A) is already registered to another CareLink clinic. Each clinic "
+                + "can only register once. If this is your clinic, log in with the account that registered it."), held.problems());
+        assertEquals(passed.notes(), held.notes());
+    }
+
+    @Test
+    void aCertificateNoOtherClinicHasStillPasses() {
+        var passed = ClinicVerificationService.assess("Klinik Amy Family", "202101012345", COMPANY_PROFILE, KKM_LICENCE, TODAY);
+        assertTrue(ClinicVerificationService.withRegisteredElsewhere(passed, number -> false).passed());
+    }
+
+    @Test
     void holdsTheApplicationAndSaysWhyWhenDocumentsDoNotFit() {
         var wrongNumber = ClinicVerificationService.assess("Klinik Amy Family", "202101099999", COMPANY_PROFILE, KKM_LICENCE, TODAY);
         assertTrue(wrongNumber.problems().get(0).startsWith("The SSM number on the form (202101099999) does not match"));

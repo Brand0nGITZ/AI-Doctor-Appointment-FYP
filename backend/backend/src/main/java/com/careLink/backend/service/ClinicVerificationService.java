@@ -7,6 +7,8 @@ import com.careLink.backend.service.SsmDocumentReader.SsmDetails;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.*;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Async;
@@ -72,8 +74,9 @@ public class ClinicVerificationService {
             return;
         }
 
-        Assessment assessment = assess(snapshot.getName(), snapshot.getRegistrationNumber(), ssmText, licenceText,
-                LocalDate.now(CLINIC_ZONE));
+        Assessment assessment = withRegisteredElsewhere(assess(snapshot.getName(), snapshot.getRegistrationNumber(), ssmText,
+                licenceText, LocalDate.now(CLINIC_ZONE)), number -> clinics.existsOtherByCompactRegistrationNumber(
+                SsmDocumentReader.compact(number), clinicId));
         Clinic decided = transactions.execute(status -> clinics.findById(clinicId).map(clinic -> {
             List<String> lines = new ArrayList<>(assessment.problems());
             lines.addAll(assessment.notes());
@@ -132,6 +135,25 @@ public class ClinicVerificationService {
             else notes.add("Practice licence is a KKM certificate, but the clinic name could not be found on it.");
         }
         return new Assessment(List.copyOf(problems), List.copyOf(notes), ssm);
+    }
+
+    /**
+     * Holds the application when the SSM certificate's new or old number already belongs to another clinic. The form
+     * may give the old number while the other clinic registered the new one, so the duplicate check on submit cannot
+     * catch this; only the document shows both.
+     */
+    static Assessment withRegisteredElsewhere(Assessment assessment, Predicate<String> registeredToAnotherClinic) {
+        SsmDetails ssm = assessment.ssm();
+        if (ssm == null) return assessment;
+        Optional<String> taken = Stream.of(ssm.registrationNumber(), ssm.oldRegistrationNumber())
+                .filter(number -> number != null && !SsmDocumentReader.compact(number).isEmpty())
+                .filter(registeredToAnotherClinic)
+                .findFirst();
+        if (taken.isEmpty()) return assessment;
+        List<String> problems = new ArrayList<>(assessment.problems());
+        problems.add("The SSM certificate (" + taken.get() + ") is already registered to another CareLink clinic. Each clinic "
+                + "can only register once. If this is your clinic, log in with the account that registered it.");
+        return new Assessment(List.copyOf(problems), assessment.notes(), ssm);
     }
 
     private String ssmJson(SsmDetails ssm) {
