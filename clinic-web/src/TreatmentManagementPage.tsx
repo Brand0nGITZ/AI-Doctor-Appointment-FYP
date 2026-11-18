@@ -25,6 +25,17 @@ function consultationForm(catalog: TreatmentCatalog): TreatmentInput {
   }
 }
 
+/**
+ * While typing, the box may be empty: turning "" into 0 straight away left a 0 that the next digits were added to
+ * ("020"). Leaving the box shows the last valid quantity again, and saving refuses an empty box.
+ */
+export function QuantityInput({ value, onChange }: { value: number; onChange: (quantity: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null)
+  return <input type="number" min="1" max="500" required value={draft ?? value}
+    onChange={event => { setDraft(event.target.value); if (event.target.value !== '') onChange(Number(event.target.value)) }}
+    onBlur={() => setDraft(null)} />
+}
+
 export function TreatmentManagementPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
@@ -158,7 +169,7 @@ export function TreatmentManagementPage() {
             <span className="medicine-number">{index + 1}</span>
             <label className="medicine-field"><span>Medication</span><select value={item.medicationCode} onChange={event => changeMedication(index, event.target.value)}>{catalog.medications.map(option => <option key={option.code} value={option.code}>{option.name} — {money.format(option.unitPrice)}/{option.unit}</option>)}</select></label>
             <label><span>Dosage</span><select value={item.dosage} onChange={event => changePrescription(index, 'dosage', event.target.value)}>{medication?.dosages.map(dosage => <option key={dosage}>{dosage}</option>)}</select></label>
-            <label className="quantity-field"><span>Quantity</span><input type="number" min="1" max="500" required value={item.quantity} onChange={event => changePrescription(index, 'quantity', Number(event.target.value))} /></label>
+            <label className="quantity-field"><span>Quantity</span><QuantityInput value={item.quantity} onChange={quantity => changePrescription(index, 'quantity', quantity)} /></label>
             <div className="line-price"><span>Price</span><strong>{money.format((medication?.unitPrice || 0) * item.quantity)}</strong></div>
             <button className="remove-medicine" type="button" onClick={() => removeMedication(index)} aria-label={`Remove ${medication?.name || 'medication'}`}>×</button>
           </article>
