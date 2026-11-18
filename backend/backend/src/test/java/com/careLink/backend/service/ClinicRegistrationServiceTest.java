@@ -36,7 +36,8 @@ class ClinicRegistrationServiceTest {
     }
 
     @Test void rejectsDuplicateRegistrationNumber() {
-        when(clinics.existsByRegistrationNumberIgnoreCase("MMC-123")).thenReturn(true);
+        // The form says "MMC-123"; the check ignores the dash, so "MMC 123" or "mmc123" on record also counts.
+        when(clinics.existsByCompactRegistrationNumber("mmc123")).thenReturn(true);
         MockMultipartFile file = new MockMultipartFile("credential", "credential.pdf", "application/pdf", "pdf".getBytes());
         ApiException exception = assertThrows(ApiException.class, () -> service.register(principal, request(), file));
         assertEquals(409, exception.getStatus().value());

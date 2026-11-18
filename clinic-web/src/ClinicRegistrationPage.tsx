@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type ReactNode } from 'react'
-import { createUserWithEmailAndPassword } from 'firebase/auth'
+import { createUserWithEmailAndPassword, deleteUser, type User } from 'firebase/auth'
 import axios from 'axios'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from './api'
@@ -234,9 +234,10 @@ export function ClinicRegistrationPage() {
     }
     if (!businessRegistration || !practiceLicence) { setStep(3); validateCredentials(); return }
     setBusy(true); setBanner('')
+    let createdUser: User | undefined
     try {
       let activeUser = user
-      if (!activeUser) activeUser = (await createUserWithEmailAndPassword(auth, form.clinicEmail, form.password)).user
+      if (!activeUser) activeUser = createdUser = (await createUserWithEmailAndPassword(auth, form.clinicEmail, form.password)).user
       else if (activeUser.email !== form.clinicEmail) throw new Error('signed-in-email-mismatch')
       await activeUser.getIdToken(true)
       const payload = {
@@ -256,6 +257,8 @@ export function ClinicRegistrationPage() {
       navigate('/clinic/login', { replace: true, state: { registrationSubmitted: true } })
     } catch (caught) {
       const response = axios.isAxiosError<ApiErrorBody>(caught) ? caught.response?.data : undefined
+      // Remove the login made by this submit, so a refused registration leaves no account without a clinic.
+      if (createdUser) await deleteUser(createdUser).catch(() => undefined)
       if (response?.validationErrors) setErrors(response.validationErrors)
       setBanner(response?.message || (auth.currentUser ? 'Your Firebase account is ready, but clinic setup did not finish. Submit the form again.' : 'Registration could not be completed. Please try again.'))
     } finally { setBusy(false) }

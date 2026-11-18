@@ -44,10 +44,11 @@ function GuestRoute({ children }: { children: ReactNode }) {
 
 function RegistrationRoute({ children }: { children: ReactNode }) {
   const { profile, admin, loading } = useAuth()
-  if (loading) return <LoadingScreen />
-  if (admin) return <Navigate to="/admin/clinic-applications" replace />
-  if (profile) return <Navigate to={destination(profile)} replace />
-  return children
+  if (!loading && admin) return <Navigate to="/admin/clinic-applications" replace />
+  if (!loading && profile) return <Navigate to={destination(profile)} replace />
+  // Submitting the form signs the new account in, which reloads the profile. Hide the form while that happens
+  // instead of unmounting it, so it keeps what was typed and can show why the registration was refused.
+  return <>{loading && <LoadingScreen />}<div hidden={loading} style={loading ? undefined : { display: 'contents' }}>{children}</div></>
 }
 
 function StatusRoute({ children }: { children: ReactNode }) {

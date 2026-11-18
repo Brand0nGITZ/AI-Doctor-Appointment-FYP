@@ -57,7 +57,7 @@ public class ClinicRegistrationService {
         if (users.existsByFirebaseUid(principal.uid()))
             throw new ApiException(HttpStatus.CONFLICT, "This Firebase account already has a clinic registration. Log in to view its status.");
         String registrationNumber = request.registrationNumber().trim().toUpperCase(Locale.ROOT);
-        if (clinics.existsByRegistrationNumberIgnoreCase(registrationNumber))
+        if (clinics.existsByCompactRegistrationNumber(SsmDocumentReader.compact(registrationNumber)))
             throw new ApiException(HttpStatus.CONFLICT, "This clinic registration number is already registered.");
 
         String objectPath = storage.upload(principal.uid(), businessRegistration);
@@ -102,12 +102,13 @@ public class ClinicRegistrationService {
         boolean hasBusiness = businessRegistration != null && !businessRegistration.isEmpty();
         boolean hasLicence = practiceLicence != null && !practiceLicence.isEmpty();
         String number = registrationNumber == null ? "" : registrationNumber.trim().toUpperCase(Locale.ROOT);
-        boolean newNumber = !number.isEmpty() && !number.equalsIgnoreCase(clinic.getRegistrationNumber());
+        boolean newNumber = !number.isEmpty()
+                && !SsmDocumentReader.compact(number).equals(SsmDocumentReader.compact(clinic.getRegistrationNumber()));
         if (!hasBusiness && !hasLicence && !newNumber)
             throw new ApiException(HttpStatus.BAD_REQUEST, "Upload at least one corrected document, or correct the SSM number.");
         if (hasBusiness) validateCredential(businessRegistration, "Business registration certificate");
         if (hasLicence) validateCredential(practiceLicence, "Medical practice licence");
-        if (newNumber && clinics.existsByRegistrationNumberIgnoreCase(number))
+        if (newNumber && clinics.existsOtherByCompactRegistrationNumber(SsmDocumentReader.compact(number), clinic.getId()))
             throw new ApiException(HttpStatus.CONFLICT, "This clinic registration number is already registered.");
 
         String oldBusiness = clinic.getCredentialObjectPath(), oldLicence = clinic.getPracticeLicenceObjectPath();
