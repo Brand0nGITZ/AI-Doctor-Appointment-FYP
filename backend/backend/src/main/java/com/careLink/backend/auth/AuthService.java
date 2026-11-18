@@ -1,5 +1,11 @@
 package com.careLink.backend.auth;
 
+import com.careLink.backend.service.FirebaseUserProvisioner;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -10,10 +16,15 @@ import org.springframework.web.server.ResponseStatusException;
 public class AuthService {
     private final SupabaseGateway gateway;
     private final FirebaseTokenVerifier tokenVerifier;
+    private final FirebaseUserProvisioner accounts;
 
-    public AuthService(SupabaseGateway gateway, FirebaseTokenVerifier tokenVerifier) {
+    /** How long a new sign-up may hold an IC number without verifying its email. */
+    static final Duration UNVERIFIED_HOLD = Duration.ofHours(24);
+
+    public AuthService(SupabaseGateway gateway, FirebaseTokenVerifier tokenVerifier, FirebaseUserProvisioner accounts) {
         this.gateway = gateway;
         this.tokenVerifier = tokenVerifier;
+        this.accounts = accounts;
     }
 
     public Map<String, Object> register(String idToken, AuthRequests.Registration input) {
@@ -25,6 +36,7 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Check the birth date in your IC number.");
         }
         var identity = tokenVerifier.verify(idToken);
+        releaseIcHeldTooLongWithoutVerifying(input.identityNumber().trim(), identity.uid());
         var profile = object(gateway.request(HttpMethod.POST,
                 "/rest/v1/rpc/register_firebase_patient",
                 Map.of("p_firebase_uid", identity.uid(), "p_email", identity.email(),
@@ -46,6 +58,46 @@ public class AuthService {
                 "/rest/v1/rpc/update_firebase_patient_profile",
                 Map.of("p_firebase_uid", identity.uid(), "p_full_name", PatientInputRules.tidyName(input.fullName()),
                         "p_phone", input.phone().trim())));
+    }
+
+    /** "Wrong email? Start again": removes a patient sign-up whose email was never verified. */
+    public void deleteUnverifiedAccount(String idToken) {
+        var identity = tokenVerifier.verify(idToken);
+        var account = accounts.find(identity.uid());
+        if (account.isPresent() && account.get().isEmailVerified()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "This email is already verified, so the account can't be removed here.");
+        }
+        deletePatientAccount(identity.uid());
+    }
+
+    /**
+     * An IC number belongs to one patient. If the account holding it never verified its email within
+     * {@link #UNVERIFIED_HOLD}, it is treated as abandoned (or someone else's IC typed by mistake) and removed,
+     * so the real owner can sign up. Walk-in records with no login are left alone.
+     */
+    private void releaseIcHeldTooLongWithoutVerifying(String icNumber, String newUid) {
+        if (!(gateway.request(HttpMethod.GET, "/rest/v1/patients?select=app_users(firebase_uid,role)&ic_number=eq."
+                + icNumber, null) instanceof List<?> rows) || rows.isEmpty()) return;
+        if (!(rows.get(0) instanceof Map<?, ?> row) || !(row.get("app_users") instanceof Map<?, ?> holder)) return;
+        if (!"PATIENT".equals(holder.get("role")) || !(holder.get("firebase_uid") instanceof String holderUid)
+                || holderUid.equals(newUid)) return;
+        var account = accounts.find(holderUid);
+        if (account.isPresent() && heldTooLongWithoutVerifying(account.get().isEmailVerified(),
+                account.get().getUserMetadata().getCreationTimestamp(), Instant.now())) {
+            deletePatientAccount(holderUid);
+        }
+    }
+
+    static boolean heldTooLongWithoutVerifying(boolean emailVerified, long createdAtMillis, Instant now) {
+        return !emailVerified && Instant.ofEpochMilli(createdAtMillis).plus(UNVERIFIED_HOLD).isBefore(now);
+    }
+
+    /** The patient row goes with the app user (ON DELETE CASCADE), then the Firebase login. */
+    private void deletePatientAccount(String uid) {
+        gateway.request(HttpMethod.DELETE, "/rest/v1/app_users?role=eq.PATIENT&firebase_uid=eq."
+                + URLEncoder.encode(uid, StandardCharsets.UTF_8), null);
+        accounts.deleteQuietly(uid);
     }
 
     public static String bearer(String authorization) {

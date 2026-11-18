@@ -32,7 +32,7 @@ class TriageControllerIntegrationTests {
         when(tokenVerifier.verify("firebase-token"))
                 .thenReturn(new FirebaseIdentity("patient-uid", "patient@example.com"));
         when(securityTokenVerifier.verify("firebase-token"))
-                .thenReturn(new VerifiedFirebaseToken("patient-uid", "patient@example.com", false));
+                .thenReturn(new VerifiedFirebaseToken("patient-uid", "patient@example.com", false, true));
         when(sessions.start("patient-uid")).thenReturn(new TriageDtos.StartResponse(
                 73L, "ACTIVE", Instant.parse("2026-09-06T10:00:00Z"),
                 TriageSessionService.INITIAL_PROMPT));
@@ -109,6 +109,6 @@ class TriageControllerIntegrationTests {
         when(tokenVerifier.verify("firebase-token"))
                 .thenReturn(new FirebaseIdentity("patient-uid", "patient@example.com"));
         when(securityTokenVerifier.verify("firebase-token"))
-                .thenReturn(new VerifiedFirebaseToken("patient-uid", "patient@example.com", false));
+                .thenReturn(new VerifiedFirebaseToken("patient-uid", "patient@example.com", false, true));
     }
 }

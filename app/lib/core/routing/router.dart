@@ -33,7 +33,12 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
             path == '/forgot-password' ||
             path == '/reset-link-sent';
         if (auth.currentUser == null) return publicPage ? null : '/login';
-        if (publicPage || path == '/startup') return '/home';
+        if (!auth.currentUser!.emailVerified) {
+          return path == '/verify-email' ? null : '/verify-email';
+        }
+        if (publicPage || path == '/startup' || path == '/verify-email') {
+          return '/home';
+        }
         return null;
       },
       routes: <RouteBase>[
@@ -50,6 +55,9 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
             return const LoginScreen();
           },
         ),
+        GoRoute(
+            path: '/verify-email',
+            builder: (context, state) => const VerifyEmailScreen()),
         GoRoute(
           path: '/register',
           builder: (BuildContext context, GoRouterState state) {

@@ -21,6 +21,8 @@ String apiError(Object error) {
       'invalid-email' => 'Enter a valid email address.',
       'weak-password' => 'Choose a stronger password.',
       'invalid-credential' => 'Incorrect email or password.',
+      'too-many-requests' =>
+        'Too many attempts. Wait a minute, then try again.',
       'network-request-failed' =>
         'Cannot reach Firebase. Check your connection.',
       _ => error.message ?? 'Firebase authentication failed.',

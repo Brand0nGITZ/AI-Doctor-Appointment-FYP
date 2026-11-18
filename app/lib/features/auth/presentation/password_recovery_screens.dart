@@ -236,11 +236,206 @@ class _ResetLinkSentScreenState extends State<ResetLinkSentScreen> {
   }
 }
 
+/// Shown after sign-up, and on every login, until the patient opens the link
+/// in the verification email. Nothing else in the app opens before that.
+class VerifyEmailScreen extends StatefulWidget {
+  const VerifyEmailScreen({super.key});
+
+  /// Firebase blocks an account that asks for too many emails.
+  static const resendWait = 20;
+
+  @override
+  State<VerifyEmailScreen> createState() => _VerifyEmailScreenState();
+}
+
+class _VerifyEmailScreenState extends State<VerifyEmailScreen>
+    with WidgetsBindingObserver {
+  Timer? _timer;
+  Timer? _watch;
+  int _secondsRemaining = 0;
+
+  // The link opens in the browser, so keep asking Firebase while this page
+  // is open, and again as soon as the patient comes back to the app. When it
+  // says yes, the router opens the app.
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _watch = Timer.periodic(const Duration(seconds: 4),
+        (_) => context.read<AuthProvider>().refreshEmailVerified());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      context.read<AuthProvider>().refreshEmailVerified();
+    }
+  }
+
+  void _startTimer() {
+    _timer?.cancel();
+    setState(() => _secondsRemaining = VerifyEmailScreen.resendWait);
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) return;
+      if (_secondsRemaining <= 1) timer.cancel();
+      setState(() => _secondsRemaining--);
+    });
+  }
+
+  void _showError(AuthProvider auth, String fallback) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(auth.errorMessage ?? fallback),
+      backgroundColor: Theme.of(context).colorScheme.error,
+    ));
+  }
+
+  Future<void> _resend() async {
+    final auth = context.read<AuthProvider>();
+    if (await auth.resendVerificationEmail()) {
+      if (!mounted) return;
+      _startTimer();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('A new verification email was sent.')),
+      );
+      return;
+    }
+    if (mounted) _showError(auth, 'Unable to resend the email.');
+  }
+
+  Future<void> _startAgain() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Start again?'),
+        content: const Text(
+            'This removes the account you just made, so you can sign up again with the right email.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Start again'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final auth = context.read<AuthProvider>();
+    if (await auth.startAgain()) {
+      if (mounted) context.go('/register');
+      return;
+    }
+    if (mounted) _showError(auth, 'Unable to remove the account.');
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _watch?.cancel();
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+    final loading = auth.isLoading;
+    final email = auth.currentUser?.email ?? 'your email';
+    final countdown = _secondsRemaining.toString().padLeft(2, '0');
+    return _RecoveryPage(
+      title: 'Check your email',
+      onBack: auth.logout,
+      children: [
+        const _RecoveryVisual(
+            icon: Icons.mark_email_unread_outlined, round: true),
+        const _RecoveryHeading('Verify your email'),
+        Text.rich(
+          TextSpan(
+            children: [
+              const TextSpan(text: 'We sent a verification link to '),
+              TextSpan(
+                text: email,
+                style: const TextStyle(
+                  color: AppTheme.textDark,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const TextSpan(
+                text: '. Open the link, then come back. CareLink opens by '
+                    'itself once your email is verified.',
+              ),
+            ],
+          ),
+          style: _bodyStyle,
+        ),
+        CareLinkCard(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(top: 2),
+                child: Icon(Icons.shield_outlined,
+                    size: 20, color: AppTheme.deepTeal),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Why we ask', style: _bodyStrongStyle),
+                    const SizedBox(height: 4),
+                    Text(
+                      'It confirms this email is yours before you can book. Check spam if it does not arrive.',
+                      style: _bodyStyle,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        Row(
+          children: [
+            const SizedBox.square(
+              dimension: 18,
+              child: CircularProgressIndicator(
+                  strokeWidth: 2, color: AppTheme.deepTeal),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text('Waiting for you to open the link…',
+                  style: _bodyStrongStyle),
+            ),
+          ],
+        ),
+        CareLinkSecondaryButton(
+          label: _secondsRemaining == 0
+              ? 'Resend email'
+              : 'Resend in 00:$countdown',
+          onPressed: loading || _secondsRemaining > 0 ? null : _resend,
+        ),
+        TextButton(
+          onPressed: loading ? null : _startAgain,
+          child: const Text('Wrong email? Start again'),
+        ),
+        TextButton(
+          onPressed: loading ? null : auth.logout,
+          child: const Text('Log out'),
+        ),
+      ],
+    );
+  }
+}
+
 class _RecoveryPage extends StatelessWidget {
-  const _RecoveryPage({required this.title, required this.children});
+  const _RecoveryPage(
+      {required this.title, required this.children, this.onBack});
 
   final String title;
   final List<Widget> children;
+  final VoidCallback? onBack;
 
   @override
   Widget build(BuildContext context) {
@@ -255,7 +450,8 @@ class _RecoveryPage extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  CareLinkAppBar(title: title, onBack: () => context.pop()),
+                  CareLinkAppBar(
+                      title: title, onBack: onBack ?? () => context.pop()),
                   const SizedBox(height: 12),
                   for (var index = 0; index < children.length; index++) ...[
                     // The heading sits tight to its explanation.

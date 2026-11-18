@@ -25,6 +25,12 @@ public class AuthController {
         return service.profile(AuthService.bearer(authorization));
     }
 
+    @DeleteMapping("/me")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void startAgain(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        service.deleteUnverifiedAccount(AuthService.bearer(authorization));
+    }
+
     @PatchMapping("/me")
     public Map<String, Object> update(@RequestHeader(value = "Authorization", required = false) String authorization,
                                       @Valid @RequestBody AuthRequests.ProfileUpdate input) {
