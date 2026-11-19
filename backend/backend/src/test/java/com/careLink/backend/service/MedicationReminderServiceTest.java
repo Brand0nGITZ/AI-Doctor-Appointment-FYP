@@ -86,7 +86,7 @@ class MedicationReminderServiceTest {
     void courseStartsAtTheNextDoseAfterPaymentAndStopsWhenTheMedicineRunsOut() {
         // Paid at 3:00 PM: 2 PM has passed, so the first dose is 8 PM.
         Instant paid = EIGHT_AM.plus(Duration.ofHours(7));
-        List<Instant> due = MedicationSchedule.dueTimes("2 tablets three times daily", 9, paid, KL);
+        List<Instant> due = MedicationSchedule.dueTimes(MedicationSchedule.timesFor("2 tablets three times daily"), "2 tablets three times daily", 9, paid, KL);
 
         assertEquals(4, due.size(), "9 tablets at 2 per dose is 4 full doses");
         assertEquals(LocalDateTime.of(2026, 11, 9, 20, 0), LocalDateTime.ofInstant(due.get(0), KL));
@@ -95,8 +95,24 @@ class MedicationReminderServiceTest {
     }
 
     @Test
+    void theDoctorsOwnTimesReplaceTheUsualOnes() {
+        TreatmentPrescription prescription = new TreatmentPrescription("PCM500", "Paracetamol 500 mg",
+                "1 tablet twice daily", 4, new BigDecimal("0.50"));
+        assertEquals(List.of(LocalTime.of(8, 0), LocalTime.of(20, 0)), MedicationSchedule.timesFor(prescription));
+
+        prescription.setReminderTimes(List.of(LocalTime.of(9, 30), LocalTime.of(21, 30)));
+        // Paid at 9:15 AM: the first reminder is 9:30 AM the same morning, not 8 PM.
+        List<Instant> due = MedicationSchedule.dueTimes(MedicationSchedule.timesFor(prescription),
+                prescription.getDosage(), prescription.getQuantity(), EIGHT_AM.plus(Duration.ofMinutes(75)), KL);
+
+        assertEquals(LocalDateTime.of(2026, 11, 9, 9, 30), LocalDateTime.ofInstant(due.get(0), KL));
+        assertEquals(LocalDateTime.of(2026, 11, 9, 21, 30), LocalDateTime.ofInstant(due.get(1), KL));
+        assertEquals(4, due.size());
+    }
+
+    @Test
     void whenRequiredMedicineGetsNoDoses() {
-        assertTrue(MedicationSchedule.dueTimes("1 tablet when required", 10, EIGHT_AM, KL).isEmpty());
+        assertTrue(MedicationSchedule.dueTimes(MedicationSchedule.timesFor("1 tablet when required"), "1 tablet when required", 10, EIGHT_AM, KL).isEmpty());
     }
 
     @Test

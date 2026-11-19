@@ -25,6 +25,15 @@ function consultationForm(catalog: TreatmentCatalog): TreatmentInput {
   }
 }
 
+/** The usual reminder times for a dosage, the same rule as MedicationSchedule.java. "When required" has none. */
+export function usualReminderTimes(dosage: string): string[] {
+  if (dosage.includes('three times daily')) return ['08:00', '14:00', '20:00']
+  if (dosage.includes('twice daily')) return ['08:00', '20:00']
+  if (dosage.includes('once daily')) return ['08:00']
+  if (dosage.includes('at night')) return ['21:00']
+  return []
+}
+
 /**
  * While typing, the box may be empty: turning "" into 0 straight away left a 0 that the next digits were added to
  * ("020"). Leaving the box shows the last valid quantity again, and saving refuses an empty box.
@@ -90,7 +99,18 @@ export function TreatmentManagementPage() {
   function changePrescription(index: number, field: 'dosage' | 'quantity', value: string | number) {
     if (!form) return
     const prescriptions = [...form.prescriptions]
-    prescriptions[index] = { ...prescriptions[index], [field]: value }
+    // A new dosage can mean a different number of doses a day, so its times start from the usual ones.
+    prescriptions[index] = { ...prescriptions[index], [field]: value, ...(field === 'dosage' ? { reminderTimes: undefined } : {}) }
+    setForm({ ...form, prescriptions })
+  }
+
+  function changeReminderTime(index: number, timeIndex: number, value: string) {
+    if (!form) return
+    const prescriptions = [...form.prescriptions]
+    const item = prescriptions[index]
+    const reminderTimes = [...(item.reminderTimes ?? usualReminderTimes(item.dosage))]
+    reminderTimes[timeIndex] = value
+    prescriptions[index] = { ...item, reminderTimes }
     setForm({ ...form, prescriptions })
   }
 
@@ -173,6 +193,13 @@ export function TreatmentManagementPage() {
             <label className="quantity-field"><span>Quantity</span><QuantityInput value={item.quantity} onChange={quantity => changePrescription(index, 'quantity', quantity)} /></label>
             <div className="line-price"><span>Price</span><strong>{money.format((medication?.unitPrice || 0) * item.quantity)}</strong></div>
             <button className="remove-medicine" type="button" onClick={() => removeMedication(index)} aria-label={`Remove ${medication?.name || 'medication'}`}>×</button>
+            {usualReminderTimes(item.dosage).length === 0
+              ? <p className="reminder-times">No reminder: taken when needed.</p>
+              : <div className="reminder-times" role="group" aria-label={`Reminder times for ${medication?.name || 'medication'}`}>
+                <span>Reminder times</span>
+                {(item.reminderTimes ?? usualReminderTimes(item.dosage)).map((time, timeIndex) =>
+                  <label key={timeIndex}><span>Dose {timeIndex + 1}</span><input type="time" required value={time} onChange={event => changeReminderTime(index, timeIndex, event.target.value)} /></label>)}
+              </div>}
           </article>
         })}</div>
       </section>

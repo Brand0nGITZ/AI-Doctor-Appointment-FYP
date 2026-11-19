@@ -473,6 +473,9 @@ form { display: grid; gap: 18px; }
 .price-field { min-height: 43px; display: grid; align-content: center; }
 .price-field strong { margin-top: 3px; font-size: 13px; }
 .price-field small { color: var(--muted); font-size: 12px; }
+.reminder-times { grid-column: 2 / -2; display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 0; color: #5e7474; font-size: 12px; }
+.reminder-times > span { flex-basis: 100%; font-weight: 600; }
+.reminder-times label { width: 130px; }
 .remove-medicine { align-self: center; width: 27px; height: 27px; border: 0; border-radius: 7px; color: #b4232c; background: #fbecec; font-size: 17px; }
 .price-card > label { margin: 24px 0 22px; }
 .price-card dl { margin: 0; display: grid; gap: 14px; }

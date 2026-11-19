@@ -2,7 +2,11 @@ package com.careLink.backend.entity;
 
 import jakarta.persistence.*;
 import java.math.BigDecimal;
+import java.time.LocalTime;
+import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Entity
 @Table(name = "treatment_prescriptions")
@@ -17,6 +21,8 @@ public class TreatmentPrescription {
     @Column(nullable = false) private int quantity;
     @Column(name = "unit_price", nullable = false, precision = 10, scale = 2) private BigDecimal unitPrice;
     @Column(name = "line_total", nullable = false, precision = 10, scale = 2) private BigDecimal lineTotal;
+    /** Times the doctor typed, such as "09:30,21:30". Null means the usual times for the dosage. */
+    @Column(name = "reminder_times", length = 40) private String reminderTimes;
 
     protected TreatmentPrescription() {}
 
@@ -40,4 +46,13 @@ public class TreatmentPrescription {
     public int getQuantity() { return quantity; }
     public BigDecimal getUnitPrice() { return unitPrice; }
     public BigDecimal getLineTotal() { return lineTotal; }
+
+    /** The doctor's own reminder times, earliest first, or empty when the usual times apply. */
+    public List<LocalTime> getReminderTimes() {
+        return reminderTimes == null ? List.of() : Arrays.stream(reminderTimes.split(",")).map(LocalTime::parse).toList();
+    }
+
+    public void setReminderTimes(List<LocalTime> times) {
+        this.reminderTimes = times.isEmpty() ? null : times.stream().map(LocalTime::toString).collect(Collectors.joining(","));
+    }
 }

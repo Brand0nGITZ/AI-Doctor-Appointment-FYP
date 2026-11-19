@@ -1,5 +1,6 @@
 package com.careLink.backend.service;
 
+import com.careLink.backend.entity.TreatmentPrescription;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -47,9 +48,14 @@ final class MedicationSchedule {
         return Math.max(1, quantity / unitsPerDose(dosage));
     }
 
-    /** Every dose time, starting from the first fixed time after the invoice was paid. */
-    static List<Instant> dueTimes(String dosage, int quantity, Instant paidAt, ZoneId zone) {
-        List<LocalTime> times = timesFor(dosage);
+    /** The times the doctor typed for this medicine, otherwise the usual times for its dosage. */
+    static List<LocalTime> timesFor(TreatmentPrescription prescription) {
+        List<LocalTime> typed = prescription.getReminderTimes();
+        return typed.isEmpty() ? timesFor(prescription.getDosage()) : typed;
+    }
+
+    /** Every dose time, starting from the first of the day's times after the invoice was paid. */
+    static List<Instant> dueTimes(List<LocalTime> times, String dosage, int quantity, Instant paidAt, ZoneId zone) {
         if (times.isEmpty()) return List.of();
         int total = totalDoses(dosage, quantity);
         List<Instant> due = new ArrayList<>(total);

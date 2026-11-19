@@ -10,8 +10,10 @@ import com.careLink.backend.security.ClinicPrincipal;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.Period;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
@@ -151,6 +153,7 @@ public class TreatmentService {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "Select a valid dosage for " + medication.name() + ".");
             TreatmentPrescription item = new TreatmentPrescription(code, medication.name(), requested.dosage().trim(),
                     requested.quantity(), medication.unitPrice());
+            item.setReminderTimes(reminderTimes(medication.name(), item.getDosage(), requested.reminderTimes()));
             items.add(item);
             medicationSubtotal = medicationSubtotal.add(item.getLineTotal());
         }
@@ -158,6 +161,20 @@ public class TreatmentService {
         treatment.update(patient.getReference(), patient.getFullName(), doctor.getUser().getFullName(), request.visitDate(),
                 request.diagnosis().trim(), trimToNull(request.clinicalNotes()), fee,
                 medicationSubtotal.setScale(2, RoundingMode.HALF_UP), items);
+    }
+
+    /** The doctor may move the reminder times but not add or drop a dose: "twice daily" still needs two times. */
+    private static List<LocalTime> reminderTimes(String medicine, String dosage, List<LocalTime> typed) {
+        if (typed == null || typed.isEmpty()) return List.of();
+        int perDay = MedicationSchedule.timesFor(dosage).size();
+        if (perDay == 0)
+            throw new ApiException(HttpStatus.BAD_REQUEST, medicine + " is taken when needed, so it has no reminder times.");
+        if (typed.size() != perDay || typed.stream().anyMatch(Objects::isNull))
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Enter " + perDay + " reminder time" + (perDay == 1 ? "" : "s") + " for " + medicine + ".");
+        List<LocalTime> times = typed.stream().map(time -> time.truncatedTo(ChronoUnit.MINUTES)).distinct().sorted().toList();
+        if (times.size() != perDay)
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Each reminder time for " + medicine + " must be different.");
+        return times;
     }
 
     private TreatmentCatalogResponse.PatientOption patientOption(Appointment appointment) {

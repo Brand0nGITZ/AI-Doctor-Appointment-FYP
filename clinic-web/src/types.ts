@@ -110,7 +110,8 @@ export interface Treatment {
   medicalReportRequestedAt?: string | null; medicalReportDueAt?: string | null;
 }
 export interface TreatmentMedicalReport { symptoms: string; diagnosis: string; treatmentReasons: string; updatedAt: string }
-export interface PrescriptionInput { medicationCode: string; dosage: string; quantity: number }
+/** reminderTimes ("09:30") is left out until the doctor changes a time; the backend then uses the usual times. */
+export interface PrescriptionInput { medicationCode: string; dosage: string; quantity: number; reminderTimes?: string[] }
 export interface TreatmentInput {
   appointmentId: string; patientReference: string; patientName: string; doctorName: string; visitDate: string;
   diagnosis: string; clinicalNotes: string; consultationFee: number; prescriptions: PrescriptionInput[];

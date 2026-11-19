@@ -54,8 +54,8 @@ class TreatmentServiceTest {
     @Test
     void calculatesMedicationAndFinalPricesFromServerCatalog() {
         TreatmentRequest request = request(List.of(
-                new PrescriptionRequest("PCM500", "1 tablet twice daily", 10),
-                new PrescriptionRequest("CET10", "1 tablet at night", 5)));
+                new PrescriptionRequest("PCM500", "1 tablet twice daily", 10, null),
+                new PrescriptionRequest("CET10", "1 tablet at night", 5, null)));
 
         TreatmentResponse response = service.create(principal, request);
 
@@ -181,7 +181,7 @@ class TreatmentServiceTest {
 
     @Test
     void rejectsDosageThatIsNotAllowedForMedication() {
-        TreatmentRequest request = request(List.of(new PrescriptionRequest("PCM500", "Take whenever", 10)));
+        TreatmentRequest request = request(List.of(new PrescriptionRequest("PCM500", "Take whenever", 10, null)));
         ApiException error = assertThrows(ApiException.class, () -> service.create(principal, request));
         assertEquals(400, error.getStatus().value());
         assertTrue(error.getMessage().contains("valid dosage"));
@@ -190,17 +190,41 @@ class TreatmentServiceTest {
     @Test
     void rejectsDuplicateMedicationLines() {
         TreatmentRequest request = request(List.of(
-                new PrescriptionRequest("PCM500", "1 tablet once daily", 2),
-                new PrescriptionRequest("PCM500", "1 tablet twice daily", 3)));
+                new PrescriptionRequest("PCM500", "1 tablet once daily", 2, null),
+                new PrescriptionRequest("PCM500", "1 tablet twice daily", 3, null)));
         ApiException error = assertThrows(ApiException.class, () -> service.create(principal, request));
         assertTrue(error.getMessage().contains("only be added once"));
+    }
+
+    @Test
+    void doctorsReminderTimesAreKeptEarliestFirst() {
+        service.create(principal, request(List.of(new PrescriptionRequest("PCM500", "1 tablet twice daily", 10,
+                List.of(LocalTime.of(21, 30), LocalTime.of(9, 30))))));
+
+        assertEquals(List.of(LocalTime.of(9, 30), LocalTime.of(21, 30)),
+                savedTreatment().getPrescriptions().get(0).getReminderTimes());
+    }
+
+    @Test
+    void reminderTimesMustMatchHowOftenTheMedicineIsTaken() {
+        ApiException tooFew = assertThrows(ApiException.class, () -> service.create(principal, request(List.of(
+                new PrescriptionRequest("PCM500", "1 tablet twice daily", 10, List.of(LocalTime.of(9, 30)))))));
+        assertEquals("Enter 2 reminder times for Paracetamol 500 mg.", tooFew.getMessage());
+
+        ApiException same = assertThrows(ApiException.class, () -> service.create(principal, request(List.of(
+                new PrescriptionRequest("PCM500", "1 tablet twice daily", 10, List.of(LocalTime.of(9, 30), LocalTime.of(9, 30)))))));
+        assertEquals("Each reminder time for Paracetamol 500 mg must be different.", same.getMessage());
+
+        ApiException whenNeeded = assertThrows(ApiException.class, () -> service.create(principal, request(List.of(
+                new PrescriptionRequest("PCM500", "1 tablet when required", 10, List.of(LocalTime.of(9, 30)))))));
+        assertEquals("Paracetamol 500 mg is taken when needed, so it has no reminder times.", whenNeeded.getMessage());
     }
 
     @Test
     void rejectsPatientAssignedToAnotherDoctor() {
         TreatmentRequest request = new TreatmentRequest(appointment.getId(), "PT-10582", "Aisha Lim", "Dr. Aisha Rahman",
                 LocalDate.of(2026, 9, 6), "Viral fever", "Rest", new BigDecimal("50.00"),
-                List.of(new PrescriptionRequest("PCM500", "1 tablet once daily", 2)));
+                List.of(new PrescriptionRequest("PCM500", "1 tablet once daily", 2, null)));
 
         ApiException error = assertThrows(ApiException.class, () -> service.create(principal, request));
 

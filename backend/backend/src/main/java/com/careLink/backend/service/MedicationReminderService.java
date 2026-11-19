@@ -54,8 +54,8 @@ public class MedicationReminderService {
         if (patient == null) return;
         ZoneId zone = AppointmentReminderService.zoneOf(treatment.getClinic());
         for (TreatmentPrescription prescription : treatment.getPrescriptions()) {
-            List<Instant> due = MedicationSchedule.dueTimes(prescription.getDosage(), prescription.getQuantity(),
-                    invoice.getPaidAt(), zone);
+            List<Instant> due = MedicationSchedule.dueTimes(MedicationSchedule.timesFor(prescription),
+                    prescription.getDosage(), prescription.getQuantity(), invoice.getPaidAt(), zone);
             for (int index = 0; index < due.size(); index++) {
                 doses.save(new MedicationDose(prescription, patient, index + 1, due.get(index)));
             }
