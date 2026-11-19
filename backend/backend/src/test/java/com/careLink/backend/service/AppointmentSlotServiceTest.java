@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 import com.careLink.backend.dto.AppointmentSlotRequest;
 import com.careLink.backend.entity.*;
 import com.careLink.backend.exception.ApiException;
+import com.careLink.backend.repository.AppointmentRepository;
 import com.careLink.backend.repository.AppointmentSlotRepository;
 import com.careLink.backend.repository.ClinicStaffRepository;
 import com.careLink.backend.security.ClinicPrincipal;
@@ -20,7 +21,8 @@ class AppointmentSlotServiceTest {
     ClinicStaffRepository staff = mock(ClinicStaffRepository.class);
     ClinicAccessService access = mock(ClinicAccessService.class);
     ClinicScheduleService schedule = mock(ClinicScheduleService.class);
-    AppointmentSlotService service = new AppointmentSlotService(slots, staff, access, schedule);
+    AppointmentRepository appointments = mock(AppointmentRepository.class);
+    AppointmentSlotService service = new AppointmentSlotService(slots, staff, access, schedule, appointments);
     ClinicPrincipal principal = new ClinicPrincipal("uid", "clinic@example.com");
     AppUser user = new AppUser("uid", "clinic@example.com", "Admin", "+6012");
     Clinic clinic = new Clinic("Clinic", "REG-1", "+6012", "clinic@example.com", "Address", "City", "State", "50000",
@@ -74,6 +76,38 @@ class AppointmentSlotServiceTest {
         assertEquals(400, error.getStatus().value());
         assertTrue(error.getMessage().contains("read-only"));
         verify(slots, never()).save(any());
+    }
+
+    @Test
+    void rejectsASlotTodayThatHasAlreadyStarted() {
+        // Midnight today has always passed, whatever time the test runs.
+        AppointmentSlotRequest request = new AppointmentSlotRequest(LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur")),
+                LocalTime.MIDNIGHT, LocalTime.of(0, 20), doctor.getId(), doctor.getUser().getFullName(), 1, "General consultation", true);
+
+        ApiException error = assertThrows(ApiException.class, () -> service.create(principal, request));
+
+        assertEquals(400, error.getStatus().value());
+        assertTrue(error.getMessage().startsWith("That time has already passed."));
+        verify(slots, never()).save(any());
+    }
+
+    @Test
+    void aNewSlotKeepsTenMinutesClearOfTheDoctorsWalkIn() {
+        ClinicPatient patient = new ClinicPatient(clinic, "PT-1", "Siti", "+60123456789", "900312-14-1002",
+                LocalDate.of(1990, 3, 12), "FEMALE", null, null);
+        Appointment walkIn = new Appointment(clinic, patient, null, doctor, "Dr. Daniel Lee", futureDate(), LocalTime.of(9, 40),
+                LocalTime.of(10, 0), "WALK_IN", "Fever", 1, null);
+        when(appointments.findOccupyingBetween(clinic.getId(), futureDate(), futureDate())).thenReturn(List.of(walkIn));
+        when(slots.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ApiException error = assertThrows(ApiException.class,
+                () -> service.create(principal, request("Dr. Daniel Lee", LocalTime.of(10, 0), LocalTime.of(10, 20))));
+        assertEquals(409, error.getStatus().value());
+        assertTrue(error.getMessage().contains("walk-in"));
+
+        // 10:00 end + 10-minute buffer, on the half-hour grid: 10:30 is the first slot allowed.
+        assertEquals(LocalTime.of(10, 30), service.create(principal, request("Dr. Daniel Lee", LocalTime.of(10, 30),
+                LocalTime.of(10, 50))).startTime());
     }
 
     @Test

@@ -63,6 +63,14 @@ function clinicCancelState(appointment: QueueAppointment): 'open' | 'closed' | '
   return Date.now() < start.getTime() - 60 * 60 * 1000 ? 'open' : 'closed'
 }
 
+/** Start times still ahead: every time on a future date, and only times after the current minute today. */
+function upcomingStarts(times: string[], date: string, todayKey: string) {
+  if (date !== todayKey) return times
+  const now = new Date()
+  const current = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+  return times.filter(time => time > current)
+}
+
 export function SlotManagementPage() {
   const { profile } = useAuth()
   const today = useMemo(() => new Date(), [])
@@ -145,7 +153,8 @@ export function SlotManagementPage() {
   const selectedDateIsPast = selectedDate < todayKey
   const selectedHours = hoursForDate(selectedDate, profile?.operatingHours, profile?.breakHours, scheduleExceptions)
   const selectedDateIsClosed = !selectedHours
-  const formStarts = slotStartTimes(hoursForDate(form.date || selectedDate, profile?.operatingHours, profile?.breakHours, scheduleExceptions))
+  // A slot cannot start in the past, so today only offers times later than now.
+  const formStarts = upcomingStarts(slotStartTimes(hoursForDate(form.date || selectedDate, profile?.operatingHours, profile?.breakHours, scheduleExceptions)), form.date || selectedDate, todayKey)
 
   function changeMonth(offset: number) {
     const next = new Date(month.getFullYear(), month.getMonth() + offset, 1)
@@ -154,7 +163,7 @@ export function SlotManagementPage() {
 
   function openCreate() {
     if (selectedDateIsPast || selectedDateIsClosed) return
-    const startTime = slotStartTimes(selectedHours)[0] || '09:00'
+    const startTime = upcomingStarts(slotStartTimes(selectedHours), selectedDate, todayKey)[0] || '09:00'
     setSelectedSlot(null); setForm({ ...defaultForm, date: selectedDate, startTime, endTime: addSlotLength(startTime),
       doctorId: doctors[0]?.staffId || '', doctorName: doctors[0]?.fullName || '' }); setError(''); setMode('create')
   }
@@ -170,7 +179,8 @@ export function SlotManagementPage() {
     event.preventDefault()
     if (form.date < todayKey) { setError('Past dates are view-only. Choose today or a future date.'); return }
     if (!formStarts.includes(form.startTime)) {
-      setError(formStarts.length ? 'Choose a start time on the hour or half hour, within opening hours and outside lunch.' : 'The clinic is closed on this date.')
+      setError(formStarts.length ? 'Choose a start time later than now, on the hour or half hour, within opening hours and outside lunch.'
+        : form.date === todayKey ? 'No start times are left today. Choose a future date.' : 'The clinic is closed on this date.')
       return
     }
     setBusy(true); setError(''); setNotice('')
@@ -277,7 +287,7 @@ export function SlotManagementPage() {
         <form className="slot-form" onSubmit={save}>
           <label><span>Date</span><input type="date" required min={todayKey} value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} /></label>
           <label><span>Doctor</span><select required value={form.doctorId} onChange={e => { const doctor = doctors.find(item => item.staffId === e.target.value); setForm({ ...form, doctorId: e.target.value, doctorName: doctor?.fullName || '' }) }}><option value="">Select doctor</option>{doctors.map(doctor => <option key={doctor.staffId} value={doctor.staffId}>{doctor.fullName} — {doctor.speciality}</option>)}</select>{doctors.length === 0 && <small>Create a doctor account first.</small>}</label>
-          <label><span>Start time *</span><select required value={form.startTime} onChange={e => setForm({ ...form, startTime: e.target.value, endTime: addSlotLength(e.target.value) })}>{!formStarts.includes(form.startTime) ? <option value={form.startTime} disabled>{displayTime(form.startTime)} (choose a new time)</option> : null}{formStarts.map(time => <option key={time} value={time}>{displayTime(time)}</option>)}</select><small className="field-helper">On the hour or half hour, outside lunch.</small></label>
+          <label><span>Start time *</span><select required value={form.startTime} onChange={e => setForm({ ...form, startTime: e.target.value, endTime: addSlotLength(e.target.value) })}>{!formStarts.includes(form.startTime) ? <option value={form.startTime} disabled>{displayTime(form.startTime)} (choose a new time)</option> : null}{formStarts.map(time => <option key={time} value={time}>{displayTime(time)}</option>)}</select><small className="field-helper">On the hour or half hour, outside lunch{form.date === todayKey ? ', and later than now' : ''}.</small></label>
           <label><span>End time</span><input value={displayTime(addSlotLength(form.startTime))} readOnly aria-readonly="true" /><small className="field-helper">Every slot lasts {SLOT_MINUTES} minutes.</small></label>
           <label><span>Appointment type</span><select value={form.appointmentType} onChange={e => setForm({ ...form, appointmentType: e.target.value })}><option>General consultation</option><option>Follow-up</option><option>Health screening</option><option>Vaccination</option><option>Specialist consultation</option></select></label>
           <label className="availability-toggle allow-booking-toggle"><span><strong>Allow booking</strong><small>Untick to block this slot, for example for an emergency or a staff meeting. Patients cannot select it; anyone already booked keeps their appointment.</small></span><input type="checkbox" checked={form.available} onChange={e => setForm({ ...form, available: e.target.checked })} /></label>
@@ -307,6 +317,6 @@ export function SlotManagementPage() {
       </section>
     </div> : null}
     {batchOpen ? <BatchSlotModal doctors={doctors} initialDate={selectedDate} operatingHours={profile?.operatingHours} breakHours={profile?.breakHours} onClose={() => setBatchOpen(false)} onSaved={() => void loadSlots()} /> : null}
-    {walkInOpen ? <WalkInRegistrationModal selectedDate={selectedDate} onClose={() => setWalkInOpen(false)} onSaved={message => { setWalkInOpen(false); setNotice(message); void loadSlots() }} /> : null}
+    {walkInOpen ? <WalkInRegistrationModal onClose={() => setWalkInOpen(false)} onSaved={message => { setWalkInOpen(false); setNotice(message); void loadSlots() }} /> : null}
   </ClinicLayout>
 }

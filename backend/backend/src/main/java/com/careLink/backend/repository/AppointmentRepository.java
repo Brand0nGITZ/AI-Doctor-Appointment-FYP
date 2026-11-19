@@ -111,4 +111,13 @@ public interface AppointmentRepository extends JpaRepository<Appointment, UUID> 
                                                        @Param("clinicId") UUID clinicId);
 
     Optional<Appointment> findFirstByTriageConsultationIdAndStatusNotIn(Long consultationId, Collection<String> statuses);
+
+    /** Visits still taking a doctor's time on these days: not cancelled, rejected or finished. Walk-ins may have no slot. */
+    @Query("""
+            select a from Appointment a
+            where a.clinic.id = :clinicId and a.date between :from and :to
+              and a.status not in ('CANCELLED', 'REJECTED', 'COMPLETED')
+            """)
+    List<Appointment> findOccupyingBetween(@Param("clinicId") UUID clinicId, @Param("from") LocalDate from,
+                                           @Param("to") LocalDate to);
 }

@@ -18,7 +18,8 @@ class ClinicCancellationTest {
     AppointmentRepository appointments = mock(AppointmentRepository.class);
     ClinicStaffRepository staff = mock(ClinicStaffRepository.class);
     AppointmentService service = new AppointmentService(appointments, mock(AppointmentSlotRepository.class),
-            mock(ClinicPatientRepository.class), mock(PatientRecordRepository.class), staff, mock(ApplicationEventPublisher.class));
+            mock(ClinicPatientRepository.class), mock(PatientRecordRepository.class), staff, mock(ApplicationEventPublisher.class),
+            mock(ClinicScheduleExceptionRepository.class));
     ClinicPrincipal principal = new ClinicPrincipal("uid", "clinic@example.com");
     Clinic clinic = new Clinic("Clinic", "REG-CANCEL", "+6012", "clinic@example.com", "Address", "City", "State",
             "50000", List.of("General Practice"), null, "Mon-Fri", "credential.pdf");

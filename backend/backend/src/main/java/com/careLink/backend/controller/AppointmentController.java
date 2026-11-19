@@ -25,10 +25,16 @@ public class AppointmentController {
         access.verifiedAdminClinic(principal); return service.list(principal, from, to);
     }
 
+    /** Who can see a walk-in arriving now, and when. Walk-ins are always for today. */
     @GetMapping("/walk-in-options")
-    WalkInOptionsResponse options(@AuthenticationPrincipal ClinicPrincipal principal,
-                                  @RequestParam LocalDate date, @RequestParam LocalTime arrivalTime) {
-        access.verifiedAdminClinic(principal); return service.options(principal, date, arrivalTime);
+    WalkInOptionsResponse options(@AuthenticationPrincipal ClinicPrincipal principal) {
+        access.verifiedAdminClinic(principal); return service.options(principal);
+    }
+
+    /** A returning patient's details by IC number, to fill in the walk-in form. */
+    @GetMapping("/walk-in-patient")
+    WalkInOptionsResponse.KnownPatient knownPatient(@AuthenticationPrincipal ClinicPrincipal principal, @RequestParam String icNumber) {
+        access.verifiedAdminClinic(principal); return service.findPatient(principal, icNumber);
     }
 
     @PostMapping("/walk-ins")

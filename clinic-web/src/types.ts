@@ -32,19 +32,6 @@ export interface SsmExtraction {
 
 export interface ApiErrorBody { message?: string; validationErrors?: Record<string, string> }
 
-export interface AdminIdentity { name: string; email: string; role: 'ADMINISTRATOR' }
-
-export interface AdminClinicApplication {
-  clinicId: string; name: string; registrationNumber: string; email: string; phone: string;
-  address: string; city: string; state: string; postcode: string; specialities: string[];
-  description?: string; operatingHours: string; verificationStatus: VerificationStatus;
-  rejectionReason?: string; credentialAvailable: boolean; practiceLicenceAvailable: boolean;
-  submittedAt: string; updatedAt: string;
-  ownerName?: string | null; ownerEmail?: string | null; ownerPhone?: string | null;
-  /** The system's own document check: RUNNING, PASSED, FAILED or UNAVAILABLE. Missing for older applications. */
-  autoCheckStatus?: 'RUNNING' | 'PASSED' | 'FAILED' | 'UNAVAILABLE' | null; autoCheckNotes?: string[]; ssmDetails?: string | null; autoCheckedAt?: string | null;
-}
-
 export interface AppointmentSlot {
   id: string
   date: string
@@ -95,16 +82,17 @@ export interface AttendanceCheckInResult {
   message: string;
 }
 
-export interface AvailableTime { slotId: string | null; startTime: string; endTime: string }
-export interface DoctorAvailability { doctorName: string; available: boolean; availableTimes: AvailableTime[] }
+/** A doctor's queue for a walk-in arriving now. estimatedStart is null when they are full until closing. */
+export interface WalkInDoctor {
+  doctorName: string; available: boolean; inConsultation: boolean; patientsAhead: number;
+  estimatedStart: string | null; estimatedEnd: string | null;
+}
 export interface WalkInOptions {
-  date: string; arrivalTime: string; defaultDurationMinutes: number; doctors: DoctorAvailability[];
+  date: string; now: string; open: boolean; message: string | null; durationMinutes: number;
+  recommendedDoctor: string | null; doctors: WalkInDoctor[];
 }
-export interface WalkInInput {
-  fullName: string; phone: string; icNumber: string; dateOfBirth: string; gender: string;
-  emergencyContact: string; knownAllergies: string; appointmentDate: string; arrivalTime: string;
-  visitReason: string; doctorName: string; slotId: string | null; startTime: string;
-}
+export interface WalkInInput { fullName: string; phone: string; icNumber: string; gender: string; visitReason: string; doctorName: string }
+export interface KnownWalkInPatient { found: boolean; fullName: string | null; phone: string | null; gender: string | null }
 
 export interface PatientOption {
   appointmentId: string; reference: string; name: string; phone: string; details: string; allergies: string; doctorName: string;

@@ -6,6 +6,7 @@ import com.careLink.backend.dto.SlotBatchRequest;
 import com.careLink.backend.dto.SlotBatchResponse;
 import com.careLink.backend.entity.*;
 import com.careLink.backend.exception.ApiException;
+import com.careLink.backend.repository.AppointmentRepository;
 import com.careLink.backend.repository.AppointmentSlotRepository;
 import com.careLink.backend.repository.ClinicStaffRepository;
 import com.careLink.backend.security.ClinicPrincipal;
@@ -41,13 +42,22 @@ public class AppointmentSlotService {
     private final ClinicStaffRepository staff;
     private final ClinicAccessService access;
     private final ClinicScheduleService schedule;
+    private final AppointmentRepository appointments;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public AppointmentSlotService(AppointmentSlotRepository slots, ClinicStaffRepository staff, ClinicAccessService access,
-                                  ClinicScheduleService schedule) {
+                                  ClinicScheduleService schedule, AppointmentRepository appointments) {
         this.slots = slots;
         this.staff = staff;
         this.access = access;
         this.schedule = schedule;
+        this.appointments = appointments;
+    }
+
+    /** Without the appointment repository, slots are only checked against other slots. */
+    public AppointmentSlotService(AppointmentSlotRepository slots, ClinicStaffRepository staff, ClinicAccessService access,
+                                  ClinicScheduleService schedule) {
+        this(slots, staff, access, schedule, null);
     }
 
     @Transactional(readOnly = true)
@@ -101,6 +111,7 @@ public class AppointmentSlotService {
         Map<LocalDate, List<AppointmentSlot>> existing = new LinkedHashMap<>();
         slots.findByClinicIdAndDateBetweenOrderByDateAscStartTimeAsc(clinic.getId(), request.from(), request.to())
                 .forEach(slot -> existing.computeIfAbsent(slot.getDate(), date -> new ArrayList<>()).add(slot));
+        List<Appointment> visits = occupying(clinic.getId(), request.from(), request.to());
         List<AppointmentSlot> created = new ArrayList<>();
         List<String> skipped = new ArrayList<>();
         int skippedCount = 0;
@@ -124,7 +135,8 @@ public class AppointmentSlotService {
                         : sameDay.stream().anyMatch(slot -> name.equals(slot.getDoctorName())
                                 && slot.getStartTime().isBefore(end.plusMinutes(DOCTOR_BUFFER_MINUTES))
                                 && slot.getEndTime().isAfter(start.minusMinutes(DOCTOR_BUFFER_MINUTES)))
-                            ? "already has a slot within 10 minutes" : null;
+                            ? "already has a slot within 10 minutes"
+                        : clashesWithVisit(visits, date, name, start, end, null) ? "already has a patient within 10 minutes" : null;
                 if (reason != null) {
                     skippedCount++;
                     skipped.add(BATCH_DATE.format(date) + " " + start + ", " + name + ": " + reason);
@@ -165,6 +177,10 @@ public class AppointmentSlotService {
     private void validate(AppointmentSlotRequest request, Clinic clinic, UUID excludedId, String doctorName) {
         requireEditableDate(request.date());
         requireGridStart(request.startTime());
+        LocalDateTime now = LocalDateTime.now(CLINIC_ZONE);
+        if (!LocalDateTime.of(request.date(), request.startTime()).isAfter(now))
+            throw new ApiException(HttpStatus.BAD_REQUEST, "That time has already passed. Choose a start time later than "
+                    + now.toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.ENGLISH)) + ".");
         if (!request.endTime().isAfter(request.startTime())
                 || Duration.between(request.startTime(), request.endTime()).toMinutes() != SLOT_MINUTES)
             throw new ApiException(HttpStatus.BAD_REQUEST, "Each appointment slot lasts 20 minutes, for example 9:00–9:20.");
@@ -174,6 +190,28 @@ public class AppointmentSlotService {
                 request.endTime().plusMinutes(DOCTOR_BUFFER_MINUTES), excludedId))
             throw new ApiException(HttpStatus.CONFLICT,
                     "Keep a 10-minute buffer between this doctor's appointment slots.");
+        // A walk-in takes the doctor's time without a slot, so a new slot must keep clear of it too.
+        if (clashesWithVisit(occupying(clinic.getId(), request.date(), request.date()), request.date(), doctorName,
+                request.startTime(), request.endTime(), excludedId))
+            throw new ApiException(HttpStatus.CONFLICT, "Keep a 10-minute buffer: " + doctorName
+                    + " already has a patient (such as a walk-in) close to this time.");
+    }
+
+    private List<Appointment> occupying(UUID clinicId, LocalDate from, LocalDate to) {
+        return appointments == null ? List.of() : appointments.findOccupyingBetween(clinicId, from, to);
+    }
+
+    /**
+     * True when the doctor has a patient within the 10-minute buffer of this time. A visit booked into the slot being
+     * edited is that slot's own booking, not a clash.
+     */
+    static boolean clashesWithVisit(List<Appointment> visits, LocalDate date, String doctorName, LocalTime start, LocalTime end,
+                                    UUID editedSlotId) {
+        return visits.stream().anyMatch(visit -> visit.getDate().equals(date)
+                && visit.getDoctorName() != null && visit.getDoctorName().equalsIgnoreCase(doctorName)
+                && (editedSlotId == null || visit.getSlot() == null || !editedSlotId.equals(visit.getSlot().getId()))
+                && visit.getStartTime().isBefore(end.plusMinutes(DOCTOR_BUFFER_MINUTES))
+                && visit.getEndTime().isAfter(start.minusMinutes(DOCTOR_BUFFER_MINUTES)));
     }
 
     private static void requireGridStart(LocalTime start) {

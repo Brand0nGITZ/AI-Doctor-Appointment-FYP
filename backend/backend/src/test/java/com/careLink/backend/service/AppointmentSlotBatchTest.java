@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 import com.careLink.backend.dto.SlotBatchRequest;
 import com.careLink.backend.entity.*;
 import com.careLink.backend.exception.ApiException;
+import com.careLink.backend.repository.AppointmentRepository;
 import com.careLink.backend.repository.AppointmentSlotRepository;
 import com.careLink.backend.repository.ClinicScheduleExceptionRepository;
 import com.careLink.backend.repository.ClinicStaffRepository;
@@ -40,8 +41,9 @@ class AppointmentSlotBatchTest {
     LocalDate first = month.atDay(1), last = month.atEndOfMonth();
     LocalDate holiday = first.with(TemporalAdjusters.firstInMonth(DayOfWeek.WEDNESDAY));
     List<AppointmentSlot> existing = new ArrayList<>();
+    AppointmentRepository appointments = mock(AppointmentRepository.class);
     AppointmentSlotService service = new AppointmentSlotService(slots, staff, access,
-            new ClinicScheduleService(exceptions, slots, access));
+            new ClinicScheduleService(exceptions, slots, access), appointments);
 
     @BeforeEach
     void setup() {
@@ -108,6 +110,22 @@ class AppointmentSlotBatchTest {
         assertEquals(1, result.created());
         assertEquals(LocalTime.of(10, 0), saved().getFirst().getStartTime());
         assertTrue(result.skippedReasons().getFirst().contains("09:00, Dr. Tan: already has a slot within 10 minutes"));
+    }
+
+    @Test
+    void aSlotTooCloseToTheDoctorsWalkInIsSkipped() {
+        LocalDate monday = first.with(TemporalAdjusters.firstInMonth(DayOfWeek.MONDAY));
+        ClinicPatient patient = new ClinicPatient(clinic, "PT-1", "Siti", "+60123456789", "900312-14-1002",
+                LocalDate.of(1990, 3, 12), "FEMALE", null, null);
+        Appointment walkIn = new Appointment(clinic, patient, null, tan, "Dr. Tan", monday, LocalTime.of(9, 40),
+                LocalTime.of(10, 0), "WALK_IN", "Fever", 1, null);
+        when(appointments.findOccupyingBetween(clinic.getId(), monday, monday)).thenReturn(List.of(walkIn));
+
+        var result = service.createBatch(principal, new SlotBatchRequest(monday, monday, List.of(entry(tan, 10, 0), entry(tan, 10, 30))));
+
+        assertEquals(1, result.created());
+        assertEquals(LocalTime.of(10, 30), saved().getFirst().getStartTime());
+        assertTrue(result.skippedReasons().getFirst().contains("10:00, Dr. Tan: already has a patient within 10 minutes"));
     }
 
     @Test
