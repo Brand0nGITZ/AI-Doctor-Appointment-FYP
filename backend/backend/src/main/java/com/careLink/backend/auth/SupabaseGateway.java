@@ -49,6 +49,8 @@ public class SupabaseGateway {
                     "Too many attempts. Please wait before trying again.");
             if (status == 401 || status == 403) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,
                     "The backend database credential is invalid.");
+            String shown = patientMessage(exception.getResponseBodyAsString());
+            if (shown != null) throw new ResponseStatusException(HttpStatus.valueOf(status), shown);
             if (status == 409 && exception.getResponseBodyAsString().contains("ic_number"))
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "This IC number is already registered. Try logging in.");
@@ -58,5 +60,15 @@ public class SupabaseGateway {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "Cannot reach Supabase. Please try again later.");
         }
+    }
+
+    private static final java.util.regex.Pattern PATIENT_MESSAGE =
+            java.util.regex.Pattern.compile("\"message\"\\s*:\\s*\"CareLink: ((?:[^\"\\\\]|\\\\.)*)\"");
+
+    /** A database function's message meant for the patient ("CareLink: ..."), or null for any other error. */
+    static String patientMessage(String body) {
+        if (body == null) return null;
+        var matcher = PATIENT_MESSAGE.matcher(body);
+        return matcher.find() ? matcher.group(1).replace("\\\"", "\"") : null;
     }
 }
