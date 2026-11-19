@@ -58,6 +58,14 @@ export function ClinicProfilePage() {
       ? form.specialities.filter(item => item !== value) : [...form.specialities, value])
   }
 
+  /** Copies Monday's hours and lunch break to Tuesday–Friday, as in registration. */
+  function applyWeekdays() {
+    if (!hours) return
+    const monday = hours.Monday
+    setHours({ ...hours, Tuesday: { ...monday }, Wednesday: { ...monday }, Thursday: { ...monday }, Friday: { ...monday } })
+    setErrors(current => ({ ...current, operatingHours: '' })); setMessage(''); setSaved(false)
+  }
+
   function updateHours(day: Day, value: Partial<Hours[Day]>) {
     if (!hours) return
     setHours({ ...hours, [day]: { ...hours[day], ...value } }); setErrors(current => ({ ...current, operatingHours: '' })); setMessage(''); setSaved(false)
@@ -157,6 +165,7 @@ export function ClinicProfilePage() {
       <section className="profile-card"><div className="card-heading"><div><span className="eyebrow">Availability</span><h2>Services & operating hours</h2></div></div>
         <p className="profile-note">These weekly hours apply unless a date has special hours. A lunch break lasts 30 minutes to 2 hours inside opening hours, and patients cannot book during it. Saving is refused if an upcoming booking would fall outside the new hours; unbooked slots that no longer fit are removed.</p>
         <div className="speciality-picker"><b>Specialities offered *</b><div className="speciality-chips">{form.specialities.map(item => <button type="button" key={item} onClick={() => toggleSpeciality(item)}>{item}<span>×</span></button>)}<select aria-label="Add speciality" value="" onChange={event => event.target.value && toggleSpeciality(event.target.value)}><option value="">Add speciality</option>{SPECIALITIES.filter(item => !form.specialities.includes(item)).map(item => <option key={item}>{item}</option>)}</select></div>{errors.specialities && <small className="field-error">{errors.specialities}</small>}</div>
+        <div className="hours-heading"><b>Operating hours</b><button type="button" className="secondary compact-button" onClick={applyWeekdays}>Apply Mon–Fri</button></div>
         <div className="weekly-hours" role="group" aria-label="Weekly operating hours">{DAYS.map(day => { const value = hours[day]; return <div className={`weekly-day ${value.open ? '' : 'closed'}`} key={day}>
           <b className="weekly-day-name">{day}</b>
           <label className="day-switch"><input type="checkbox" checked={value.open} onChange={event => updateHours(day, { open: event.target.checked })} /><span>{value.open ? 'Open' : 'Closed'}</span></label>
