@@ -42,10 +42,28 @@ class MedicalReportProcessingServiceTest {
         service.process(report.getId(), null, null, null, null);
 
         assertEquals("READY", report.getProcessingStatus());
-        assertEquals("Full blood count", report.getTitle());
+        assertEquals("report", report.getTitle());
         assertEquals("KLINIK MEDIVIRON (BANDAR PUTERI)", report.getProvider());
         assertEquals(LocalDate.of(2023, 10, 3), report.getReportDate());
         assertEquals("Lab results", report.getCategory());
+    }
+
+    @Test
+    void readsTwoDigitYearDatesAndKeepsTheUploadedName() {
+        MedicalReport report = new MedicalReport(mock(PatientRecord.class), "Report2026", "Detecting clinic or laboratory…",
+                LocalDate.of(2026, 11, 19), "Other", "Report2026.png", "image/png", 1200, "patients/p/report.png");
+        String text = "innoquest Laboratory Report\nDOB : 09/12/64 Sex : Male\nCollected : 07/07/26 10:20 Lab No. : 26-1674949\n"
+                + "Report Printed : 08/07/26 17:11\nHaemoglobin 148 g/L (130-170)\nPlatelets 305";
+        when(reports.findById(report.getId())).thenReturn(Optional.of(report));
+        when(storage.download(report.getObjectPath())).thenReturn(new byte[] {1});
+        when(ocr.extract(any(), any(), any())).thenReturn(new OcrProcessor.Result(text, "{}"));
+        when(validator.validate(any(), any())).thenReturn(new MedicalDocumentValidator.ValidationResult(true, "ok"));
+        when(extractor.extract(any(), any(), any())).thenReturn("{\"values\":[]}");
+
+        service.process(report.getId(), null, null, null, null);
+
+        assertEquals(LocalDate.of(2026, 7, 8), report.getReportDate());
+        assertEquals("Report2026", report.getTitle());
     }
 
     @Test
@@ -83,7 +101,7 @@ class MedicalReportProcessingServiceTest {
         service.process(report.getId(), null, null, null, "Lab results");
 
         assertEquals("KLINIK MEDIVIRON (BANDAR PUTERI)", report.getProvider());
-        assertEquals("General Screening Package Mediviron: Female", report.getTitle());
+        assertEquals("report", report.getTitle());
     }
 
     @Test

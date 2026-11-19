@@ -162,5 +162,6 @@ export interface ClinicInvoice {
   id: string; invoiceNumber: string; clinicName: string; patientName: string; doctorName: string;
   visitDate: string; diagnosis: string; totalAmount: number; currency: string;
   status: 'UNPAID' | 'PAID'; paymentMethod: 'STRIPE' | 'COUNTER' | null; paidAt: string | null;
-  paidByName: string | null; createdAt: string; lineItems: { description: string }[];
+  paidByName: string | null; createdAt: string;
+  lineItems: { description: string; quantity: number; lineTotal: number }[];
 }

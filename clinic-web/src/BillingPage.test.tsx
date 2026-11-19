@@ -1,8 +1,8 @@
 import { medicineLabel } from './BillingPage'
 import type { ClinicInvoice } from './types'
 
-const fee = { description: 'Consultation fee' }
-const medicine = { description: 'Paracetamol 500mg' }
+const fee = { description: 'Consultation fee', quantity: 1, lineTotal: 50 }
+const medicine = { description: 'Paracetamol 500mg', quantity: 10, lineTotal: 9 }
 
 function invoice(changes: Partial<ClinicInvoice>): ClinicInvoice {
   return {

@@ -24,15 +24,14 @@ public class MedicalReportProcessingService {
     private static final String PROCESSING = "PROCESSING";
     private static final String DETECTING_PROVIDER = "Detecting clinic or laboratory…";
     private static final String UNKNOWN_PROVIDER = "Provider not detected";
+    /** Day first with a four- or two-digit year (labs often print 07/07/26), or ISO. */
     private static final Pattern REPORT_DATE = Pattern.compile(
-            "\\b(\\d{1,2}[/-]\\d{1,2}[/-]\\d{4}|\\d{4}-\\d{2}-\\d{2})\\b");
+            "\\b(\\d{1,2}[/-]\\d{1,2}[/-](?:\\d{4}|\\d{2})|\\d{4}-\\d{2}-\\d{2})\\b");
     private static final Pattern PROVIDER_NAME = Pattern.compile(
             "(?i)\\b(clinic|klinik|hospital|laborator(y|ies)|medical cent(re|er))\\b");
     /** Contact lines and form titles contain provider words without being the provider's name. */
     private static final Pattern NOT_PROVIDER_NAME = Pattern.compile(
             "(?i)@|\\d{5}|\\b(fax|tel|email|report|refer|verified|rev)\\b");
-    private static final Pattern PANEL_TITLE = Pattern.compile(
-            "(?i)^(?:[A-Z0-9]{2,12}\\s*:\\s*)?(.*\\b(?:package|panel|profile)\\b.*)$");
 
     private record Source(String filename, String contentType, String objectPath) {}
 
@@ -97,9 +96,10 @@ public class MedicalReportProcessingService {
         if (!validation.accepted()) return report -> fail(report, validation.message());
         String provider = valueOr(requestedProvider, inferProvider(result.text(), result.structuredData()));
         LocalDate date = requestedDate == null ? inferReportDate(result.text()) : requestedDate;
-        String title = valueOr(requestedTitle, inferTitle(category, source.filename(), result.text()));
         String data = extractor.extract(category, result.text(), result.structuredData());
-        return report -> report.complete(title, provider, date, category, result.text(), data);
+        // Keep the name the report got at upload (the file name the patient chose), not one guessed from its text.
+        return report -> report.complete(valueOr(requestedTitle, report.getTitle()), provider, date, category,
+                result.text(), data);
     }
 
     private void fail(MedicalReport report, String message) {
@@ -145,7 +145,8 @@ public class MedicalReportProcessingService {
                 String value = matcher.group(1);
                 LocalDate parsed = value.contains("-") && value.indexOf('-') == 4
                         ? LocalDate.parse(value)
-                        : LocalDate.parse(value.replace('-', '/'), DateTimeFormatter.ofPattern("d/M/uuuu"));
+                        : LocalDate.parse(value.replace('-', '/'), DateTimeFormatter.ofPattern(
+                                value.matches(".*[/-]\\d{4}") ? "d/M/uuuu" : "d/M/yy"));
                 if (!parsed.isAfter(LocalDate.now()) && (latest == null || parsed.isAfter(latest))) latest = parsed;
             } catch (DateTimeParseException ignored) {
                 // Keep looking for another report date.
@@ -154,34 +155,8 @@ public class MedicalReportProcessingService {
         return latest == null ? LocalDate.now() : latest;
     }
 
-    private String inferTitle(String category, String originalName, String text) {
-        String normalized = Objects.requireNonNullElse(text, "").toLowerCase(Locale.ROOT);
-        if ("Lab results".equals(category)
-                && containsAny(normalized, "haemoglobin", "hemoglobin", "platelet", "white blood cell"))
-            return "Full blood count";
-        if ("Lab results".equals(category)) {
-            for (String line : Objects.requireNonNullElse(text, "").split("\\R")) {
-                Matcher panel = PANEL_TITLE.matcher(line.trim());
-                if (panel.matches()) return titleCase(panel.group(1));
-            }
-        }
-        String filename = originalName.replaceFirst("(?i)\\.(pdf|png|jpe?g)$", "")
-                .replaceAll("[_-]+", " ").trim();
-        return filename.isEmpty() ? category : filename.substring(0, Math.min(filename.length(), 200));
-    }
-
     private String valueOr(String value, String fallback) {
         return value == null || value.isBlank() ? fallback : value.trim();
-    }
-
-    private String titleCase(String value) {
-        StringBuilder result = new StringBuilder();
-        for (String word : value.toLowerCase(Locale.ROOT).split("\\s+")) {
-            if (word.isEmpty()) continue;
-            if (!result.isEmpty()) result.append(' ');
-            result.append(Character.toUpperCase(word.charAt(0))).append(word.substring(1));
-        }
-        return result.substring(0, Math.min(result.length(), 200));
     }
 
     private boolean containsAny(String text, String... values) {

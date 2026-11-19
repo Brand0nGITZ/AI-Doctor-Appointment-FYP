@@ -69,9 +69,13 @@ export function BillingPage() {
           </div>
         </div>
         {shown.length === 0 ? <p>{filter === 'UNPAID' ? 'No unpaid invoices.' : 'No paid invoices yet.'}</p>
-          : <div className="treatment-records">{shown.map(invoice => <article key={invoice.id}>
+          : <div className="treatment-records billing-records">{shown.map(invoice => <article key={invoice.id}>
             <div className="record-patient"><span>{invoice.patientName.split(' ').map(part => part[0]).join('').slice(0, 3)}</span><div><strong>{invoice.patientName}</strong><small>{invoice.invoiceNumber} · {invoice.visitDate}</small></div></div>
             <div><small>Consultation</small><strong>{invoice.doctorName}</strong><span>{invoice.diagnosis}</span></div>
+            <div><small>Bill details</small><ul className="bill-lines">{invoice.lineItems.map((line, index) => <li key={index}>
+              <span>{line.description}{line.quantity > 1 ? ` × ${line.quantity}` : ''}</span>
+              <b>{money.format(line.lineTotal)}</b>
+            </li>)}</ul></div>
             <div><small>Status</small><strong>{invoice.status === 'PAID' ? 'Paid' : 'Unpaid'}</strong><span>{paidLabel(invoice)}</span>{medicineLabel(invoice) ? <span>{medicineLabel(invoice)}</span> : null}</div>
             <div className="record-total"><small>Total</small><strong>{money.format(invoice.totalAmount)}</strong>
               {invoice.status === 'UNPAID'
