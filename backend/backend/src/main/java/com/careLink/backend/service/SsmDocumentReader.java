@@ -30,16 +30,19 @@ public final class SsmDocumentReader {
     private static final Pattern NEW_NUMBER = Pattern.compile("(?<!\\d)((?:19|20)\\d{2})[\\s-]?(\\d{2})[\\s-]?(\\d{6})(?!\\d)");
     private static final Pattern OLD_COMPANY = Pattern.compile("(?<![\\w-])(\\d{4,7}\\s?-\\s?[A-Z])(?![\\w])");
     private static final Pattern OLD_BUSINESS = Pattern.compile("(?<![\\w-])([A-Z]{2}\\d{7}\\s?-\\s?[A-Z]|\\d{9}\\s?-\\s?[A-Z])(?![\\w])");
-    private static final Pattern POSTCODE_CITY = Pattern.compile("(?<!\\d)(\\d{5})\\s+([A-Za-z][A-Za-z .'-]{1,40})");
+    /** "59100 KUALA LUMPUR", or "47301, PETALING JAYA" as the e-Info business profile prints it. */
+    private static final Pattern POSTCODE_CITY = Pattern.compile("(?<!\\d)(\\d{5}),?\\s+([A-Za-z][A-Za-z .'-]{1,40})");
     private static final Pattern DATE = Pattern.compile("(\\d{1,2})[-/. ](\\d{1,2}|[A-Za-z]{3,9})[-/. ](\\d{4})");
 
     private static final List<String> NAME_LABELS = List.of("nama syarikat", "company name", "name of company",
-            "nama perniagaan", "business name", "name of business", "nama");
+            "nama perniagaan", "business name", "name of business", "nama", "name");
+    /** SSM's e-Info business profile spells it "PRINCIPLE PLACE OF BUSINESS". */
     private static final List<String> ADDRESS_LABELS = List.of("alamat utama perniagaan", "principal place of business",
+            "principle place of business",
             "alamat perniagaan", "business address", "alamat berdaftar", "registered address", "alamat", "address");
     private static final List<String> OWNER_LABELS = List.of("nama pemilik", "pemilik", "owner", "nama pengarah",
             "pengarah", "director", "nama rakan kongsi", "partner");
-    private static final List<String> EXPIRY_LABELS = List.of("tarikh luput", "expiry date", "date of expiry", "tamat tempoh");
+    private static final List<String> EXPIRY_LABELS = List.of("tarikh luput", "business expiry date", "expiry date", "date of expiry", "tamat tempoh");
     /** Words that start a new labelled field, so a multi-line address stops before them. */
     private static final List<String> FIELD_STARTS = List.of("no. pendaftaran", "no pendaftaran", "registration no", "no. syarikat",
             "no. kp", "no. telefon", "nombor", "tarikh", "date", "jenis", "type",
@@ -82,7 +85,8 @@ public final class SsmDocumentReader {
                 .map(line -> line.indexOf(':') >= 0 && line.indexOf(':') < 40 ? line.substring(line.indexOf(':') + 1) : line)
                 .orElse(null);
         String address = labelled(lines, ADDRESS_LABELS, true);
-        String owner = labelled(lines, OWNER_LABELS, false);
+        String owner = currentOwner(lines);
+        if (owner == null) owner = labelled(lines, OWNER_LABELS, false);
         if (owner != null) owner = owner.replaceAll("\\(?\\d{6}-?\\d{2}-?\\d{4}\\)?", "").replaceAll("\\s{2,}", " ").trim(); // drop IC numbers
 
         String postcode = null, city = null, state = null;
@@ -91,7 +95,8 @@ public final class SsmDocumentReader {
         if (postal.find()) {
             postcode = postal.group(1);
             String raw = postal.group(2).trim();
-            city = raw.replaceAll("(?i)\\b(" + String.join("|", STATES.keySet()) + ")\\b.*$", "").replaceAll("[ ,.]+$", "").trim();
+            // Only a state printed after the city is dropped, so a city that starts with a state's name (Johor Bahru) stays whole.
+            city = raw.replaceAll("(?i)[ ,]+(" + String.join("|", STATES.keySet()) + ")\\b.*$", "").replaceAll("[ ,.]+$", "").trim();
             // Kuala Lumpur, Putrajaya, Melaka and Labuan are both the city and the state.
             if (city.isEmpty()) city = STATES.keySet().stream().filter(known -> raw.toLowerCase(Locale.ROOT).startsWith(known))
                     .findFirst().map(known -> raw.substring(0, known.length())).orElse(null);
@@ -125,7 +130,10 @@ public final class SsmDocumentReader {
                 if (value.isEmpty() && next < lines.size()) value.append(lines.get(next++));
                 if (multiLine) {
                     while (next < lines.size() && !startsField(lines.get(next)) && value.length() < 200) {
-                        value.append(", ").append(lines.get(next));
+                        // A street line that wrapped ("TMN MOUNT" / "AUSTIN") continues with a space; the postcode line starts a new part.
+                        String separator = value.toString().endsWith(",") ? " "
+                                : POSTCODE_CITY.matcher(lines.get(next)).find() ? ", " : " ";
+                        value.append(separator).append(lines.get(next));
                         if (POSTCODE_CITY.matcher(lines.get(next)).find()) {
                             next++;
                             // The state is often printed on its own line under the postcode.
@@ -139,10 +147,37 @@ public final class SsmDocumentReader {
                         value.append(", ").append(lines.get(next));
                 }
                 String found = value.toString().replaceAll("^[:\\s]+", "").trim();
-                if (!found.isEmpty() && !isLabelLine(found)) return found;
+                if (!found.isEmpty() && !isLabelLine(found) && !isBareLabel(found)) return found;
             }
         }
         return null;
+    }
+
+    /**
+     * The e-Info business profile prints each owner in its own section ("INFORMATION OF CURRENT OWNER", then
+     * "INFORMATION OF PREVIOUS OWNER"). The owner is the first NAME under the current owner heading.
+     */
+    private static String currentOwner(List<String> lines) {
+        for (int index = 0; index < lines.size(); index++) {
+            String lower = lines.get(index).toLowerCase(Locale.ROOT);
+            if (!lower.contains("current owner") && !lower.contains("pemilik semasa")) continue;
+            List<String> section = new ArrayList<>();
+            for (int next = index + 1; next < lines.size() && next < index + 6; next++) {
+                String line = lines.get(next).toLowerCase(Locale.ROOT);
+                if (line.contains("previous owner") || line.contains("pemilik terdahulu")) break;
+                section.add(lines.get(next));
+            }
+            String name = labelled(section, List.of("name", "nama"), false);
+            if (name != null) return name;
+        }
+        return null;
+    }
+
+    /** A label printed where its value should be, as when the value was left out: "NAME" then "REGISTRATION NO.". */
+    private static boolean isBareLabel(String value) {
+        return value.toLowerCase(Locale.ROOT).trim().matches("(registration no\\.?|no\\.? pendaftaran|principl[ea] place of business"
+                + "|business ownership|business start date|registration date|business expiry date|residential address"
+                + "|ic \\((old|new)\\)|date of birth|status|name|nama)");
     }
 
     private static boolean isState(String line) {
@@ -192,6 +227,10 @@ public final class SsmDocumentReader {
     public static boolean namesMatch(String formName, String documentName) {
         Set<String> form = distinctiveWords(formName), document = distinctiveWords(documentName);
         if (form.isEmpty() || document.isEmpty()) return false;
+        // OCR often drops the space between words ("SERIDAMAI"), so also compare the names run together.
+        String formJoined = String.join("", form), documentJoined = String.join("", document);
+        if (formJoined.length() >= 4 && documentJoined.length() >= 4
+                && (formJoined.contains(documentJoined) || documentJoined.contains(formJoined))) return true;
         long shared = form.stream().filter(document::contains).count();
         return shared >= Math.max(1, Math.round(Math.min(form.size(), document.size()) * 0.6));
     }

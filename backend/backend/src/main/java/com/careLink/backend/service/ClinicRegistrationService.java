@@ -28,18 +28,19 @@ public class ClinicRegistrationService {
     private final ClinicVerificationService verification;
     private final OcrProcessor ocr;
     private final ClinicGeocoder geocoder;
+    private final ClinicApplicationDiscarder discarder;
 
     @Autowired
     public ClinicRegistrationService(AppUserRepository users, ClinicRepository clinics, ClinicStaffRepository staff,
                                      CredentialStorageService storage, ClinicVerificationService verification, OcrProcessor ocr,
-                                     ClinicGeocoder geocoder) {
+                                     ClinicGeocoder geocoder, ClinicApplicationDiscarder discarder) {
         this.users = users; this.clinics = clinics; this.staff = staff; this.storage = storage;
-        this.verification = verification; this.ocr = ocr; this.geocoder = geocoder;
+        this.verification = verification; this.ocr = ocr; this.geocoder = geocoder; this.discarder = discarder;
     }
 
     public ClinicRegistrationService(AppUserRepository users, ClinicRepository clinics, ClinicStaffRepository staff,
                                      CredentialStorageService storage, ClinicGeocoder geocoder) {
-        this(users, clinics, staff, storage, null, null, geocoder);
+        this(users, clinics, staff, storage, null, null, geocoder, null);
     }
 
     @Transactional
@@ -56,6 +57,8 @@ public class ClinicRegistrationService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Clinic email must match the authenticated Firebase account.");
         if (users.existsByFirebaseUid(principal.uid()))
             throw new ApiException(HttpStatus.CONFLICT, "This Firebase account already has a clinic registration. Log in to view its status.");
+        String lunchProblem = ClinicHours.breakProblem(request.operatingHours(), request.breakHours());
+        if (lunchProblem != null) throw new ApiException(HttpStatus.BAD_REQUEST, lunchProblem);
         String registrationNumber = request.registrationNumber().trim().toUpperCase(Locale.ROOT);
         if (clinics.existsByCompactRegistrationNumber(SsmDocumentReader.compact(registrationNumber)))
             throw new ApiException(HttpStatus.CONFLICT, "This clinic registration number is already registered.");
@@ -71,6 +74,7 @@ public class ClinicRegistrationService {
                     request.description() == null ? null : request.description().trim(), request.operatingHours().trim(),
                     objectPath, practiceLicencePath);
             clinic.recordOwner(request.ownerName(), request.ownerEmail(), request.ownerPhone());
+            clinic.updateBreakHours(request.breakHours());
             Clinic unsaved = clinic;
             geocoder.locate(unsaved.getAddress(), unsaved.getCity(), unsaved.getState(), unsaved.getPostcode())
                     .ifPresent(found -> unsaved.setLocation(found.latitude(), found.longitude()));
@@ -129,6 +133,19 @@ public class ClinicRegistrationService {
         });
         verifyAfterCommit(clinic.getId());
         return ClinicProfileResponse.from(membership);
+    }
+
+    /**
+     * Removes the signed-in clinic's rejected application completely, so it can register again. The automatic check
+     * already does this when it rejects; this covers an application rejected before that.
+     */
+    public void discardRejected(ClinicPrincipal principal) {
+        ClinicStaff membership = staff.findByUserFirebaseUid(principal.uid())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "No clinic registration exists for this account."));
+        if (membership.getClinic().getVerificationStatus() != VerificationStatus.REJECTED)
+            throw new ApiException(HttpStatus.CONFLICT, "Only a rejected application can be removed.");
+        if (discarder == null || !discarder.discardRejected(membership.getClinic().getId()))
+            throw new ApiException(HttpStatus.CONFLICT, "The application could not be removed. Please try again.");
     }
 
     /** Reads an SSM document so the registration form can be filled in from it. Nothing is stored. */

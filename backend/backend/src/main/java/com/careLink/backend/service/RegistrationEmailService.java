@@ -14,8 +14,8 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
 
 /**
- * Emails the clinic's administrator account and its owner whenever a registration's status changes, whether the
- * system decided automatically or a CareLink administrator did. Without mail settings it logs and skips, so
+ * Emails the clinic's sign-in address and its owner whenever the automatic check decides a registration. Without
+ * mail settings it logs and skips, so
  * registration still works on a machine with no email account configured.
  */
 @Service
@@ -76,9 +76,9 @@ public class RegistrationEmailService {
                     greeting + "We have received the registration for " + clinic.getName() + ". CareLink is checking the "
                             + "SSM certificate and practice licence you uploaded, and we will email you with the outcome.\n\n"
                             + signIn + footer);
-            case ADDITIONAL_INFO -> new Email(List.copyOf(to), "CareLink: documents needed for " + clinic.getName(),
-                    greeting + "The registration for " + clinic.getName() + " cannot be approved yet because the documents "
-                            + "are incomplete or could not be confirmed:\n\n" + bullet(reason) + "\n\n"
+            case ADDITIONAL_INFO -> new Email(List.copyOf(to), "CareLink: please re-upload documents for " + clinic.getName(),
+                    greeting + "The registration for " + clinic.getName() + " cannot be checked yet because a document is "
+                            + "missing, blurry or unclear:\n\n" + bullet(reason) + "\n\n"
                             + "Sign in to the CareLink clinic portal and upload the corrected documents from your application "
                             + "status page: " + portalUrl + "/clinic/login\n\n" + footer);
             case VERIFIED -> new Email(List.copyOf(to), "CareLink: " + clinic.getName() + " is registered",
@@ -86,7 +86,10 @@ public class RegistrationEmailService {
                             + "CareLink clinic portal to set up doctors, opening hours and appointment slots.\n\n" + signIn + footer);
             case REJECTED -> new Email(List.copyOf(to), "CareLink: registration not approved for " + clinic.getName(),
                     greeting + "We are unable to approve the registration for " + clinic.getName() + ".\n\nReason:\n"
-                            + bullet(reason) + "\n\n" + signIn + footer);
+                            + bullet(reason) + "\n\nThis application, its sign-in account and the uploaded documents have "
+                            + "been removed from CareLink. To try again, register a new application with documents that are "
+                            + "current and match each other. You can use the same email address: " + portalUrl
+                            + "/clinic/register\n\n" + footer);
         };
     }
 

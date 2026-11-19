@@ -7,6 +7,8 @@ import { auth } from './firebase'
 import { useAuth } from './AuthContext'
 import { credentialError, PASSWORD_PATTERN, passwordsMatch } from './validation'
 import type { ApiErrorBody, SsmExtraction } from './types'
+import { DAYS, dayProblem, hoursProblem, serializeBreaks, serializeHours, timeOptions, type Day, type Hours } from './scheduleHours'
+import { LunchPicker } from './LunchPicker'
 
 const SPECIALITY_OPTIONS = [
   'General Practice', 'Paediatrics', "Women's Health", 'Dermatology', 'Cardiology',
@@ -24,18 +26,22 @@ const ADDRESS_SUGGESTIONS = [
   { label: '25 Jalan Burma, George Town, Penang 10050', address: '25 Jalan Burma', city: 'George Town', state: 'Penang', postcode: '10050' },
 ]
 
-const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const
-type Day = typeof DAYS[number]
-type Hours = Record<Day, { open: boolean; start: string; end: string }>
-
+const weekday = { open: true, start: '09:00', end: '18:00', lunch: true, lunchStart: '13:00', lunchEnd: '14:00' }
+/** Same rules as the clinic profile: weekdays with a lunch break, a short Saturday, closed on Sunday. */
 const defaultHours: Hours = {
-  Monday: { open: true, start: '09:00', end: '18:00' },
-  Tuesday: { open: true, start: '09:00', end: '18:00' },
-  Wednesday: { open: true, start: '09:00', end: '18:00' },
-  Thursday: { open: true, start: '09:00', end: '18:00' },
-  Friday: { open: true, start: '09:00', end: '18:00' },
-  Saturday: { open: true, start: '09:00', end: '13:00' },
-  Sunday: { open: false, start: '09:00', end: '13:00' },
+  Monday: { ...weekday }, Tuesday: { ...weekday }, Wednesday: { ...weekday }, Thursday: { ...weekday }, Friday: { ...weekday },
+  Saturday: { open: true, start: '09:00', end: '13:00', lunch: false, lunchStart: '13:00', lunchEnd: '14:00' },
+  Sunday: { open: false, start: '09:00', end: '13:00', lunch: false, lunchStart: '13:00', lunchEnd: '14:00' },
+}
+
+/** "2027-03-11" -> "11 Mar 2027" */
+function displayDate(iso: string) {
+  const date = new Date(`${iso}T00:00:00`)
+  return Number.isNaN(date.getTime()) ? iso : new Intl.DateTimeFormat('en-MY', { dateStyle: 'medium' }).format(date)
+}
+
+function isExpired(iso: string) {
+  return Boolean(iso) && iso < new Date().toLocaleDateString('en-CA')
 }
 
 interface RegistrationForm {
@@ -55,13 +61,15 @@ interface RegistrationForm {
   ownerName: string
   ownerEmail: string
   ownerPhone: string
+  /** The SSM business expiry date (yyyy-mm-dd) read from the SSM document. Empty for a company, which has none. */
+  ssmExpiryDate: string
 }
 type TextFieldKey = Exclude<keyof RegistrationForm, 'specialities'>
 
 const emptyRegistration: RegistrationForm = {
   clinicName: '', registrationNumber: '', clinicEmail: '', password: '', confirmPassword: '',
   phoneNumber: '', addressSearch: '', address: '', city: '', state: '', postcode: '',
-  specialities: [], description: '', ownerName: '', ownerEmail: '', ownerPhone: '',
+  specialities: [], description: '', ownerName: '', ownerEmail: '', ownerPhone: '', ssmExpiryDate: '',
 }
 
 /** "KLINIK AMY FAMILY SDN. BHD." -> "Klinik Amy Family Sdn. Bhd." */
@@ -88,10 +96,6 @@ function RegistrationShell({ step, children }: { step: number; children: ReactNo
 
 function CredentialUpload({ id, label, file, error, onChange }: { id: string; label: string; file?: File; error?: string; onChange: (file?: File) => void }) {
   return <div className="credential-group"><div className="credential-heading"><b>{label}</b><small>PDF, JPG or PNG · max 10 MB</small></div><label className={`credential-drop ${error ? 'invalid' : ''}`} htmlFor={id}><span className="credential-icon">↑</span><span><b>{file?.name || 'Choose a file to upload'}</b><small>{file ? `${(file.size / 1024 / 1024).toFixed(1)} MB · Uploaded` : 'Select a document from your device'}</small></span><em>{file ? 'Replace' : 'Browse'}</em><input id={id} type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" onChange={event => onChange(event.target.files?.[0])} /></label>{error && <small className="field-error">{error}</small>}</div>
-}
-
-function serializeHours(hours: Hours) {
-  return DAYS.map(day => `${day}: ${hours[day].open ? `${hours[day].start}-${hours[day].end}` : 'Closed'}`).join('; ')
 }
 
 export function ClinicRegistrationPage() {
@@ -141,17 +145,20 @@ export function ClinicRegistrationPage() {
       const { data } = await api.post<SsmExtraction>('/api/clinic-registration/ssm-extract', body, { timeout: 180000 })
       const updates: Partial<RegistrationForm> = {}
       if (data.registrationNumber || data.oldRegistrationNumber) updates.registrationNumber = data.registrationNumber || data.oldRegistrationNumber || ''
-      if (data.entityName && !form.clinicName.trim()) updates.clinicName = titleCase(data.entityName)
+      if (data.entityName) updates.clinicName = titleCase(data.entityName)
       if (data.address) { updates.address = titleCase(data.address); updates.addressSearch = updates.address }
       if (data.city) updates.city = titleCase(data.city)
       if (data.state && STATE_NAMES.has(data.state)) updates.state = data.state
       if (data.postcode) updates.postcode = data.postcode
-      if (data.ownerName && !form.ownerName.trim()) updates.ownerName = titleCase(data.ownerName)
+      if (data.ownerName) updates.ownerName = titleCase(data.ownerName)
+      if (data.expiryDate) updates.ssmExpiryDate = data.expiryDate
       setForm(current => ({ ...current, ...updates }))
       setAutoFilled(new Set(Object.keys(updates).filter(key => key !== 'addressSearch')))
       setErrors(current => { const next = { ...current }; Object.keys(updates).forEach(key => { next[key] = '' }); return next })
       const filled = Object.keys(updates).filter(key => key !== 'addressSearch').length
-      setSsmMessage(filled
+      setSsmMessage(data.expiryDate && isExpired(data.expiryDate)
+        ? { tone: 'error', text: `This SSM registration expired on ${displayDate(data.expiryDate)}. An application with an expired registration is rejected. Renew it with SSM and upload the new business profile.` }
+        : filled
         ? { tone: 'success', text: `${data.message} ${filled} field${filled === 1 ? '' : 's'} filled in and marked below.` }
         : { tone: 'error', text: data.message })
     } catch (caught) {
@@ -185,9 +192,8 @@ export function ClinicRegistrationPage() {
   function validateServices() {
     const next: Record<string, string> = {}
     if (form.specialities.length === 0) next.specialities = 'Select at least one speciality.'
-    const openDays = DAYS.filter(day => hours[day].open)
-    if (openDays.length === 0) next.operatingHours = 'Set operating hours for at least one day.'
-    if (openDays.some(day => hours[day].start >= hours[day].end)) next.operatingHours = 'Closing time must be later than opening time.'
+    const hoursIssue = hoursProblem(hours)
+    if (hoursIssue) next.operatingHours = hoursIssue
     setErrors(next)
     return Object.keys(next).length === 0
   }
@@ -244,8 +250,9 @@ export function ClinicRegistrationPage() {
         clinicName: form.clinicName, registrationNumber: form.registrationNumber, clinicEmail: form.clinicEmail,
         phoneNumber: form.phoneNumber, address: form.address, city: form.city, state: form.state,
         postcode: form.postcode, specialities: form.specialities, description: form.description,
-        operatingHours: serializeHours(hours),
+        operatingHours: serializeHours(hours), breakHours: serializeBreaks(hours),
         ownerName: form.ownerName, ownerEmail: form.ownerEmail, ownerPhone: form.ownerPhone,
+        ssmExpiryDate: form.ssmExpiryDate || null,
       }
       const body = new FormData()
       body.append('data', new Blob([JSON.stringify(payload)], { type: 'application/json' }))
@@ -269,7 +276,7 @@ export function ClinicRegistrationPage() {
   return <RegistrationShell step={step}><header className="registration-page-header"><h1>Register clinic</h1><p>Step {step} of 4 · {subtitles[step - 1]}</p></header>{banner && <div className="alert error" role="alert">{banner}</div>}
     {step === 1 && <section className="registration-card clinic-details-card"><div className="registration-card-heading"><h2>Clinic details</h2><p>Use official registration details. Structured fields reduce verification delays.</p></div><form className="registration-form" onSubmit={event => { event.preventDefault(); nextStep() }}>
       <div className="ssm-reader wide">
-        <div><b>Start with your SSM document</b><small>Upload the SSM certificate or e-Info profile (PDF, JPG or PNG). CareLink reads the registration number, name, address and owner and fills them in for you. It is also used as your business registration document in step 3.</small></div>
+        <div><b>Start with your SSM business profile</b><small>Upload the SSM e-Info business profile (PDF, JPG or PNG). CareLink reads the clinic name, SSM number, address, owner and business expiry date and fills them in for you. It is also used as your business registration document in step 3.</small></div>
         <label className={`secondary ssm-reader-button ${ssmReading ? 'busy' : ''}`}>{ssmReading ? 'Reading document…' : businessRegistration ? 'Read another file' : 'Upload SSM document'}<input type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" disabled={ssmReading} onChange={event => { void readSsm(event.target.files?.[0]); event.target.value = '' }} /></label>
         {businessRegistration && !ssmReading ? <span className="ssm-reader-file">{businessRegistration.name}</span> : null}
         {ssmMessage ? <p className={`ssm-reader-message ${ssmMessage.tone}`} role="status">{ssmMessage.text}</p> : null}
@@ -277,7 +284,8 @@ export function ClinicRegistrationPage() {
       <p className="required-note"><span>*</span> Compulsory field</p>
       <Field label="Clinic name" error={errors.clinicName} helper={fromSsm('clinicName')} required><input className={autoFilled.has('clinicName') ? 'auto-filled' : ''} required value={form.clinicName} onChange={setField('clinicName')} autoComplete="organization" /></Field>
       <Field label="SSM registration number" error={errors.registrationNumber} helper={fromSsm('registrationNumber') || 'The 12-digit number, e.g. 202101012345, or the old format such as 1412345-A.'} required><input className={autoFilled.has('registrationNumber') ? 'auto-filled' : ''} required value={form.registrationNumber} onChange={setField('registrationNumber')} /></Field>
-      <Field label="Clinic email" error={errors.clinicEmail} required><input required type="email" value={form.clinicEmail} onChange={setField('clinicEmail')} disabled={Boolean(user)} autoComplete="email" /></Field>
+      <Field label="SSM business expiry date" error={errors.ssmExpiryDate} helper={form.ssmExpiryDate && isExpired(form.ssmExpiryDate) ? `Expired on ${displayDate(form.ssmExpiryDate)}. This application will be rejected.` : fromSsm('ssmExpiryDate') || 'Filled in from the SSM business profile. Leave empty for a Sdn. Bhd. company, which has no expiry.'}><input className={`${autoFilled.has('ssmExpiryDate') ? 'auto-filled' : ''} ${form.ssmExpiryDate && isExpired(form.ssmExpiryDate) ? 'invalid' : ''}`} type="date" value={form.ssmExpiryDate} onChange={setField('ssmExpiryDate')} /></Field>
+      <Field label="Clinic email" error={errors.clinicEmail} helper="Used to sign in to CareLink and shown to patients as the clinic's contact email." required><input required type="email" value={form.clinicEmail} onChange={setField('clinicEmail')} disabled={Boolean(user)} autoComplete="email" /></Field>
       <Field label="Contact number" error={errors.phoneNumber} required><input required value={form.phoneNumber} onChange={setField('phoneNumber')} placeholder="+60 3-7788 2211" autoComplete="tel" /></Field>
       {!user && <><Field label="Password" error={errors.password} helper="Minimum 8 characters with uppercase, lowercase and a number." required><div className="password-field"><input required type={showPassword ? 'text' : 'password'} value={form.password} onChange={setField('password')} autoComplete="new-password" /><button type="button" onClick={() => setShowPassword(current => !current)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? 'Hide' : 'Show'}</button></div></Field><Field label="Confirm password" error={errors.confirmPassword} required><div className="password-field"><input required type={showConfirmPassword ? 'text' : 'password'} value={form.confirmPassword} onChange={setField('confirmPassword')} autoComplete="new-password" /><button type="button" onClick={() => setShowConfirmPassword(current => !current)} aria-label={showConfirmPassword ? 'Hide confirmation password' : 'Show confirmation password'}>{showConfirmPassword ? 'Hide' : 'Show'}</button></div></Field></>}
       <Field label="Search registered address" error={errors.address} helper="Choose a suggestion when available; the structured fields remain editable." wide required><input required list="clinic-addresses" value={form.addressSearch} onChange={event => matchAddress(event.target.value)} placeholder="Start typing the full clinic address" autoComplete="street-address" /><datalist id="clinic-addresses">{ADDRESS_SUGGESTIONS.map(option => <option key={option.label} value={option.label} />)}</datalist></Field>
@@ -289,23 +297,24 @@ export function ClinicRegistrationPage() {
       <Field label="Clinic description (optional)" wide><textarea value={form.description} onChange={setField('description')} maxLength={2000} /></Field>
       <div className="form-section-heading wide"><b>Owner or person in charge</b><small>CareLink contacts this person about the registration and emails them every status update.</small></div>
       <Field label="Full name" error={errors.ownerName} helper={fromSsm('ownerName') || 'As shown on their IC.'} required><input className={autoFilled.has('ownerName') ? 'auto-filled' : ''} required value={form.ownerName} onChange={setField('ownerName')} autoComplete="name" /></Field>
-      <Field label="Email" error={errors.ownerEmail} required><input required type="email" value={form.ownerEmail} onChange={setField('ownerEmail')} autoComplete="email" /></Field>
+      <Field label="Owner email" error={errors.ownerEmail} helper="The approval or rejection email is sent here and to the clinic email." required><input required type="email" value={form.ownerEmail} onChange={setField('ownerEmail')} autoComplete="email" /></Field>
       <Field label="Mobile number" error={errors.ownerPhone} required><input required value={form.ownerPhone} onChange={setField('ownerPhone')} placeholder="+60 12-345 6789" autoComplete="tel" /></Field>
     </form></section>}
-    {step === 2 && <section className="registration-card services-card"><div className="registration-card-heading"><h2>Services and operating hours</h2><p>Choose from approved options so patients can filter clinics reliably.</p></div><div className="speciality-picker"><b>Specialities offered</b><div className="speciality-chips">{form.specialities.map(item => <button type="button" key={item} onClick={() => toggleSpeciality(item)}>{item}<span>×</span></button>)}<select aria-label="Add speciality" value="" onChange={event => event.target.value && toggleSpeciality(event.target.value)}><option value="">Select specialities</option>{SPECIALITY_OPTIONS.filter(option => !form.specialities.includes(option)).map(option => <option key={option}>{option}</option>)}</select></div>{errors.specialities && <small className="field-error">{errors.specialities}</small>}</div><div className="hours-heading"><b>Operating hours</b><button type="button" className="secondary compact-button" onClick={applyWeekdays}>Apply Mon–Fri</button></div><div className="hours-table">{DAYS.map(day => <div className="hours-row" key={day}><b>{day}</b><label className="availability-toggle"><input type="checkbox" checked={hours[day].open} onChange={event => updateHours(day, { open: event.target.checked })} /><span>{hours[day].open ? 'Open' : 'Closed'}</span></label>{hours[day].open ? <><select aria-label={`${day} opening time`} value={hours[day].start} onChange={event => updateHours(day, { start: event.target.value })}>{timeOptions().map(time => <option key={time}>{time}</option>)}</select><span>to</span><select aria-label={`${day} closing time`} value={hours[day].end} onChange={event => updateHours(day, { end: event.target.value })}>{timeOptions().map(time => <option key={time}>{time}</option>)}</select></> : <span className="closed-copy">No appointments</span>}</div>)}</div>{errors.operatingHours && <small className="field-error">{errors.operatingHours}</small>}</section>}
-    {step === 3 && <section className="registration-card credentials-card"><div className="registration-card-heading"><h2>Clinic credentials</h2><p>CareLink reads both documents automatically after you submit. It checks the SSM number matches your form and that the licence is a KKM certificate, then emails you the result.</p></div><CredentialUpload id="business-registration" label="SSM business registration certificate" file={businessRegistration} error={errors.businessRegistration} onChange={file => { setBusinessRegistration(file); setErrors(current => ({ ...current, businessRegistration: '' })) }} /><CredentialUpload id="practice-licence" label="KKM private clinic registration certificate (Act 586)" file={practiceLicence} error={errors.practiceLicence} onChange={file => { setPracticeLicence(file); setErrors(current => ({ ...current, practiceLicence: '' })) }} /><div className="credential-warning">Missing or unreadable files will be highlighted before submission.</div></section>}
-    {step === 4 && <form onSubmit={event => { event.preventDefault(); void submit() }}><section className="registration-card final-review-card"><div className="registration-card-heading"><h2>Review and submit</h2><p>Confirm the generated summary before sending it for administrator verification.</p></div><ReviewSection title="Clinic details" onEdit={() => setStep(1)}><p>{form.clinicName} · {form.registrationNumber}</p><p>{form.phoneNumber} · {form.clinicEmail}</p><p>{form.address}, {form.city}, {form.state} {form.postcode}</p><p>Owner: {form.ownerName} · {form.ownerEmail} · {form.ownerPhone}</p></ReviewSection><ReviewSection title="Services and hours" onEdit={() => setStep(2)}><p>{form.specialities.join(' · ')}</p><p>{serializeHours(hours)}</p></ReviewSection><ReviewSection title="Verification documents" onEdit={() => setStep(3)}><p>Business registration certificate · {businessRegistration?.name}</p><p>Medical practice licence · {practiceLicence?.name}</p></ReviewSection><div className="address-match"><b>Ready for verification</b><span>After you submit, CareLink checks your documents automatically and emails {form.clinicEmail}{form.ownerEmail && form.ownerEmail !== form.clinicEmail ? ` and ${form.ownerEmail}` : ''} whether the clinic is approved or which documents are still needed.</span></div><label className="final-confirm"><input type="checkbox" checked={confirmed} onChange={event => { setConfirmed(event.target.checked); setErrors(current => ({ ...current, confirmed: '' })) }} />I confirm the information is accurate and matches the uploaded documents. *</label>{errors.confirmed && <small className="field-error">{errors.confirmed}</small>}<label className="final-confirm"><input type="checkbox" checked={acceptedPolicies} onChange={event => { setAcceptedPolicies(event.target.checked); setErrors(current => ({ ...current, policies: '' })) }} />I agree to the CareLink Terms of Use and Privacy Notice. *</label>{errors.policies && <small className="field-error">{errors.policies}</small>}</section></form>}
+    {step === 2 && <section className="registration-card services-card"><div className="registration-card-heading"><h2>Services and operating hours</h2><p>Choose from approved options so patients can filter clinics reliably.</p></div><div className="speciality-picker"><b>Specialities offered</b><div className="speciality-chips">{form.specialities.map(item => <button type="button" key={item} onClick={() => toggleSpeciality(item)}>{item}<span>×</span></button>)}<select aria-label="Add speciality" value="" onChange={event => event.target.value && toggleSpeciality(event.target.value)}><option value="">Select specialities</option>{SPECIALITY_OPTIONS.filter(option => !form.specialities.includes(option)).map(option => <option key={option}>{option}</option>)}</select></div>{errors.specialities && <small className="field-error">{errors.specialities}</small>}</div><div className="hours-heading"><b>Operating hours</b><button type="button" className="secondary compact-button" onClick={applyWeekdays}>Apply Mon–Fri</button></div><p className="profile-note">A lunch break lasts 30 minutes to 2 hours inside opening hours, and patients cannot book during it. You can change these hours later in the clinic profile.</p><div className="weekly-hours" role="group" aria-label="Weekly operating hours">{DAYS.map(day => { const value = hours[day]; return <div className={`weekly-day ${value.open ? '' : 'closed'}`} key={day}>
+      <b className="weekly-day-name">{day}</b>
+      <label className="day-switch"><input type="checkbox" checked={value.open} onChange={event => updateHours(day, { open: event.target.checked })} /><span>{value.open ? 'Open' : 'Closed'}</span></label>
+      {value.open ? <div className="weekly-day-times">
+        <div className="time-pair"><span className="time-pair-label">Hours</span><select aria-label={`${day} opening time`} value={value.start} onChange={event => updateHours(day, { start: event.target.value })}>{timeOptions().map(time => <option key={time}>{time}</option>)}</select><span>to</span><select aria-label={`${day} closing time`} value={value.end} onChange={event => updateHours(day, { end: event.target.value })}>{timeOptions().map(time => <option key={time}>{time}</option>)}</select></div>
+        <div className="lunch-pair"><LunchPicker label={day} start={value.start} end={value.end} value={value} onChange={lunch => updateHours(day, lunch)} /></div>
+      </div> : <span className="weekly-day-closed">Closed all day</span>}
+      {dayProblem(value) ? <small className="field-error weekly-day-error" role="alert">{dayProblem(value)}</small> : null}
+    </div> })}</div>{errors.operatingHours && <small className="field-error">{errors.operatingHours}</small>}</section>}
+    {step === 3 && <section className="registration-card credentials-card"><div className="registration-card-heading"><h2>Clinic credentials</h2><p>CareLink reads both documents automatically after you submit and emails the result to the clinic and owner emails.</p></div><CredentialUpload id="business-registration" label="SSM e-Info business profile" file={businessRegistration} error={errors.businessRegistration} onChange={file => { setBusinessRegistration(file); setErrors(current => ({ ...current, businessRegistration: '' })) }} /><CredentialUpload id="practice-licence" label="KKM Borang B: Certificate of Registration of a Private Medical Clinic (Act 586)" file={practiceLicence} error={errors.practiceLicence} onChange={file => { setPracticeLicence(file); setErrors(current => ({ ...current, practiceLicence: '' })) }} /><div className="credential-warning"><b>How the documents are checked</b><br />Approved: the SSM registration is current and the clinic name, SSM number and address match on both documents and this form.<br />Rejected: the SSM registration has expired, or the details do not match. The reason is emailed to you.<br />Re-upload needed: a document is blurry, cut off or unclear. Sign in and upload a clearer copy.</div></section>}
+    {step === 4 && <form onSubmit={event => { event.preventDefault(); void submit() }}><section className="registration-card final-review-card"><div className="registration-card-heading"><h2>Review and submit</h2><p>Confirm the summary before submitting it for automatic verification.</p></div><ReviewSection title="Clinic details" onEdit={() => setStep(1)}><p>{form.clinicName} · {form.registrationNumber}{form.ssmExpiryDate ? ` · SSM expires ${displayDate(form.ssmExpiryDate)}` : ''}</p><p>{form.phoneNumber} · {form.clinicEmail}</p><p>{form.address}, {form.city}, {form.state} {form.postcode}</p><p>Owner: {form.ownerName} · {form.ownerEmail} · {form.ownerPhone}</p></ReviewSection><ReviewSection title="Services and hours" onEdit={() => setStep(2)}><p>{form.specialities.join(' · ')}</p><p>{serializeHours(hours)}</p>{serializeBreaks(hours) ? <p>Lunch: {serializeBreaks(hours)}</p> : null}</ReviewSection><ReviewSection title="Verification documents" onEdit={() => setStep(3)}><p>Business registration certificate · {businessRegistration?.name}</p><p>Medical practice licence · {practiceLicence?.name}</p></ReviewSection><div className="address-match"><b>Ready for verification</b><span>After you submit, CareLink checks your documents automatically and emails {form.clinicEmail}{form.ownerEmail && form.ownerEmail !== form.clinicEmail ? ` and ${form.ownerEmail}` : ''} whether the clinic is approved, rejected with the reasons (the application is then removed so you can register again), or needs a clearer copy of a document.</span></div><label className="final-confirm"><input type="checkbox" checked={confirmed} onChange={event => { setConfirmed(event.target.checked); setErrors(current => ({ ...current, confirmed: '' })) }} />I confirm the information is accurate and matches the uploaded documents. *</label>{errors.confirmed && <small className="field-error">{errors.confirmed}</small>}<label className="final-confirm"><input type="checkbox" checked={acceptedPolicies} onChange={event => { setAcceptedPolicies(event.target.checked); setErrors(current => ({ ...current, policies: '' })) }} />I agree to the CareLink Terms of Use and Privacy Notice. *</label>{errors.policies && <small className="field-error">{errors.policies}</small>}</section></form>}
     <div className="registration-footer">{step === 1 ? <button className="secondary" type="button" onClick={saveDraft}>Save & exit</button> : <button className="secondary" type="button" onClick={() => setStep(current => current - 1)}>Back</button>}{step < 4 ? <button className="primary" type="button" onClick={nextStep}>Continue</button> : <button className="primary" type="button" disabled={busy} onClick={() => void submit()}>{busy ? 'Submitting securely…' : 'Submit'}</button>}</div>
   </RegistrationShell>
 }
 
 function ReviewSection({ title, onEdit, children }: { title: string; onEdit: () => void; children: ReactNode }) {
   return <section className="review-summary"><header><b>{title}</b><button type="button" onClick={onEdit}>Edit</button></header>{children}</section>
-}
-
-function timeOptions() {
-  return Array.from({ length: 29 }, (_, index) => {
-    const minutes = 7 * 60 + index * 30
-    return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
-  })
 }

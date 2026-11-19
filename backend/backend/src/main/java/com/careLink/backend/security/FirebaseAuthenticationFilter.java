@@ -43,11 +43,11 @@ public class FirebaseAuthenticationFilter extends OncePerRequestFilter {
     }
 
     /**
-     * Patient app routes live under /api/v1. Clinic web only uses /api/v1/admin there, and its staff accounts are not
-     * email-verified, so they are left alone. A new patient may still finish sign-up, load their profile and start again.
+     * Patient app routes live under /api/v1; the clinic portal uses /api, so its staff accounts (not email-verified) are
+     * left alone. A new patient may still finish sign-up, load their profile and start again.
      */
     static boolean patientRouteNeedsVerifiedEmail(String method, String path) {
-        if (!path.startsWith("/api/v1/") || path.startsWith("/api/v1/admin/")) return false;
+        if (!path.startsWith("/api/v1/")) return false;
         if (path.startsWith("/api/v1/auth/")) return "PATCH".equals(method);
         return true;
     }

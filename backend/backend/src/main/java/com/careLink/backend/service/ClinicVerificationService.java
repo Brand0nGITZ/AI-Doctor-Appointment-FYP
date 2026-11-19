@@ -3,6 +3,7 @@ package com.careLink.backend.service;
 import com.careLink.backend.entity.Clinic;
 import com.careLink.backend.entity.VerificationStatus;
 import com.careLink.backend.repository.ClinicRepository;
+import com.careLink.backend.service.KkmCertificateReader.KkmDetails;
 import com.careLink.backend.service.SsmDocumentReader.SsmDetails;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -19,8 +20,9 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Checks a clinic's uploaded documents without an administrator: reads the SSM certificate and the KKM practice
- * licence with OCR, compares them with the form, then approves the clinic or asks for the missing documents,
- * and emails the result. Administrators can still open any application and change the decision.
+ * licence with OCR, compares them with the form, then approves, rejects or asks for a clearer copy, and emails the
+ * result to the clinic and the owner. No person reviews applications; a rejected application is removed completely
+ * so the clinic can register again.
  */
 @Service
 public class ClinicVerificationService {
@@ -38,17 +40,35 @@ public class ClinicVerificationService {
     private final RegistrationEmailService emails;
     private final TransactionTemplate transactions;
     private final JsonMapper json;
+    private final ClinicApplicationDiscarder discarder;
 
     public ClinicVerificationService(ClinicRepository clinics, CredentialStorageService storage, OcrProcessor ocr,
                                      RegistrationEmailService emails, PlatformTransactionManager transactionManager,
-                                     JsonMapper json) {
+                                     JsonMapper json, ClinicApplicationDiscarder discarder) {
         this.clinics = clinics; this.storage = storage; this.ocr = ocr; this.emails = emails;
-        this.transactions = new TransactionTemplate(transactionManager); this.json = json;
+        this.transactions = new TransactionTemplate(transactionManager); this.json = json; this.discarder = discarder;
     }
 
-    /** The outcome of reading both documents. Problems hold the application; notes are shown to administrators only. */
-    public record Assessment(List<String> problems, List<String> notes, SsmDetails ssm) {
-        public boolean passed() { return problems.isEmpty(); }
+    /**
+     * The outcome of reading both documents. Rejections are facts the documents prove wrong (an expired SSM
+     * registration, details that do not match); re-uploads are documents that could not be read clearly enough to
+     * judge. Notes are kept with the application as the record of what was read.
+     */
+    public record Assessment(List<String> rejections, List<String> reuploads, List<String> notes, SsmDetails ssm) {
+        public boolean passed() { return rejections.isEmpty() && reuploads.isEmpty(); }
+        public List<String> problems() {
+            List<String> all = new ArrayList<>(rejections);
+            all.addAll(reuploads);
+            return List.copyOf(all);
+        }
+        /** Rejected outright when the documents prove something wrong; otherwise asked to re-upload, or approved. */
+        public VerificationStatus outcome() {
+            return !rejections.isEmpty() ? VerificationStatus.REJECTED
+                    : !reuploads.isEmpty() ? VerificationStatus.ADDITIONAL_INFO : VerificationStatus.VERIFIED;
+        }
+        public String reason() {
+            return String.join("\n", !rejections.isEmpty() ? rejections : reuploads);
+        }
     }
 
     @Async("clinicVerificationExecutor")
@@ -67,27 +87,34 @@ public class ClinicVerificationService {
             licenceText = snapshot.getPracticeLicenceObjectPath() == null ? null : read(snapshot.getPracticeLicenceObjectPath());
         } catch (RuntimeException exception) {
             log.warn("Automatic check for clinic {} could not read the documents: {}", clinicId, exception.getMessage());
-            transactions.executeWithoutResult(status -> clinics.findById(clinicId).ifPresent(clinic -> clinic.recordAutomaticCheck(
-                    "UNAVAILABLE", "The documents could not be read automatically (the OCR service is unavailable). "
-                            + "An administrator will review this application.", null)));
-            emails.sendStatus(snapshot); // "registration received": an administrator decides instead
+            String retry = "The documents could not be read just now because the document reader is offline. "
+                    + "Sign in and upload them again in a few minutes.";
+            Clinic held = transactions.execute(status -> clinics.findById(clinicId).map(clinic -> {
+                clinic.recordAutomaticCheck("UNAVAILABLE", retry, null);
+                if (clinic.getVerificationStatus() != VerificationStatus.PENDING) return null;
+                clinic.setVerificationStatus(VerificationStatus.ADDITIONAL_INFO, retry);
+                return clinic;
+            }).orElse(null));
+            if (held != null) emails.sendStatus(held);
             return;
         }
 
-        Assessment assessment = withRegisteredElsewhere(assess(snapshot.getName(), snapshot.getRegistrationNumber(), ssmText,
-                licenceText, LocalDate.now(CLINIC_ZONE)), number -> clinics.existsOtherByCompactRegistrationNumber(
-                SsmDocumentReader.compact(number), clinicId));
+        Assessment assessment = withRegisteredElsewhere(assess(snapshot.getName(), snapshot.getRegistrationNumber(),
+                snapshot.getPostcode(), ssmText, licenceText, LocalDate.now(CLINIC_ZONE)),
+                number -> clinics.existsOtherByCompactRegistrationNumber(SsmDocumentReader.compact(number), clinicId));
         Clinic decided = transactions.execute(status -> clinics.findById(clinicId).map(clinic -> {
             List<String> lines = new ArrayList<>(assessment.problems());
             lines.addAll(assessment.notes());
             clinic.recordAutomaticCheck(assessment.passed() ? "PASSED" : "FAILED", String.join("\n", lines), ssmJson(assessment.ssm()));
-            // An administrator may have decided while the documents were being read; their decision stands.
+            // The application may have changed while the documents were being read; only a pending one is decided.
             if (clinic.getVerificationStatus() != VerificationStatus.PENDING) return null;
-            clinic.setVerificationStatus(assessment.passed() ? VerificationStatus.VERIFIED : VerificationStatus.ADDITIONAL_INFO,
-                    assessment.passed() ? null : String.join("\n", assessment.problems()));
+            clinic.setVerificationStatus(assessment.outcome(), assessment.passed() ? null : assessment.reason());
             return clinic;
         }).orElse(null));
-        if (decided != null) emails.sendStatus(decided);
+        if (decided == null) return;
+        emails.sendStatus(decided);
+        // Nothing of a rejected application is kept: the email above carries the reasons.
+        if (decided.getVerificationStatus() == VerificationStatus.REJECTED) discarder.discardRejected(clinicId);
     }
 
     private String read(String objectPath) {
@@ -98,13 +125,19 @@ public class ClinicVerificationService {
 
     /** Compares the form with what the documents say. Pure, so it can be tested without OCR. */
     static Assessment assess(String clinicName, String formNumber, String ssmText, String licenceText, LocalDate today) {
-        List<String> problems = new ArrayList<>(), notes = new ArrayList<>();
+        return assess(clinicName, formNumber, null, ssmText, licenceText, today);
+    }
+
+    static Assessment assess(String clinicName, String formNumber, String formPostcode, String ssmText, String licenceText,
+                             LocalDate today) {
+        List<String> rejections = new ArrayList<>(), reuploads = new ArrayList<>(), notes = new ArrayList<>();
         SsmDetails ssm = SsmDocumentReader.read(ssmText);
         if (!ssm.looksLikeSsm()) {
-            problems.add("The business registration file does not look like an SSM document. Upload the SSM certificate "
-                    + "(Section 17 for companies, or the business registration certificate) or a current SSM e-Info profile.");
+            reuploads.add("The business registration file does not look like an SSM document. It may be the wrong file, or too "
+                    + "blurry to read. Upload a clear copy of the SSM e-Info business profile, or the company's SSM certificate.");
         } else if (!ssm.hasNumber()) {
-            problems.add("No SSM registration number could be read from the business registration file. Upload a clearer, complete copy.");
+            reuploads.add("No SSM registration number could be read from the business registration file. The copy may be "
+                    + "blurry or cut off. Upload a clearer, complete copy.");
         } else {
             String form = SsmDocumentReader.compact(formNumber);
             boolean matches = form.equals(SsmDocumentReader.compact(ssm.registrationNumber()))
@@ -112,11 +145,14 @@ public class ClinicVerificationService {
                     || SsmDocumentReader.compact(ssmText).contains(form) && form.length() >= 8;
             String onDocument = ssm.registrationNumber() != null ? ssm.registrationNumber() : ssm.oldRegistrationNumber();
             if (matches) notes.add("SSM number " + onDocument + " matches the form.");
-            else problems.add("The SSM number on the form (" + formNumber + ") does not match the SSM document (" + onDocument
+            else rejections.add("The SSM number on the form (" + formNumber + ") does not match the SSM document (" + onDocument
                     + "). Correct the number or upload the SSM document for this clinic.");
         }
+        String ssmLower = ssmText == null ? "" : ssmText.toLowerCase(Locale.ROOT);
         if (ssm.expiryDate() != null && ssm.expiryDate().isBefore(today))
-            problems.add("The SSM business registration expired on " + ssm.expiryDate() + ". Renew it with SSM and upload the new certificate.");
+            rejections.add("The SSM business registration expired on " + ssm.expiryDate() + ". Renew it with SSM and upload the new certificate.");
+        else if (ssm.expiryDate() == null && ssm.looksLikeSsm() && (ssmLower.contains("expiry date") || ssmLower.contains("tarikh luput")))
+            reuploads.add("The business expiry date on the SSM document could not be read. The copy may be blurry. Upload a clearer copy.");
         if (ssm.entityName() != null) {
             if (SsmDocumentReader.namesMatch(clinicName, ssm.entityName())) notes.add("Name on the SSM document matches the clinic name.");
             else notes.add("Name on the SSM document is \"" + ssm.entityName() + "\", which differs from the clinic name \""
@@ -124,17 +160,44 @@ public class ClinicVerificationService {
         }
 
         if (licenceText == null || licenceText.isBlank()) {
-            problems.add("The medical practice licence (KKM Certificate of Registration under Act 586) is missing.");
+            reuploads.add("The medical practice licence (KKM Certificate of Registration under Act 586) is missing.");
         } else {
             String lower = licenceText.toLowerCase(Locale.ROOT);
             long signs = LICENCE_SIGNS.stream().filter(lower::contains).count();
-            if (signs < 1) problems.add("The practice licence does not look like a KKM Certificate of Registration for a private "
-                    + "medical clinic (Act 586). Upload a clear copy of the certificate.");
-            else if (SsmDocumentReader.namesMatch(clinicName, licenceText.replace('\n', ' ')))
-                notes.add("Practice licence mentions the clinic name.");
-            else notes.add("Practice licence is a KKM certificate, but the clinic name could not be found on it.");
+            KkmDetails kkm = KkmCertificateReader.read(licenceText);
+            if (signs < 1) reuploads.add("The practice licence could not be read as a KKM Certificate of Registration for a "
+                    + "private medical clinic (Borang B, Act 586). It may be blurry, unclear or the wrong file. Upload a clear copy "
+                    + "of the certificate.");
+            else if (!kkm.readable()) reuploads.add("The clinic name on the KKM certificate (Borang B) could not be read. The copy "
+                    + "may be blurry or cut off. Upload a clearer copy.");
+            else compareLicence(kkm, clinicName, formPostcode, ssm, rejections, notes);
         }
-        return new Assessment(List.copyOf(problems), List.copyOf(notes), ssm);
+        return new Assessment(List.copyOf(rejections), List.copyOf(reuploads), List.copyOf(notes), ssm);
+    }
+
+    /**
+     * The KKM certificate must be for the clinic on the form, and for the business on the SSM document: a sole
+     * proprietor's clinic has the same name on both, while a company's certificate names the company as its holder.
+     */
+    private static void compareLicence(KkmDetails kkm, String clinicName, String formPostcode, SsmDetails ssm,
+                                       List<String> rejections, List<String> notes) {
+        if (kkm.clinicName() != null && !SsmDocumentReader.namesMatch(clinicName, kkm.clinicName()))
+            rejections.add("The clinic name on the KKM certificate (\"" + kkm.clinicName() + "\") does not match the clinic name "
+                    + "on the form (\"" + clinicName + "\").");
+        boolean ssmRead = ssm.entityName() != null || ssm.ownerName() != null;
+        boolean sameBusiness = SsmDocumentReader.namesMatch(kkm.clinicName(), ssm.entityName())
+                || SsmDocumentReader.namesMatch(kkm.holder(), ssm.entityName())
+                || SsmDocumentReader.namesMatch(kkm.holder(), ssm.ownerName());
+        if (ssmRead && !sameBusiness)
+            rejections.add("The KKM certificate is for \"" + (kkm.clinicName() != null ? kkm.clinicName() : kkm.holder())
+                    + "\", which does not match the business on the SSM document (\""
+                    + (ssm.entityName() != null ? ssm.entityName() : ssm.ownerName()) + "\").");
+        if (formPostcode != null && kkm.postcode() != null && !kkm.postcode().equals(formPostcode.trim()))
+            rejections.add("The clinic address on the KKM certificate (postcode " + kkm.postcode() + ") does not match the "
+                    + "address on the form (postcode " + formPostcode.trim() + ").");
+        notes.add("KKM certificate " + (kkm.registrationNumber() == null ? "" : kkm.registrationNumber() + " ") + "read: clinic \""
+                + kkm.clinicName() + "\", holder \"" + kkm.holder() + "\"" + (kkm.personInCharge() == null ? "" : ", person in charge \""
+                + kkm.personInCharge() + "\"") + ".");
     }
 
     /**
@@ -150,10 +213,10 @@ public class ClinicVerificationService {
                 .filter(registeredToAnotherClinic)
                 .findFirst();
         if (taken.isEmpty()) return assessment;
-        List<String> problems = new ArrayList<>(assessment.problems());
-        problems.add("The SSM certificate (" + taken.get() + ") is already registered to another CareLink clinic. Each clinic "
+        List<String> rejections = new ArrayList<>(assessment.rejections());
+        rejections.add("The SSM certificate (" + taken.get() + ") is already registered to another CareLink clinic. Each clinic "
                 + "can only register once. If this is your clinic, log in with the account that registered it.");
-        return new Assessment(List.copyOf(problems), assessment.notes(), ssm);
+        return new Assessment(List.copyOf(rejections), assessment.reuploads(), assessment.notes(), ssm);
     }
 
     private String ssmJson(SsmDetails ssm) {

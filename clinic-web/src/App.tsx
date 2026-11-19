@@ -8,7 +8,6 @@ import type { ApiErrorBody } from './types'
 import { SlotManagementPage } from './SlotManagementPage'
 import { TreatmentManagementPage } from './TreatmentManagementPage'
 import { AnalyticsDashboardPage } from './AnalyticsDashboardPage'
-import { AdminAuditPage, AdminLoginPage, AdminQueuePage, AdminReviewPage, VerifiedClinicsPage } from './AdminPages'
 import { ClinicRegistrationPage } from './ClinicRegistrationPage'
 import { RegistrationStatusPage } from './RegistrationStatusPage'
 import { DoctorsPage } from './DoctorsPage'
@@ -36,15 +35,13 @@ function destination(profile: ReturnType<typeof useAuth>['profile']) {
 }
 
 function GuestRoute({ children }: { children: ReactNode }) {
-  const { user, profile, admin, loading } = useAuth()
+  const { user, profile, loading } = useAuth()
   if (loading) return <LoadingScreen />
-  if (user && admin) return <Navigate to="/admin/clinic-applications" replace />
   return user && profile ? <Navigate to={destination(profile)} replace /> : children
 }
 
 function RegistrationRoute({ children }: { children: ReactNode }) {
-  const { profile, admin, loading } = useAuth()
-  if (!loading && admin) return <Navigate to="/admin/clinic-applications" replace />
+  const { profile, loading } = useAuth()
   if (!loading && profile) return <Navigate to={destination(profile)} replace />
   // Submitting the form signs the new account in, which reloads the profile. Hide the form while that happens
   // instead of unmounting it, so it keeps what was typed and can show why the registration was refused.
@@ -78,27 +75,12 @@ function DoctorRoute({ children, passwordSetup = false }: { children: ReactNode;
   return profile.mustChangePassword ? <Navigate to="/account/change-temporary-password" replace /> : children
 }
 
-function AdminRoute({ children }: { children: ReactNode }) {
-  const { user, admin, loading } = useAuth()
-  if (loading) return <LoadingScreen />
-  if (!user || !admin) return <Navigate to="/admin/login" replace />
-  return children
-}
-
-function AdminGuestRoute({ children }: { children: ReactNode }) {
-  const { user, profile, admin, loading } = useAuth()
-  if (loading) return <LoadingScreen />
-  if (user && admin) return <Navigate to="/admin/clinic-applications" replace />
-  if (user && profile) return <Navigate to={destination(profile)} replace />
-  return children
-}
-
 function Field({ label, helper, children }: { label: string; helper?: string; children: ReactNode }) {
   return <label className="field"><span>{label}</span>{children}{helper && <small className="field-helper">{helper}</small>}</label>
 }
 
 function LoginPage() {
-  const { login, logout, error: accessError } = useAuth()
+  const { login, error: accessError } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const [email, setEmail] = useState('')
@@ -113,7 +95,6 @@ function LoginPage() {
     try {
       const access = await login(email, password)
       if (!access) { setError('This account does not have a completed clinic registration yet. Return to registration and submit the clinic form before checking its status.'); return }
-      if ('role' in access) { await logout(); setError('Administrator accounts must sign in through the administrator portal.'); return }
       navigate(destination(access))
     } catch (caught) {
       const message = axios.isAxiosError<ApiErrorBody>(caught) ? caught.response?.data?.message : undefined
@@ -121,7 +102,7 @@ function LoginPage() {
     } finally { setBusy(false) }
   }
 
-  return <Shell compact><div className="form-wrap login-wrap"><span className="eyebrow">Clinic portal</span><h2>Welcome back</h2><p className="subtle">Sign in with your verified clinic account.</p>{registrationSubmitted && <div className="alert success" role="status"><strong>Registration submitted.</strong> Sign in with the email and password you just created to view your status.</div>}{(error || accessError) && <div className="alert error" role="alert">{error || accessError}</div>}<form onSubmit={submit}><Field label="Email address" helper="Use the email registered for this clinic."><input type="email" value={email} onChange={event => setEmail(event.target.value)} required autoComplete="email" placeholder="name@clinic.com" /></Field><Field label="Password" helper="Enter your account password."><div className="password-field"><input type={show ? 'text' : 'password'} value={password} onChange={event => setPassword(event.target.value)} required autoComplete="current-password" placeholder="••••••••••••" /><button type="button" onClick={() => setShow(current => !current)} aria-label={show ? 'Hide password' : 'Show password'}>{show ? 'Hide' : 'Show'}</button></div></Field><div className="form-meta"><Link to="/clinic/forgot-password">Forgot password?</Link></div><button className="primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button></form><p className="switch">New clinic? <Link to="/clinic/register">Register your clinic</Link></p><p className="switch portal-switch">Administrator? <Link to="/admin/login">Use the administrator portal</Link></p><div className="access-note">Account access is enabled after administrator verification.</div></div></Shell>
+  return <Shell compact><div className="form-wrap login-wrap"><span className="eyebrow">Clinic portal</span><h2>Welcome back</h2><p className="subtle">Sign in with your verified clinic account.</p>{registrationSubmitted && <div className="alert success" role="status"><strong>Registration submitted.</strong> CareLink is checking your documents and will email the result to the clinic and owner emails. If it is approved, or a clearer copy is needed, sign in here. If it is rejected, the application is removed and you can register again.</div>}{(error || accessError) && <div className="alert error" role="alert">{error || accessError}</div>}<form onSubmit={submit}><Field label="Email address" helper="Use the email registered for this clinic."><input type="email" value={email} onChange={event => setEmail(event.target.value)} required autoComplete="email" placeholder="name@clinic.com" /></Field><Field label="Password" helper="Enter your account password."><div className="password-field"><input type={show ? 'text' : 'password'} value={password} onChange={event => setPassword(event.target.value)} required autoComplete="current-password" placeholder="••••••••••••" /><button type="button" onClick={() => setShow(current => !current)} aria-label={show ? 'Hide password' : 'Show password'}>{show ? 'Hide' : 'Show'}</button></div></Field><div className="form-meta"><Link to="/clinic/forgot-password">Forgot password?</Link></div><button className="primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button></form><p className="switch">New clinic? <Link to="/clinic/register">Register your clinic</Link></p><div className="access-note">Account access is enabled once CareLink has automatically verified your SSM and KKM documents.</div></div></Shell>
 }
 
 function ForgotPasswordPage() {
@@ -141,5 +122,5 @@ function NotFoundPage() {
 }
 
 export default function App() {
-  return <AuthProvider><BrowserRouter><Routes><Route path="/" element={<Navigate to="/clinic/login" replace />} /><Route path="/clinic/login" element={<GuestRoute><LoginPage /></GuestRoute>} /><Route path="/clinic/forgot-password" element={<GuestRoute><ForgotPasswordPage /></GuestRoute>} /><Route path="/clinic/register" element={<RegistrationRoute><ClinicRegistrationPage /></RegistrationRoute>} /><Route path="/clinic/application-status" element={<StatusRoute><StatusPage /></StatusRoute>} /><Route path="/clinic/dashboard" element={<DashboardRoute><AnalyticsDashboardPage /></DashboardRoute>} /><Route path="/clinic/slots" element={<DashboardRoute><SlotManagementPage /></DashboardRoute>} /><Route path="/clinic/treatments" element={<Navigate to="/clinic/dashboard" replace />} /><Route path="/clinic/doctors" element={<DashboardRoute><DoctorsPage /></DashboardRoute>} /><Route path="/clinic/attendance" element={<DashboardRoute><Suspense fallback={<LoadingScreen />}><AttendanceCheckInPage /></Suspense></DashboardRoute>} /><Route path="/clinic/profile" element={<DashboardRoute><ClinicProfilePage /></DashboardRoute>} /><Route path="/clinic/billing" element={<DashboardRoute><BillingPage /></DashboardRoute>} /><Route path="/account/change-temporary-password" element={<DoctorRoute passwordSetup><ChangeTemporaryPasswordPage /></DoctorRoute>} /><Route path="/doctor/dashboard" element={<DoctorRoute><DoctorDashboardPage /></DoctorRoute>} /><Route path="/doctor/consultation" element={<DoctorRoute><TreatmentManagementPage /></DoctorRoute>} /><Route path="/doctor/medical-records" element={<DoctorRoute><DoctorMedicalRecordsPage /></DoctorRoute>} /><Route path="/admin/login" element={<AdminGuestRoute><AdminLoginPage /></AdminGuestRoute>} /><Route path="/admin/clinic-applications" element={<AdminRoute><AdminQueuePage /></AdminRoute>} /><Route path="/admin/clinic-applications/:clinicId" element={<AdminRoute><AdminReviewPage /></AdminRoute>} /><Route path="/admin/verified-clinics" element={<AdminRoute><VerifiedClinicsPage /></AdminRoute>} /><Route path="/admin/audit-log" element={<AdminRoute><AdminAuditPage /></AdminRoute>} /><Route path="*" element={<NotFoundPage />} /></Routes></BrowserRouter></AuthProvider>
+  return <AuthProvider><BrowserRouter><Routes><Route path="/" element={<Navigate to="/clinic/login" replace />} /><Route path="/clinic/login" element={<GuestRoute><LoginPage /></GuestRoute>} /><Route path="/clinic/forgot-password" element={<GuestRoute><ForgotPasswordPage /></GuestRoute>} /><Route path="/clinic/register" element={<RegistrationRoute><ClinicRegistrationPage /></RegistrationRoute>} /><Route path="/clinic/application-status" element={<StatusRoute><StatusPage /></StatusRoute>} /><Route path="/clinic/dashboard" element={<DashboardRoute><AnalyticsDashboardPage /></DashboardRoute>} /><Route path="/clinic/slots" element={<DashboardRoute><SlotManagementPage /></DashboardRoute>} /><Route path="/clinic/treatments" element={<Navigate to="/clinic/dashboard" replace />} /><Route path="/clinic/doctors" element={<DashboardRoute><DoctorsPage /></DashboardRoute>} /><Route path="/clinic/attendance" element={<DashboardRoute><Suspense fallback={<LoadingScreen />}><AttendanceCheckInPage /></Suspense></DashboardRoute>} /><Route path="/clinic/profile" element={<DashboardRoute><ClinicProfilePage /></DashboardRoute>} /><Route path="/clinic/billing" element={<DashboardRoute><BillingPage /></DashboardRoute>} /><Route path="/account/change-temporary-password" element={<DoctorRoute passwordSetup><ChangeTemporaryPasswordPage /></DoctorRoute>} /><Route path="/doctor/dashboard" element={<DoctorRoute><DoctorDashboardPage /></DoctorRoute>} /><Route path="/doctor/consultation" element={<DoctorRoute><TreatmentManagementPage /></DoctorRoute>} /><Route path="/doctor/medical-records" element={<DoctorRoute><DoctorMedicalRecordsPage /></DoctorRoute>} /><Route path="*" element={<NotFoundPage />} /></Routes></BrowserRouter></AuthProvider>
 }

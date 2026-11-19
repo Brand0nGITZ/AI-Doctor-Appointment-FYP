@@ -46,7 +46,6 @@ class FirebaseAuthenticationFilterTest {
         assertFalse(FirebaseAuthenticationFilter.patientRouteNeedsVerifiedEmail("GET", "/api/v1/auth/me"));
         assertFalse(FirebaseAuthenticationFilter.patientRouteNeedsVerifiedEmail("DELETE", "/api/v1/auth/me"));
         // Clinic web staff accounts are not email-verified.
-        assertFalse(FirebaseAuthenticationFilter.patientRouteNeedsVerifiedEmail("GET", "/api/v1/admin/me"));
         assertFalse(FirebaseAuthenticationFilter.patientRouteNeedsVerifiedEmail("GET", "/api/clinics/me"));
     }
 }

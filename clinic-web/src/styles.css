@@ -141,57 +141,9 @@ form { display: grid; gap: 18px; }
 .final-confirm { display: flex; align-items: center; gap: 10px; margin-top: 22px; font-size: 13px; font-weight: 500; }
 .final-confirm input { width: 18px; height: 18px; margin: 0; accent-color: var(--teal); }
 .secondary { border: 1px solid var(--teal); border-radius: 8px; padding: 12px 24px; color: var(--deep); background: white; font-weight: 600; }
-.admin-login-shell { min-height: 100vh; display: grid; grid-template-columns: minmax(480px, 560px) 1fr; background: #e8f1ee; }
-.admin-login-brand { position: relative; min-height: 100vh; padding: 72px; overflow: hidden; color: white; background: radial-gradient(circle at 92% 12%, rgba(255,255,255,.12) 0 22%, transparent 22.2%), var(--teal); }
-.admin-login-content { display: grid; align-items: start; padding: 120px clamp(40px, 12vw, 300px); }
-.admin-login-content .login-wrap { margin: 0 auto; }
-.admin-shell { min-height: 100vh; display: grid; grid-template-columns: 248px minmax(0, 1fr); background: #e8f1ee; }
-.admin-sidebar { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; padding: 30px 16px 24px; border-right: 1px solid var(--line); background: white; }
-.admin-brand { margin-left: 12px; color: var(--deep); font-size: 22px; font-weight: 700; }
-.admin-sidebar > span { margin: 2px 12px 0; color: var(--muted); font-size: 13px; }
-.admin-sidebar nav { display: grid; gap: 12px; margin-top: 52px; }
-.admin-sidebar nav a { min-height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 14px; border-radius: 10px; color: var(--muted); font-size: 13px; font-weight: 500; }
-.admin-sidebar nav a.active { color: var(--deep); background: var(--mint); font-weight: 600; }
-.admin-sidebar nav i { width: 18px; height: 18px; border-radius: 5px; background: #4a6262; }
-.admin-sidebar nav a.active i { background: var(--deep); }
-.admin-account { display: grid; gap: 3px; margin-top: auto; padding: 14px 12px 0; border-top: 1px solid var(--line); }
-.admin-account b { overflow: hidden; font-size: 13px; text-overflow: ellipsis; }
-.admin-account small { overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; }
-.admin-account button { width: fit-content; margin-top: 8px; padding: 0; border: 0; color: var(--deep); background: transparent; font-size: 13px; font-weight: 600; }
-.admin-back { margin: 58px 12px 0; color: var(--deep); font-size: 12px; }
-.admin-content { min-width: 0; padding: 40px 48px 72px; }
-.admin-header, .review-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
-.admin-header h1, .review-header h1 { margin: 0 0 7px; font-size: 28px; line-height: 1.35; }
-.admin-header p, .review-header p { margin: 0; color: var(--muted); font-size: 12px; }
-.admin-avatar { width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 12px; color: var(--teal); background: white; font-size: 13px; }
-.admin-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 48px; }
-.admin-kpis article { min-height: 154px; display: flex; flex-direction: column; gap: 8px; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); }
-.admin-kpis span { color: var(--muted); font-size: 12px; }
-.admin-kpis strong { font: 600 32px/1.1 var(--mono); }
-.admin-kpis small { color: #00756c; font-size: 13px; font-weight: 600; }
-.admin-filters { display: flex; gap: 24px; margin: 30px 0 28px; }
-.admin-filters input, .admin-filters select, .admin-filters > span { height: 46px; padding: 0 15px; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); background: white; font-size: 13px; }
-.admin-filters input { width: 380px; }
-.admin-filters select { min-width: 140px; }
-.admin-filters > span { display: grid; place-items: center; min-width: 125px; }
-.admin-table { overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--card); }
-.admin-table-head, .admin-table article { min-height: 70px; display: grid; grid-template-columns: 1.45fr 1fr .9fr 1fr 70px; align-items: center; gap: 18px; padding: 0 20px; border-bottom: 1px solid var(--line); }
-.admin-table-head { min-height: 62px; color: #5e7474; font-size: 13px; }
-.admin-table article:last-child { border-bottom: 0; }
-.admin-table article b, .admin-table article span, .admin-table article a { min-width: 0; overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
-.admin-table article span { color: var(--muted); }
-.admin-table article a { color: var(--deep); font-weight: 600; }
-.admin-empty { padding: 42px 20px; color: var(--muted); text-align: center; font-size: 12px; }
-.admin-status { display: inline-flex; align-items: center; width: fit-content; padding: 4px 9px; border: 1.5px solid currentColor; border-radius: 6px; background: transparent; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
-.admin-status.pending { color: var(--amber); border-style: dashed; }
-.admin-status.additional_info { color: var(--amber); border-style: dashed; }
-.admin-status.verified { color: var(--deep); }
-.admin-status.rejected { color: var(--red); }
 .review-header { max-width: 970px; margin-bottom: 34px; }
 .review-layout { display: grid; grid-template-columns: minmax(0, 700px) 358px; gap: 24px; }
 .review-main { display: grid; gap: 24px; }
-.admin-card { padding: 24px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); }
-.admin-card h2 { margin: 0 0 22px; font-size: 16px; letter-spacing: 0; }
 .clinic-detail-card dl { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 34px; margin: 0; }
 .clinic-detail-card dl > div { display: grid; grid-template-columns: 100px 1fr; gap: 10px; }
 .clinic-detail-card dt { color: #8a9c99; font-size: 13px; }
@@ -577,22 +529,6 @@ form { display: grid; gap: 18px; }
   .registration-sidebar li > strong { width: 30px; height: 30px; }
   .registration-content { width: min(100% - 32px, 680px); padding-top: 34px; }
   .registration-form { grid-template-columns: 1fr; }
-  .admin-shell { grid-template-columns: 1fr; }
-  .admin-sidebar { position: static; height: auto; display: grid; grid-template-columns: auto 1fr; align-items: center; padding: 16px 20px; border-right: 0; border-bottom: 1px solid var(--line); }
-  .admin-brand { margin: 0; }
-  .admin-sidebar > span, .admin-account { display: none; }
-  .admin-sidebar nav { display: flex; justify-content: flex-end; margin: 0; }
-  .admin-sidebar nav a { min-height: 40px; }
-  .admin-back { margin: 0; justify-self: end; }
-  .admin-content { padding: 34px 20px 60px; }
-  .admin-kpis { grid-template-columns: repeat(2, 1fr); }
-  .admin-filters { flex-wrap: wrap; gap: 10px; }
-  .admin-filters input { width: 100%; }
-  .admin-table { overflow-x: auto; }
-  .admin-table-head, .admin-table article { min-width: 760px; }
-  .admin-login-shell { grid-template-columns: 1fr; }
-  .admin-login-brand { display: none; }
-  .admin-login-content { min-height: 100vh; padding: 72px 24px; }
   .hours-row { grid-template-columns: 120px 84px 1fr 20px 1fr; }
   .review-layout { grid-template-columns: 1fr; }
   .wide, .registration-actions { grid-column: 1; }
@@ -644,8 +580,6 @@ form { display: grid; gap: 18px; }
 }
 
 @media (max-width: 520px) {
-  .admin-kpis { grid-template-columns: 1fr; }
-  .admin-header h1, .review-header h1 { font-size: 23px; }
   .clinic-detail-card dl { grid-template-columns: 1fr; }
   .credentials-review article { grid-template-columns: 62px 1fr; }
   .credentials-review article button { grid-column: 2; justify-self: start; padding: 0; }

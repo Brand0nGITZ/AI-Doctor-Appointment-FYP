@@ -38,4 +38,11 @@ public class ClinicRegistrationController {
                                    @RequestPart(value = "practiceLicence", required = false) MultipartFile practiceLicence) {
         return service.resubmit(principal, registrationNumber, businessRegistration, practiceLicence);
     }
+
+    /** Removes the signed-in clinic's rejected application, its account and documents, so it can register again. */
+    @DeleteMapping
+    ResponseEntity<Void> discardRejected(@AuthenticationPrincipal ClinicPrincipal principal) {
+        service.discardRejected(principal);
+        return ResponseEntity.noContent().build();
+    }
 }

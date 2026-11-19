@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Query;
 
 public interface ClinicStaffRepository extends JpaRepository<ClinicStaff, UUID> {
     Optional<ClinicStaff> findByUserFirebaseUid(String firebaseUid);
+    List<ClinicStaff> findByClinicId(UUID clinicId);
     Optional<ClinicStaff> findByIdAndClinicIdAndStaffRole(UUID id, UUID clinicId, String staffRole);
     List<ClinicStaff> findByClinicIdAndStaffRoleOrderByUserFullNameAsc(UUID clinicId, String staffRole);
 
