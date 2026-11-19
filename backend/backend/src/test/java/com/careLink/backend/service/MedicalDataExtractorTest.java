@@ -87,6 +87,23 @@ class MedicalDataExtractorTest {
     }
 
     @Test
+    void aFlagColumnDoesNotHideTheReferenceRange() throws Exception {
+        var values = extractTable(
+                row("Glucose", 150, 1.0, "6.4", 470, 1.0, "mmol/L", 590, 1.0, "3.9-6.1", 680, 1.0, "H", 800, 1.0),
+                row("Triglycerides", 150, 1.0, "2.1", 470, 1.0, "mmol/L", 590, 1.0, "<1.7", 680, 1.0, "High", 800, 1.0),
+                row("Haemoglobin", 150, 1.0, "11.2", 470, 1.0, "L", 530, 1.0, "g/dL", 590, 1.0, "13.0-17.0", 680, 1.0),
+                row("Platelets", 150, 1.0, "265", 470, 1.0, "x10^9/L", 590, 1.0, "150-410", 680, 1.0));
+
+        assertEquals("3.9-6.1", named(values, "Glucose").path("referenceRange").asText());
+        assertEquals("HIGH", named(values, "Glucose").path("flag").asText());
+        assertEquals("<1.7", named(values, "Triglycerides").path("referenceRange").asText());
+        assertEquals("HIGH", named(values, "Triglycerides").path("flag").asText());
+        assertEquals("g/dL", named(values, "Haemoglobin").path("unit").asText(), "a flag beside the result is not the unit");
+        assertEquals("LOW", named(values, "Haemoglobin").path("flag").asText());
+        assertEquals("NORMAL", named(values, "Platelets").path("flag").asText());
+    }
+
+    @Test
     void readsAnyTestPrintedInATableIncludingOneSidedRanges() throws Exception {
         var values = extractTable(
                 row("19 Urea", 150, 1.0, "RA", 330, 0.52, "4.2", 470, 0.99, "mmol/L", 590, 1.0, "2.8-7.2", 680, 1.0),

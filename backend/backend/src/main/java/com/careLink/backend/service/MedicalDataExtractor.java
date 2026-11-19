@@ -64,6 +64,11 @@ public class MedicalDataExtractor {
     /** An up/down arrow beside the unit is often recognised as a stray character. */
     private static final Pattern UNIT_ARROW = Pattern.compile("^(?:[↑↓^]|[1tTlI|])\\s+");
     private static final Pattern LEADING_ROW_NUMBER = Pattern.compile("^[^\\p{L}(]*(?:\\d+\\s+)?");
+    /**
+     * A laboratory's own high/low mark printed in a separate cell, e.g. "H" in a Flag column. It is not part of
+     * the unit or reference range; the flag is worked out again from the value and the range.
+     */
+    private static final Pattern FLAG_MARK = Pattern.compile("^(?:[HL]{1,2}|[Hh]igh|HIGH|[Ll]ow|LOW|[*↑↓]+)$");
     private static final double COLUMN_TOLERANCE = 40;
     private static final double CONTINUATION_TOLERANCE = 12;
     private static final Pattern LAB_VALUE = Pattern.compile(
@@ -169,6 +174,7 @@ public class MedicalDataExtractor {
                 if (!box.isArray()) continue;
                 String text = cell.path("text").asText().trim();
                 double center = (box.get(0).asDouble() + box.get(2).asDouble()) / 2;
+                if (center >= columns.result() - COLUMN_TOLERANCE && FLAG_MARK.matcher(text).matches()) continue;
                 if (center < columns.result() - COLUMN_TOLERANCE) {
                     if (name == null && text.replaceAll("[^\\p{L}]", "").length() >= 2) {
                         name = cleanTestName(text);
@@ -238,6 +244,7 @@ public class MedicalDataExtractor {
         String referenceRange = null;
         for (int index = valueIndex + 1; index < cells.size() && referenceRange == null; index++) {
             String cellText = cells.get(index).path("text").asText().trim();
+            if (FLAG_MARK.matcher(cellText).matches()) continue;
             referenceRange = normalizeReference(cellText);
             if (referenceRange == null && unit == null) unit = cleanUnit(cellText);
         }
