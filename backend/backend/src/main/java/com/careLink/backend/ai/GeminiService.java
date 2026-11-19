@@ -1,10 +1,13 @@
 package com.careLink.backend.ai;
 
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.ResourceAccessException;
 import tools.jackson.databind.json.JsonMapper;
@@ -12,6 +15,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 @Service
 public class GeminiService {
+    private static final Logger log = LoggerFactory.getLogger(GeminiService.class);
 
     static final String ADAPTIVE_PROMPT_VERSION = "adaptive-triage-v7";
 
@@ -219,24 +223,46 @@ public class GeminiService {
         this(geminiRestClient, model, "gemini-3.5-flash-lite", jsonMapper);
     }
 
+    /**
+     * Gemini sometimes fails for a moment: it is busy, has a server error, is too slow, sends an answer that cannot be
+     * read, or returns a reply that breaks the triage format. Asking again then usually works, so these are asked once more on the fallback model before
+     * the patient sees an error. Each failure is logged by its kind only, never with the patient's words.
+     */
     public AdaptiveTriageTurn conductTriageTurn(AiChatRequest chatRequest) {
         try {
             return conductTriageTurn(chatRequest, model);
-        } catch (RestClientResponseException error) {
-            int status = error.getStatusCode().value();
-            if ((status == 429 || status == 503)
-                    && fallbackModel != null && !fallbackModel.isBlank()
-                    && !fallbackModel.equals(model)) {
-                return conductTriageTurn(chatRequest, fallbackModel);
+        } catch (RestClientException | IllegalStateException error) {
+            boolean canRetry = fallbackModel != null && !fallbackModel.isBlank() && !fallbackModel.equals(model);
+            if (!canRetry || !passing(error)) {
+                log.warn("Gemini {} failed: {}", model, kind(error));
+                throw error;
             }
-            throw error;
-        } catch (ResourceAccessException error) {
-            if (fallbackModel != null && !fallbackModel.isBlank()
-                    && !fallbackModel.equals(model)) {
+            log.warn("Gemini {} failed: {}. Asking {} instead.", model, kind(error), fallbackModel);
+            try {
                 return conductTriageTurn(chatRequest, fallbackModel);
+            } catch (RuntimeException second) {
+                log.warn("Gemini {} also failed: {}", fallbackModel, kind(second));
+                throw second;
             }
-            throw error;
         }
+    }
+
+    /** A request Gemini refused outright (such as 400 or 403) would fail again, so only these are retried. */
+    private static boolean passing(RuntimeException error) {
+        if (error instanceof RestClientResponseException response) {
+            int status = response.getStatusCode().value();
+            return status == 429 || status >= 500;
+        }
+        return true;
+    }
+
+    private static String kind(RuntimeException error) {
+        if (error instanceof RestClientResponseException response) return "HTTP " + response.getStatusCode().value();
+        if (error instanceof ResourceAccessException) return "no answer in time (" + error.getClass().getSimpleName() + ")";
+        // An answer in a shape that could not be read. Only the cause's class: its message can quote the reply.
+        if (error instanceof RestClientException) return "unreadable answer ("
+                + (error.getCause() == null ? error.getClass().getSimpleName() : error.getCause().getClass().getSimpleName()) + ")";
+        return error.getMessage();
     }
 
     private AdaptiveTriageTurn conductTriageTurn(AiChatRequest chatRequest, String selectedModel) {

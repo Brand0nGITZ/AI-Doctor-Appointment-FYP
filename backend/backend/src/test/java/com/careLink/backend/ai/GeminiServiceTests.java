@@ -117,6 +117,60 @@ class GeminiServiceTests {
         server.verify();
     }
 
+    @Test
+    void asksTheFallbackModelOnceWhenAReplyBreaksTheFormatOrGeminiHasAServerError() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("https://retry.test");
+        server = MockRestServiceServer.bindTo(builder).build();
+        service = new GeminiService(builder.build(), "gemini-primary", "gemini-backup", JsonMapper.builder().build());
+        String broken = """
+                {"steps":[{"type":"model_output","content":[{"type":"text","text":"{\\"reply\\": \\"Have you"}]}]}
+                """;
+        String good = """
+                {"steps":[{"type":"model_output","content":[{"type":"text","text":%s}]}]}
+                """.formatted(jsonString("""
+                {"reply":"Have you had any fever?","phase":"COLLECTING","inputQuality":"VALID","symptoms":[],"collectedFields":[],"missingFields":[],"quickReplies":[],"triageFacts":{"severity":null,"progression":null,"functionalImpact":null,"redFlags":[],"riskFactors":[]},"summary":null,"urgency":null,"suggestedAction":null,"specialist":null,"rationale":null}
+                """.trim()));
+        var serverError = org.springframework.test.web.client.response.MockRestResponseCreators
+                .withStatus(org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR);
+        AiChatRequest request = new AiChatRequest("Neither", List.of(new AiChatMessage("assistant", "Any fever?")));
+
+        // Turn 1: a cut-off reply, then a good one from the fallback model. Turn 2: a server error, then a good one.
+        server.expect(requestTo("https://retry.test/interactions"))
+                .andRespond(withSuccess(broken, MediaType.APPLICATION_JSON));
+        server.expect(requestTo("https://retry.test/interactions"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("\"model\":\"gemini-backup\"")))
+                .andRespond(withSuccess(good, MediaType.APPLICATION_JSON));
+        server.expect(requestTo("https://retry.test/interactions")).andRespond(serverError);
+        server.expect(requestTo("https://retry.test/interactions"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("\"model\":\"gemini-backup\"")))
+                .andRespond(withSuccess(good, MediaType.APPLICATION_JSON));
+        // Turn 3: an answer in a shape that cannot be read at all, then a good one.
+        server.expect(requestTo("https://retry.test/interactions"))
+                .andRespond(withSuccess("{\"steps\":\"not a list\"}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("https://retry.test/interactions"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("\"model\":\"gemini-backup\"")))
+                .andRespond(withSuccess(good, MediaType.APPLICATION_JSON));
+
+        assertThat(service.conductTriageTurn(request).reply()).isEqualTo("Have you had any fever?");
+        assertThat(service.conductTriageTurn(request).reply()).isEqualTo("Have you had any fever?");
+        assertThat(service.conductTriageTurn(request).reply()).isEqualTo("Have you had any fever?");
+        server.verify();
+    }
+
+    @Test
+    void aRequestGeminiRefusesIsNotAskedAgain() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("https://refused.test");
+        server = MockRestServiceServer.bindTo(builder).build();
+        service = new GeminiService(builder.build(), "gemini-primary", "gemini-backup", JsonMapper.builder().build());
+        server.expect(org.springframework.test.web.client.ExpectedCount.once(), requestTo("https://refused.test/interactions"))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators
+                        .withStatus(org.springframework.http.HttpStatus.BAD_REQUEST));
+
+        org.junit.jupiter.api.Assertions.assertThrows(org.springframework.web.client.RestClientResponseException.class,
+                () -> service.conductTriageTurn(new AiChatRequest("hi", List.of())));
+        server.verify();
+    }
+
     private String jsonString(String value) {
         return JsonMapper.builder().build().writeValueAsString(value);
     }

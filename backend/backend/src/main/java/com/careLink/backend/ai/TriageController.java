@@ -15,6 +15,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @RestController
 @RequestMapping("/api/v1/triage/chats")
 public class TriageController {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(TriageController.class);
     private final TriageSessionService sessions;
     private final GeminiService geminiService;
     private final TriageDecisionTree decisionTree;
@@ -112,6 +113,8 @@ public class TriageController {
     }
 
     private void completeWithError(SseEmitter emitter, Throwable error) {
+        // The kind only: the message of a non-Gemini failure could hold the patient's words.
+        log.warn("Triage turn failed: {}", error.getClass().getSimpleName());
         try {
             // Without the AI there is no warning-sign check, so always point to emergency care.
             String message = "The AI response could not be completed. Please try again.";
