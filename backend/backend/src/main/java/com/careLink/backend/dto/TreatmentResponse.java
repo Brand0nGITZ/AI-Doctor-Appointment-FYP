@@ -12,7 +12,7 @@ public record TreatmentResponse(UUID id, UUID appointmentId, String patientRefer
                                 LocalDate visitDate, String diagnosis, String clinicalNotes,
                                 BigDecimal consultationFee, BigDecimal medicationSubtotal,
                                 BigDecimal totalAmount, String status, List<PrescriptionResponse> prescriptions,
-                                MedicalReport medicalReport) {
+                                MedicalReport medicalReport, Instant medicalReportRequestedAt, Instant medicalReportDueAt) {
     /** Null until the doctor writes the visit's medical report. */
     public record MedicalReport(String symptoms, String diagnosis, String treatmentReasons, Instant updatedAt) {
         static MedicalReport from(TreatmentMedicalReport report) {
@@ -27,6 +27,7 @@ public record TreatmentResponse(UUID id, UUID appointmentId, String patientRefer
                 treatment.getDoctorName(), treatment.getVisitDate(), treatment.getDiagnosis(), treatment.getClinicalNotes(),
                 treatment.getConsultationFee(), treatment.getMedicationSubtotal(), treatment.getTotalAmount(),
                 treatment.getStatus(), treatment.getPrescriptions().stream().map(PrescriptionResponse::from).toList(),
-                MedicalReport.from(treatment.getMedicalReport()));
+                MedicalReport.from(treatment.getMedicalReport()), treatment.getMedicalReportRequestedAt(),
+                treatment.getMedicalReportDueAt());
     }
 }

@@ -488,7 +488,7 @@ form { display: grid; gap: 18px; }
 .card-heading, .records-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 22px; }
 .card-heading h2, .records-heading h2, .price-card h2 { margin: 5px 0 0; font-size: 18px; letter-spacing: -.02em; }
 .compact-button { padding: 9px 12px; color: var(--deep); font-size: 13px; }
-.doctor-appointments .primary.compact-button { color: #fff; }
+.doctor-appointments .primary.compact-button, .report-request .primary.compact-button { color: #fff; }
 .patient-select-row { display: grid; grid-template-columns: minmax(240px, .8fr) 1fr; gap: 18px; align-items: end; padding-bottom: 22px; border-bottom: 1px solid #e6ece9; }
 .patient-select-row label, .consultation-fields label, .prescription-row label, .price-card label { display: grid; gap: 7px; color: #123a3a; font-size: 13px; font-weight: 600; }
 .patient-select-row select, .consultation-fields input, .consultation-fields select, .consultation-fields textarea, .prescription-row input, .prescription-row select, .price-card input { min-width: 0; width: 100%; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: white; outline: none; }
@@ -988,3 +988,26 @@ form { display: grid; gap: 18px; }
 .auto-check dd { margin: 2px 0 0; font-weight: 600; font-size: 13px; }
 .auto-check small { color: var(--muted); font-size: 12px; }
 @media (max-width: 650px) { .ssm-reader { grid-template-columns: 1fr; } }
+/* CLI-142: medical reports patients asked the doctor for. Amber = due within 2 days, red = overdue. */
+.nav-badge { min-width: 22px; height: 22px; margin-left: auto; padding: 0 7px; display: inline-grid; place-items: center; border-radius: 999px; color: white; background: #b4232c; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.report-request-card { margin: 0 0 24px; padding: 20px 22px; display: grid; gap: 10px; border: 1px solid #d9a441; border-left: 5px solid #d9a441; border-radius: 16px; background: #fff8e8; }
+.report-request-card h2 { margin: 0 0 4px; display: flex; align-items: center; gap: 10px; color: #123a3a; font-size: 1.1rem; }
+.report-request-card h2 > span { width: 26px; height: 26px; display: grid; place-items: center; flex: none; border-radius: 50%; color: white; background: #b07a12; font-size: 15px; }
+.report-request { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 12px 14px; border: 1px solid #ecdcb4; border-left: 4px solid #9fcfc6; border-radius: 10px; background: white; }
+.report-request > div { min-width: 0; display: grid; gap: 2px; }
+.report-request small { color: #4a6262; font-size: 12px; overflow-wrap: anywhere; }
+.report-request .report-due { color: #123a3a; font-size: 13px; font-weight: 700; }
+.report-request.soon { border-left-color: #d9a441; }
+.report-request.soon .report-due { color: #8a5a00; }
+.report-request.overdue { border-left-color: #b4232c; background: #fff7f7; }
+.report-request.overdue .report-due { color: #b4232c; }
+.treatment-records article.report-requested { border-left: 5px solid #9fcfc6; background: #f3faf8; }
+.treatment-records article.report-requested.soon { border-left-color: #d9a441; background: #fff8e8; }
+.treatment-records article.report-requested.overdue { border-left-color: #b4232c; background: #fff7f7; }
+.report-badge { width: max-content; max-width: 100%; margin-top: 4px; padding: 3px 8px; border-radius: 999px; color: #005e57; background: #e3f1ee; font-size: 12px; font-style: normal; font-weight: 700; }
+.report-requested.soon .report-badge { color: #8a5a00; background: #fff1d6; }
+.report-requested.overdue .report-badge { color: #b4232c; background: #fbecec; }
+.record-actions button.primary { border-color: var(--deep); color: white; background: var(--deep); }
+.clinic-notification.report-soon { border-color: #fff1d6; border-left-color: #d9a441; background: #fff8e8; }
+.clinic-notification.report-soon .clinic-notification-icon { background: #b07a12; }
+@media (max-width: 640px) { .report-request { grid-template-columns: 1fr; } .report-request .compact-button { justify-self: start; } }

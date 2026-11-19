@@ -24,6 +24,12 @@ public class TreatmentController {
     @GetMapping
     List<TreatmentResponse> list(@AuthenticationPrincipal ClinicPrincipal principal) { return service.list(principal); }
 
+    /** Medical reports patients asked this doctor for and are still waiting on (CLI-142). */
+    @GetMapping("/report-requests")
+    List<TreatmentResponse> reportRequests(@AuthenticationPrincipal ClinicPrincipal principal) {
+        return service.waitingReportRequests(principal);
+    }
+
     @PostMapping
     ResponseEntity<TreatmentResponse> create(@AuthenticationPrincipal ClinicPrincipal principal,
                                               @Valid @RequestBody TreatmentRequest request) {

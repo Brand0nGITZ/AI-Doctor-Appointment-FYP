@@ -33,6 +33,15 @@ class PaymentService {
     return Invoice.fromJson(response.data!);
   }
 
+  /// Asks the treating doctor for this paid visit's medical report (CLI-142).
+  Future<Invoice> requestMedicalReport(String invoiceId) async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      '/api/v1/payments/invoices/$invoiceId/medical-report-request',
+      options: await _options(),
+    );
+    return Invoice.fromJson(response.data!);
+  }
+
   /// Returns the Stripe Checkout URL. The invoice only becomes paid when
   /// Stripe confirms the payment to the backend, never from the app.
   Future<Uri> startCheckout(String invoiceId) async {

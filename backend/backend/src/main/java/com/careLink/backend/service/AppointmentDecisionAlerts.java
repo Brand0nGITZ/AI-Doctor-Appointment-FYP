@@ -18,8 +18,9 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
- * Tells the patient when the clinic cancels their appointment. This is not a reminder, so the reminder switch
- * does not apply. The clinic's reason stays in the app, off the lock screen.
+ * Tells the patient when the clinic cancels their appointment, or when their medical report is ready (CLI-142).
+ * These are not reminders, so the reminder switch does not apply. The clinic's reason stays in the app, off the
+ * lock screen.
  */
 @Service
 public class AppointmentDecisionAlerts {

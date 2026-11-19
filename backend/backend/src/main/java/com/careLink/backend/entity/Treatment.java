@@ -30,6 +30,8 @@ public class Treatment {
     @Column(nullable = false, length = 20) private String status;
     @Column(name = "created_at", nullable = false) private Instant createdAt;
     @Column(name = "updated_at", nullable = false) private Instant updatedAt;
+    /** When the patient asked for the medical report (CLI-142); null if they never did. */
+    @Column(name = "medical_report_requested_at") private Instant medicalReportRequestedAt;
     @OneToMany(mappedBy = "treatment", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("medicationName ASC")
     private List<TreatmentPrescription> prescriptions = new ArrayList<>();
@@ -71,11 +73,28 @@ public class Treatment {
         items.forEach(item -> { item.attachTo(this); prescriptions.add(item); });
     }
 
-    /** Writes the visit's medical report, or rewrites it when the doctor edits it later. */
-    public void writeMedicalReport(String symptoms, String diagnosis, String treatmentReasons) {
-        if (medicalReports.isEmpty()) medicalReports.add(new TreatmentMedicalReport(this));
+    /**
+     * Writes the visit's medical report, or rewrites it when the doctor edits it later.
+     * Returns true only the first time, when the report becomes available to the patient.
+     */
+    public boolean writeMedicalReport(String symptoms, String diagnosis, String treatmentReasons) {
+        boolean first = medicalReports.isEmpty();
+        if (first) medicalReports.add(new TreatmentMedicalReport(this));
         medicalReports.get(0).write(symptoms, diagnosis, treatmentReasons);
+        return first;
     }
+
+    /** The doctor has this many days from the patient's request to write the report. */
+    public static final int MEDICAL_REPORT_DAYS = 14;
+
+    public void requestMedicalReport(Instant now) { medicalReportRequestedAt = now; }
+    public Instant getMedicalReportRequestedAt() { return medicalReportRequestedAt; }
+    public Instant getMedicalReportDueAt() {
+        return medicalReportRequestedAt == null ? null
+                : medicalReportRequestedAt.plus(java.time.Duration.ofDays(MEDICAL_REPORT_DAYS));
+    }
+    /** Asked for and still not written: the doctor's list, badge and reminders count these. */
+    public boolean isMedicalReportWaiting() { return medicalReportRequestedAt != null && medicalReports.isEmpty(); }
 
     public UUID getId() { return id; }
     public Clinic getClinic() { return clinic; }

@@ -13,6 +13,7 @@ import java.time.LocalDate;
 import java.time.Period;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,10 +26,12 @@ public class TreatmentService {
     private final ClinicStaffRepository staff;
     private final AppointmentRepository appointments;
     private final InvoiceService invoices;
+    private final ApplicationEventPublisher events;
 
     public TreatmentService(TreatmentRepository treatments, ClinicStaffRepository staff, AppointmentRepository appointments,
-                            InvoiceService invoices) {
+                            InvoiceService invoices, ApplicationEventPublisher events) {
         this.treatments = treatments; this.staff = staff; this.appointments = appointments; this.invoices = invoices;
+        this.events = events;
     }
 
     @Transactional(readOnly = true)
@@ -46,6 +49,17 @@ public class TreatmentService {
         ClinicStaff doctor = verifiedDoctor(principal);
         return treatments.findByClinicIdAndDoctorStaffIdOrderByVisitDateDescCreatedAtDesc(
                         doctor.getClinic().getId(), doctor.getId()).stream()
+                .map(TreatmentResponse::from).toList();
+    }
+
+    /** CLI-142: the doctor's visits whose patient asked for a medical report that is not written yet, soonest due first. */
+    @Transactional(readOnly = true)
+    public List<TreatmentResponse> waitingReportRequests(ClinicPrincipal principal) {
+        ClinicStaff doctor = verifiedDoctor(principal);
+        return treatments.findByClinicIdAndDoctorStaffIdOrderByVisitDateDescCreatedAtDesc(
+                        doctor.getClinic().getId(), doctor.getId()).stream()
+                .filter(Treatment::isMedicalReportWaiting)
+                .sorted(Comparator.comparing(Treatment::getMedicalReportDueAt))
                 .map(TreatmentResponse::from).toList();
     }
 
@@ -79,9 +93,21 @@ public class TreatmentService {
     @Transactional
     public TreatmentResponse writeMedicalReport(ClinicPrincipal principal, UUID id, TreatmentMedicalReportRequest request) {
         Treatment treatment = findOwned(id, verifiedDoctor(principal));
-        treatment.writeMedicalReport(request.symptoms().trim(), request.diagnosis().trim(),
+        boolean firstReport = treatment.writeMedicalReport(request.symptoms().trim(), request.diagnosis().trim(),
                 request.treatmentReasons().trim());
+        if (firstReport) reportReadyAlert(treatment).ifPresent(events::publishEvent);
         return TreatmentResponse.from(treatment);
+    }
+
+    /** Tells the patient their report is ready; empty for a walk-in with no app account. */
+    static Optional<AppointmentDecisionAlerts.Alert> reportReadyAlert(Treatment treatment) {
+        PatientRecord patient = treatment.getAppointment() == null ? null
+                : treatment.getAppointment().getPatient().getPatientRecord();
+        if (patient == null) return Optional.empty();
+        return Optional.of(new AppointmentDecisionAlerts.Alert(patient.getId(), "Medical report ready",
+                treatment.getDoctorName() + " wrote the medical report for your visit on "
+                        + treatment.getVisitDate().format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)) + ".",
+                Map.of("type", "MEDICAL_REPORT_READY", "treatmentId", treatment.getId().toString())));
     }
 
     @Transactional

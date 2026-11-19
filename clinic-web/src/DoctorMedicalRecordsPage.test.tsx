@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
+import { MemoryRouter } from 'react-router-dom'
 import { vi } from 'vitest'
 import { DoctorMedicalRecordsPage } from './DoctorMedicalRecordsPage'
 import type { Treatment } from './types'
@@ -22,7 +23,7 @@ describe('DoctorMedicalRecordsPage medical report', () => {
     apiMocks.get.mockResolvedValue({ data: [visit] })
     const report = { symptoms: 'Fever for 3 days', diagnosis: 'Viral fever', treatmentReasons: 'Paracetamol for fever', updatedAt: '2026-11-14T03:00:00Z' }
     apiMocks.put.mockResolvedValue({ data: { ...visit, medicalReport: report } })
-    render(<DoctorMedicalRecordsPage />)
+    render(<MemoryRouter><DoctorMedicalRecordsPage /></MemoryRouter>)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Write medical report' }))
     expect((screen.getByLabelText('Symptoms') as HTMLTextAreaElement).value).toBe('Fever for 3 days')
@@ -41,7 +42,7 @@ describe('DoctorMedicalRecordsPage medical report', () => {
     apiMocks.put.mockRejectedValue(Object.assign(new Error('fail'), {
       isAxiosError: true, response: { data: { message: 'Treatment record was not found.' } },
     }))
-    render(<DoctorMedicalRecordsPage />)
+    render(<MemoryRouter><DoctorMedicalRecordsPage /></MemoryRouter>)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Write medical report' }))
     fireEvent.change(screen.getByLabelText('Reasons for treatment'), { target: { value: 'Rest' } })
@@ -49,5 +50,18 @@ describe('DoctorMedicalRecordsPage medical report', () => {
 
     expect(await screen.findByText('Treatment record was not found.')).toBeTruthy()
     expect(screen.getByRole('dialog')).toBeTruthy()
+  })
+
+  it('puts a requested visit first with its due date and opens it from the home page link', async () => {
+    const requested: Treatment = { ...visit, id: 'treatment-2', patientName: 'Ben Tan',
+      medicalReportRequestedAt: '2026-11-19T02:00:00Z', medicalReportDueAt: '2099-12-03T02:00:00Z' }
+    apiMocks.get.mockResolvedValue({ data: [visit, requested] })
+    render(<MemoryRouter initialEntries={['/doctor/medical-records?report=treatment-2']}><DoctorMedicalRecordsPage /></MemoryRouter>)
+
+    expect(await screen.findByRole('dialog')).toBeTruthy()
+    const rows = screen.getAllByRole('article')
+    expect(rows[0].textContent).toContain('Ben Tan')
+    expect(rows[0].textContent).toContain('Report requested · Due by')
+    expect(screen.getByRole('button', { name: 'Write report' }).className).toBe('primary')
   })
 })

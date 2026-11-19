@@ -9,6 +9,8 @@ const apiMocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 
 vi.mock('./api', () => ({ api: apiMocks }))
 vi.mock('./DoctorLayout', () => ({ DoctorLayout: ({ children }: { children: ReactNode }) => children }))
+// The waiting-report card has its own tests; here the page talks only to the queue endpoint.
+vi.mock('./reportRequests', async original => ({ ...await original<typeof import('./reportRequests')>(), useReportRequests: () => [] }))
 
 const waitingPatient: QueueAppointment = {
   id: 'appointment-1',

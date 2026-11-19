@@ -91,6 +91,23 @@ public class InvoiceService {
         return new CheckoutResponse(session.url());
     }
 
+    /** CLI-142: the patient asks the treating doctor for this visit's medical report, once, after paying. */
+    @Transactional
+    public InvoiceResponse requestMedicalReport(ClinicPrincipal principal, UUID invoiceId) {
+        Invoice invoice = ownInvoice(principal, invoiceId);
+        Treatment treatment = invoice.getTreatment();
+        if (!invoice.isPaid())
+            throw new ApiException(HttpStatus.CONFLICT, "Pay this bill before asking for the medical report.");
+        if (treatment.getMedicalReport() != null)
+            throw new ApiException(HttpStatus.CONFLICT, "The medical report is already ready.");
+        if (treatment.getMedicalReportRequestedAt() != null)
+            throw new ApiException(HttpStatus.CONFLICT, "You have already asked for this medical report.");
+        if (!InvoiceResponse.treatingDoctorActive(treatment))
+            throw new ApiException(HttpStatus.CONFLICT, "Please contact the clinic for this report.");
+        treatment.requestMedicalReport(Instant.now());
+        return InvoiceResponse.from(invoice);
+    }
+
     private Invoice ownInvoice(ClinicPrincipal principal, UUID invoiceId) {
         return invoices.findPatientInvoice(invoiceId, principal.uid())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Invoice was not found."));

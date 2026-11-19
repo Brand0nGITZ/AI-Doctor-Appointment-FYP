@@ -50,6 +50,10 @@ String? appointmentUpdateId(Map<String, dynamic> data) =>
 bool isMedicationReminder(Map<String, dynamic> data) =>
     data['type'] == 'MEDICATION_REMINDER';
 
+/// The doctor wrote the medical report the patient asked for (CLI-142).
+bool isMedicalReportReady(Map<String, dynamic> data) =>
+    data['type'] == 'MEDICAL_REPORT_READY';
+
 /// Registers this phone with the backend for Firebase Cloud Messaging and
 /// routes reminders the patient receives or taps.
 class PushNotificationService {

@@ -61,6 +61,31 @@ class InvoiceServiceTest {
     }
 
     @Test
+    void patientAsksForTheMedicalReportOnceAfterPaying() {
+        var unpaid = assertThrows(ApiException.class, () -> service.requestMedicalReport(patient, invoice.getId()));
+        assertEquals("Pay this bill before asking for the medical report.", unpaid.getMessage());
+
+        invoice.markPaidAtCounter(adminUser, java.time.Instant.now());
+        var sent = service.requestMedicalReport(patient, invoice.getId());
+        assertNotNull(sent.medicalReportRequestedAt());
+        assertEquals(sent.medicalReportRequestedAt().plus(java.time.Duration.ofDays(14)), sent.medicalReportDueAt());
+        assertEquals("+6012", sent.clinicPhone());
+
+        var again = assertThrows(ApiException.class, () -> service.requestMedicalReport(patient, invoice.getId()));
+        assertEquals("You have already asked for this medical report.", again.getMessage());
+    }
+
+    @Test
+    void noRequestGoesToADoctorWhoHasLeft() {
+        invoice.markPaidAtCounter(adminUser, java.time.Instant.now());
+        treatment.getDoctorStaff().getUser().setActive(false);
+
+        assertFalse(com.careLink.backend.dto.InvoiceResponse.from(invoice).treatingDoctorActive());
+        assertThrows(ApiException.class, () -> service.requestMedicalReport(patient, invoice.getId()));
+        assertNull(treatment.getMedicalReportRequestedAt());
+    }
+
+    @Test
     void invoiceCopiesTreatmentAmountsWithoutTax() {
         var created = service.createFor(treatment);
 

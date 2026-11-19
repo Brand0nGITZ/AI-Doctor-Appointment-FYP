@@ -13,7 +13,9 @@ public record InvoiceResponse(UUID id, String invoiceNumber, String clinicName, 
                               LocalDate visitDate, String diagnosis, List<LineItem> lineItems,
                               BigDecimal consultationFee, BigDecimal medicationSubtotal, BigDecimal totalAmount,
                               String currency, String status, String paymentMethod, Instant paidAt, String paidByName,
-                              Instant createdAt, boolean medicalReportReady) {
+                              Instant createdAt, boolean medicalReportReady,
+                              Instant medicalReportRequestedAt, Instant medicalReportDueAt,
+                              boolean treatingDoctorActive, String clinicPhone) {
 
     public record LineItem(String description, String detail, int quantity, BigDecimal unitPrice, BigDecimal lineTotal) {}
 
@@ -29,6 +31,12 @@ public record InvoiceResponse(UUID id, String invoiceNumber, String clinicName, 
                 lines, invoice.getConsultationFee(), invoice.getMedicationSubtotal(), invoice.getTotalAmount(),
                 invoice.getCurrency(), invoice.getStatus(), invoice.getPaymentMethod(), invoice.getPaidAt(),
                 invoice.getPaidBy() == null ? null : invoice.getPaidBy().getFullName(), invoice.getCreatedAt(),
-                treatment.getMedicalReport() != null);
+                treatment.getMedicalReport() != null, treatment.getMedicalReportRequestedAt(),
+                treatment.getMedicalReportDueAt(), treatingDoctorActive(treatment), invoice.getClinic().getPhone());
+    }
+
+    /** A request to a doctor who has left the clinic would reach nobody, so the app asks the patient to call instead. */
+    public static boolean treatingDoctorActive(Treatment treatment) {
+        return treatment.getDoctorStaff() != null && treatment.getDoctorStaff().getUser().isActive();
     }
 }

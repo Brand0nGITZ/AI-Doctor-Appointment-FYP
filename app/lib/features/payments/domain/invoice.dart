@@ -39,6 +39,10 @@ class Invoice {
     this.paymentMethod,
     this.paidAt,
     this.medicalReportReady = false,
+    this.medicalReportRequestedAt,
+    this.medicalReportDueAt,
+    this.treatingDoctorActive = true,
+    this.clinicPhone,
   });
 
   factory Invoice.fromJson(Map<String, dynamic> json) => Invoice(
@@ -61,7 +65,14 @@ class Invoice {
             ? null
             : DateTime.parse(json['paidAt'] as String).toLocal(),
         medicalReportReady: json['medicalReportReady'] as bool? ?? false,
+        medicalReportRequestedAt: _localTime(json['medicalReportRequestedAt']),
+        medicalReportDueAt: _localTime(json['medicalReportDueAt']),
+        treatingDoctorActive: json['treatingDoctorActive'] as bool? ?? true,
+        clinicPhone: json['clinicPhone'] as String?,
       );
+
+  static DateTime? _localTime(Object? value) =>
+      value == null ? null : DateTime.parse(value as String).toLocal();
 
   final String id;
   final String invoiceNumber;
@@ -80,7 +91,22 @@ class Invoice {
   /// The insurance claim also needs the doctor's medical report for the visit.
   final bool medicalReportReady;
 
+  /// When the patient asked the doctor for the report, and the doctor's
+  /// 14-day deadline (CLI-142). Null until they ask.
+  final DateTime? medicalReportRequestedAt;
+  final DateTime? medicalReportDueAt;
+
+  /// False once the treating doctor has left the clinic: nobody would get a
+  /// request, so the patient is asked to contact the clinic instead.
+  final bool treatingDoctorActive;
+  final String? clinicPhone;
+
   bool get isPaid => status == 'PAID';
+
+  bool medicalReportOverdue(DateTime now) =>
+      !medicalReportReady &&
+      medicalReportDueAt != null &&
+      now.isAfter(medicalReportDueAt!);
 
   String get paymentMethodLabel => switch (paymentMethod) {
         'STRIPE' => 'Paid online',

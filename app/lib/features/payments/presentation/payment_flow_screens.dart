@@ -27,6 +27,45 @@ class _InvoiceDetailsScreenState extends State<InvoiceDetailsScreen> {
   late final PaymentService _service = widget.service ?? PaymentService();
   late Future<Invoice> _invoice = _service.invoice(widget.invoiceId);
   bool _starting = false;
+  bool _requestingReport = false;
+
+  /// CLI-142: one request per visit, with no way to cancel it, so confirm.
+  Future<void> _requestReport(Invoice invoice) async {
+    final doctor = doctorDisplayName(invoice.doctorName);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Request medical report?'),
+        content: Text('Ask $doctor to write your medical report? '
+            'They have 14 days.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Send request'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _requestingReport = true);
+    try {
+      final updated = await _service.requestMedicalReport(invoice.id);
+      if (!mounted) return;
+      // A block body: an arrow here would hand setState the Future, which it refuses.
+      setState(() {
+        _invoice = Future.value(updated);
+      });
+      _showMessage('Request sent to $doctor.');
+    } catch (error) {
+      if (mounted) _showMessage(apiError(error));
+    } finally {
+      if (mounted) setState(() => _requestingReport = false);
+    }
+  }
 
   Future<void> _pay(Invoice invoice) async {
     setState(() => _starting = true);
@@ -52,6 +91,47 @@ class _InvoiceDetailsScreenState extends State<InvoiceDetailsScreen> {
     } finally {
       if (mounted) setState(() => _starting = false);
     }
+  }
+
+  /// What a paid bill without a medical report shows (CLI-142).
+  List<Widget> _medicalReportRequest(Invoice invoice) {
+    final phone = invoice.clinicPhone ?? 'the clinic';
+    final due = invoice.medicalReportDueAt;
+    if (invoice.medicalReportRequestedAt != null && due != null) {
+      return [
+        invoice.medicalReportOverdue(DateTime.now())
+            ? Text(
+                "Your doctor hasn't written the report by "
+                '${formatInvoiceDate(due)}. Please contact the clinic at $phone.',
+                style: _small.copyWith(color: AppTheme.redInk),
+              )
+            : Text(
+                'Report requested on '
+                '${formatInvoiceDate(invoice.medicalReportRequestedAt!)} · '
+                'due by ${formatInvoiceDate(due)}. '
+                'The insurance claim unlocks once the report is written.',
+                style: _small,
+              ),
+      ];
+    }
+    if (!invoice.treatingDoctorActive) {
+      return [
+        Text('Please contact the clinic for this report ($phone).',
+            style: _small),
+      ];
+    }
+    return [
+      CareLinkSecondaryButton(
+        label:
+            _requestingReport ? 'Sending request…' : 'Request medical report',
+        onPressed: _requestingReport ? null : () => _requestReport(invoice),
+      ),
+      Text(
+        'The medical report and the insurance claim unlock once your doctor '
+        'writes the report.',
+        style: _small,
+      ),
+    ];
   }
 
   void _showMessage(String message) => ScaffoldMessenger.of(context)
@@ -112,11 +192,7 @@ class _InvoiceDetailsScreenState extends State<InvoiceDetailsScreen> {
               child: _ChargeBreakdown(invoice),
             ),
             if (invoice.isPaid && !invoice.medicalReportReady)
-              Text(
-                "Your doctor hasn't written the medical report yet. "
-                'The report and the insurance claim unlock once they do.',
-                style: _small,
-              ),
+              ..._medicalReportRequest(invoice),
             if (invoice.isPaid && invoice.medicalReportReady) ...[
               CareLinkSecondaryButton(
                 label: 'View medical report',
@@ -698,6 +774,19 @@ class _PaymentPage extends StatelessWidget {
       ),
     );
   }
+}
+
+/// "SIAH MENG HOH" -> "Dr Siah Meng Hoh"; names already titled stay as they are.
+String doctorDisplayName(String name) {
+  final trimmed = name.trim();
+  if (RegExp(r'^dr\.?\s', caseSensitive: false).hasMatch(trimmed)) {
+    return trimmed;
+  }
+  final words = trimmed == trimmed.toUpperCase()
+      ? trimmed.split(RegExp(r'\s+')).map((word) =>
+          word.isEmpty ? word : word[0] + word.substring(1).toLowerCase())
+      : [trimmed];
+  return 'Dr ${words.join(' ')}';
 }
 
 TextStyle get _title => AppType.text(

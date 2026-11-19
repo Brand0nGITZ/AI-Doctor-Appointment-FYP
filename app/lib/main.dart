@@ -76,7 +76,8 @@ class _MyAppState extends State<MyApp> {
     final opensAppointment =
         AppointmentReminderDetails.fromData(message.data) != null ||
             appointmentUpdateId(message.data) != null ||
-            isMedicationReminder(message.data);
+            isMedicationReminder(message.data) ||
+            isMedicalReportReady(message.data);
     _alerts.show(ForegroundAlert(
       title: title,
       body: message.notification?.body ?? '',
@@ -87,6 +88,10 @@ class _MyAppState extends State<MyApp> {
   void _openReminder(RemoteMessage message) {
     if (isMedicationReminder(message.data)) {
       _router.push('/reminders/medicine');
+      return;
+    }
+    if (isMedicalReportReady(message.data)) {
+      _router.push('/payments');
       return;
     }
     final appointmentId = appointmentUpdateId(message.data);

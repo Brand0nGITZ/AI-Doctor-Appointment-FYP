@@ -27,7 +27,8 @@ class TreatmentServiceTest {
     ClinicStaffRepository staff = mock(ClinicStaffRepository.class);
     AppointmentRepository appointments = mock(AppointmentRepository.class);
     InvoiceService invoices = mock(InvoiceService.class);
-    TreatmentService service = new TreatmentService(treatments, staff, appointments, invoices);
+    org.springframework.context.ApplicationEventPublisher events = mock(org.springframework.context.ApplicationEventPublisher.class);
+    TreatmentService service = new TreatmentService(treatments, staff, appointments, invoices, events);
     ClinicPrincipal principal = new ClinicPrincipal("uid", "clinic@example.com");
     AppUser user = new AppUser("uid", "doctor@example.com", "Dr. Daniel Lee", "+6012");
     Clinic clinic = new Clinic("Clinic", "REG-TX", "+6012", "clinic@example.com", "Address", "City", "State", "50000",
@@ -134,6 +135,35 @@ class TreatmentServiceTest {
         assertEquals("Dengue fever", edited.medicalReport().diagnosis());
         assertEquals("Monitor platelets", edited.medicalReport().treatmentReasons());
         assertSame(firstReport, saved.getMedicalReport());
+    }
+
+    @Test
+    void requestedReportWaitsForTheDoctorUntilWrittenAndThenTellsThePatientOnce() {
+        PatientRecord account = mock(PatientRecord.class);
+        when(account.getId()).thenReturn(7L);
+        appointment.getPatient().linkPatientRecord(account);
+        TreatmentResponse created = service.create(principal, request(List.of()));
+        Treatment saved = savedTreatment();
+        when(treatments.findByIdAndClinicIdAndDoctorStaffId(created.id(), clinic.getId(), doctor.getId()))
+                .thenReturn(Optional.of(saved));
+        when(treatments.findByClinicIdAndDoctorStaffIdOrderByVisitDateDescCreatedAtDesc(clinic.getId(), doctor.getId()))
+                .thenReturn(List.of(saved));
+        java.time.Instant asked = java.time.Instant.parse("2026-11-19T02:00:00Z");
+        saved.requestMedicalReport(asked);
+
+        var waiting = service.waitingReportRequests(principal);
+        assertEquals(1, waiting.size());
+        assertEquals(java.time.Instant.parse("2026-12-03T02:00:00Z"), waiting.get(0).medicalReportDueAt());
+
+        var report = new TreatmentMedicalReportRequest("Cough", "Flu", "Rest");
+        service.writeMedicalReport(principal, created.id(), report);
+        service.writeMedicalReport(principal, created.id(), report);
+
+        assertTrue(service.waitingReportRequests(principal).isEmpty());
+        var alert = org.mockito.ArgumentCaptor.forClass(AppointmentDecisionAlerts.Alert.class);
+        verify(events, org.mockito.Mockito.times(1)).publishEvent(alert.capture());
+        assertEquals(7L, alert.getValue().patientRecordId());
+        assertEquals("Medical report ready", alert.getValue().title());
     }
 
     @Test

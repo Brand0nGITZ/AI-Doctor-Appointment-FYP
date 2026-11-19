@@ -118,6 +118,8 @@ export interface Treatment {
   diagnosis: string; clinicalNotes?: string; consultationFee: number; medicationSubtotal: number;
   totalAmount: number; status: 'COMPLETED'; prescriptions: PrescriptionItem[];
   medicalReport?: TreatmentMedicalReport | null;
+  /** Set when the patient asked for the medical report (CLI-142); the doctor has until the due time. */
+  medicalReportRequestedAt?: string | null; medicalReportDueAt?: string | null;
 }
 export interface TreatmentMedicalReport { symptoms: string; diagnosis: string; treatmentReasons: string; updatedAt: string }
 export interface PrescriptionInput { medicationCode: string; dosage: string; quantity: number }

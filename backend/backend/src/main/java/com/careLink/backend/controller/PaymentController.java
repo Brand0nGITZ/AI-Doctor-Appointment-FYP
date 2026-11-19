@@ -43,6 +43,12 @@ public class PaymentController {
         return service.startCheckout(principal, invoiceId, baseUrl);
     }
 
+    /** Asks the treating doctor for this paid visit's medical report (CLI-142). */
+    @PostMapping("/api/v1/payments/invoices/{invoiceId}/medical-report-request")
+    InvoiceResponse requestMedicalReport(@AuthenticationPrincipal ClinicPrincipal principal, @PathVariable UUID invoiceId) {
+        return service.requestMedicalReport(principal, invoiceId);
+    }
+
     /** Both documents unlock once the invoice is paid and the doctor has written the medical report. */
     @GetMapping("/api/v1/payments/invoices/{invoiceId}/insurance-claim")
     ResponseEntity<byte[]> insuranceClaim(@AuthenticationPrincipal ClinicPrincipal principal, @PathVariable UUID invoiceId) {

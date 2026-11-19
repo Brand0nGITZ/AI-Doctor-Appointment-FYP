@@ -98,8 +98,68 @@ void main() {
 
     expect(find.text('View medical report'), findsNothing);
     expect(find.text('View insurance claim'), findsNothing);
-    expect(find.textContaining("Your doctor hasn't written the medical report"),
+    expect(find.text('Request medical report'), findsOneWidget);
+  });
+
+  testWidgets('patient asks the doctor for the report after confirming',
+      (tester) async {
+    final service =
+        FakePaymentService([testInvoice(paid: true, reportReady: false)]);
+    await tester.pumpWidget(
+        _app(InvoiceDetailsScreen(invoiceId: 'inv-1', service: service)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Request medical report'));
+    await tester.pumpAndSettle();
+    expect(
+        find.text(
+            'Ask Dr. Lee to write your medical report? They have 14 days.'),
         findsOneWidget);
+    await tester.tap(find.text('Send request'));
+    await tester.pumpAndSettle();
+
+    expect(service.reportRequests, 1);
+    expect(find.text('Request sent to Dr. Lee.'), findsOneWidget);
+    expect(find.text('Request medical report'), findsNothing);
+    expect(
+        find.textContaining('Report requested on 19 Nov 2026'), findsOneWidget);
+    expect(find.textContaining('due by 3 Dec 2026'), findsOneWidget);
+  });
+
+  testWidgets('overdue request asks the patient to call the clinic',
+      (tester) async {
+    final service = FakePaymentService([
+      testInvoice(
+          paid: true,
+          reportReady: false,
+          reportRequestedAt: '2026-01-01T02:00:00Z',
+          reportDueAt: '2026-01-15T02:00:00Z')
+    ]);
+    await tester.pumpWidget(
+        _app(InvoiceDetailsScreen(invoiceId: 'inv-1', service: service)));
+    await tester.pumpAndSettle();
+
+    expect(
+        find.text("Your doctor hasn't written the report by 15 Jan 2026. "
+            'Please contact the clinic at 03-1234 5678.'),
+        findsOneWidget);
+  });
+
+  testWidgets('no request goes to a doctor who has left', (tester) async {
+    final service = FakePaymentService(
+        [testInvoice(paid: true, reportReady: false, doctorActive: false)]);
+    await tester.pumpWidget(
+        _app(InvoiceDetailsScreen(invoiceId: 'inv-1', service: service)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Request medical report'), findsNothing);
+    expect(find.textContaining('Please contact the clinic for this report'),
+        findsOneWidget);
+  });
+
+  test('doctor names in capitals read naturally', () {
+    expect(doctorDisplayName('SIAH MENG HOH'), 'Dr Siah Meng Hoh');
+    expect(doctorDisplayName('Dr. Aisha Rahman'), 'Dr. Aisha Rahman');
   });
 
   testWidgets('bills screen loads again after Try again', (tester) async {
