@@ -73,6 +73,8 @@ public class InsuranceClaimService {
     public PdfFile claimFor(ClinicPrincipal principal, UUID invoiceId) {
         Invoice invoice = paidInvoiceWithReport(principal, invoiceId, "The insurance claim",
                 " The claim unlocks once they do.");
+        if (!invoice.isInsuranceClaimable())
+            throw new ApiException(HttpStatus.CONFLICT, "Insurance claims are for bills of RM 100 or more.");
         return new PdfFile("insurance-claim-" + invoice.getInvoiceNumber() + ".pdf", renderClaim(invoice));
     }
 

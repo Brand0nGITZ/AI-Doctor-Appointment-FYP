@@ -65,10 +65,13 @@ class InvoiceServiceTest {
         var unpaid = assertThrows(ApiException.class, () -> service.requestMedicalReport(patient, invoice.getId()));
         assertEquals("Pay this bill before asking for the medical report.", unpaid.getMessage());
 
+        treatment.update("PT-1", "Aisha Lim", "Dr. Lee", LocalDate.of(2026, 9, 6), "Viral fever", null,
+                new BigDecimal("100.00"), BigDecimal.ZERO, List.of());
+        invoice.syncAmounts();
         invoice.markPaidAtCounter(adminUser, java.time.Instant.now());
         var sent = service.requestMedicalReport(patient, invoice.getId());
         assertNotNull(sent.medicalReportRequestedAt());
-        assertEquals(sent.medicalReportRequestedAt().plus(java.time.Duration.ofDays(14)), sent.medicalReportDueAt());
+        assertEquals(sent.medicalReportRequestedAt().plus(java.time.Duration.ofDays(7)), sent.medicalReportDueAt());
         assertEquals("+6012", sent.clinicPhone());
 
         var again = assertThrows(ApiException.class, () -> service.requestMedicalReport(patient, invoice.getId()));
@@ -76,12 +79,25 @@ class InvoiceServiceTest {
     }
 
     @Test
+    void billsUnderRm100CannotAskForAReport() {
+        invoice.markPaidAtCounter(adminUser, java.time.Instant.now());
+
+        var small = assertThrows(ApiException.class, () -> service.requestMedicalReport(patient, invoice.getId()));
+        assertEquals("Medical reports can be requested for bills of RM 100 or more.", small.getMessage());
+        assertNull(treatment.getMedicalReportRequestedAt());
+    }
+
+    @Test
     void noRequestGoesToADoctorWhoHasLeft() {
+        treatment.update("PT-1", "Aisha Lim", "Dr. Lee", LocalDate.of(2026, 9, 6), "Viral fever", null,
+                new BigDecimal("100.00"), BigDecimal.ZERO, List.of());
+        invoice.syncAmounts();
         invoice.markPaidAtCounter(adminUser, java.time.Instant.now());
         treatment.getDoctorStaff().getUser().setActive(false);
 
         assertFalse(com.careLink.backend.dto.InvoiceResponse.from(invoice).treatingDoctorActive());
-        assertThrows(ApiException.class, () -> service.requestMedicalReport(patient, invoice.getId()));
+        var left = assertThrows(ApiException.class, () -> service.requestMedicalReport(patient, invoice.getId()));
+        assertEquals("Please contact the clinic for this report.", left.getMessage());
         assertNull(treatment.getMedicalReportRequestedAt());
     }
 

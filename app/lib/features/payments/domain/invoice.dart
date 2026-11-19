@@ -92,7 +92,7 @@ class Invoice {
   final bool medicalReportReady;
 
   /// When the patient asked the doctor for the report, and the doctor's
-  /// 14-day deadline (CLI-142). Null until they ask.
+  /// 7-day deadline (CLI-142). Null until they ask.
   final DateTime? medicalReportRequestedAt;
   final DateTime? medicalReportDueAt;
 
@@ -102,6 +102,11 @@ class Invoice {
   final String? clinicPhone;
 
   bool get isPaid => status == 'PAID';
+
+  /// Same rule as the backend's Invoice.isInsuranceClaimable: CareLink can't
+  /// tell which visits an insurer covers, so bills of RM 100 or more are
+  /// taken as claimable. Only those can request a report or show a claim.
+  bool get insuranceClaimable => totalAmount >= 100;
 
   bool medicalReportOverdue(DateTime now) =>
       !medicalReportReady &&

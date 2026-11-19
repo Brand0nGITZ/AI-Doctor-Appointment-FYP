@@ -75,7 +75,7 @@ void main() {
   });
 
   testWidgets('paid invoice has no pay button', (tester) async {
-    final service = FakePaymentService([testInvoice(paid: true)]);
+    final service = FakePaymentService([testInvoice(paid: true, total: 120)]);
 
     await tester.pumpWidget(
         _app(InvoiceDetailsScreen(invoiceId: 'inv-1', service: service)));
@@ -89,8 +89,8 @@ void main() {
 
   testWidgets('paid invoice waits for the doctor medical report',
       (tester) async {
-    final service =
-        FakePaymentService([testInvoice(paid: true, reportReady: false)]);
+    final service = FakePaymentService(
+        [testInvoice(paid: true, total: 120, reportReady: false)]);
 
     await tester.pumpWidget(
         _app(InvoiceDetailsScreen(invoiceId: 'inv-1', service: service)));
@@ -103,8 +103,8 @@ void main() {
 
   testWidgets('patient asks the doctor for the report after confirming',
       (tester) async {
-    final service =
-        FakePaymentService([testInvoice(paid: true, reportReady: false)]);
+    final service = FakePaymentService(
+        [testInvoice(paid: true, total: 120, reportReady: false)]);
     await tester.pumpWidget(
         _app(InvoiceDetailsScreen(invoiceId: 'inv-1', service: service)));
     await tester.pumpAndSettle();
@@ -113,7 +113,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
         find.text(
-            'Ask Dr. Lee to write your medical report? They have 14 days.'),
+            'Ask Dr. Lee to write your medical report? They have 7 days.'),
         findsOneWidget);
     await tester.tap(find.text('Send request'));
     await tester.pumpAndSettle();
@@ -123,7 +123,7 @@ void main() {
     expect(find.text('Request medical report'), findsNothing);
     expect(
         find.textContaining('Report requested on 19 Nov 2026'), findsOneWidget);
-    expect(find.textContaining('due by 3 Dec 2026'), findsOneWidget);
+    expect(find.textContaining('due by 26 Nov 2026'), findsOneWidget);
   });
 
   testWidgets('overdue request asks the patient to call the clinic',
@@ -131,6 +131,7 @@ void main() {
     final service = FakePaymentService([
       testInvoice(
           paid: true,
+          total: 120,
           reportReady: false,
           reportRequestedAt: '2026-01-01T02:00:00Z',
           reportDueAt: '2026-01-15T02:00:00Z')
@@ -146,8 +147,10 @@ void main() {
   });
 
   testWidgets('no request goes to a doctor who has left', (tester) async {
-    final service = FakePaymentService(
-        [testInvoice(paid: true, reportReady: false, doctorActive: false)]);
+    final service = FakePaymentService([
+      testInvoice(
+          paid: true, total: 120, reportReady: false, doctorActive: false)
+    ]);
     await tester.pumpWidget(
         _app(InvoiceDetailsScreen(invoiceId: 'inv-1', service: service)));
     await tester.pumpAndSettle();
@@ -155,6 +158,29 @@ void main() {
     expect(find.text('Request medical report'), findsNothing);
     expect(find.textContaining('Please contact the clinic for this report'),
         findsOneWidget);
+  });
+
+  testWidgets('bills under RM 100 grey out the claim and cannot request',
+      (tester) async {
+    final service = FakePaymentService([
+      testInvoice(id: 'a', paid: true, total: 99.9, reportReady: false),
+      testInvoice(id: 'b', paid: true, total: 59),
+    ]);
+    await tester.pumpWidget(
+        _app(InvoiceDetailsScreen(invoiceId: 'a', service: service)));
+    await tester.pumpAndSettle();
+    expect(find.text('Request medical report'), findsNothing);
+    expect(find.text('Insurance claims are for bills of RM 100 or more.'),
+        findsOneWidget);
+
+    await tester.pumpWidget(_app(InvoiceDetailsScreen(
+        key: const ValueKey('b'), invoiceId: 'b', service: service)));
+    await tester.pumpAndSettle();
+    expect(find.text('View medical report'), findsOneWidget);
+    final claim = tester.widget<OutlinedButton>(find.ancestor(
+        of: find.text('View insurance claim'),
+        matching: find.byType(OutlinedButton)));
+    expect(claim.onPressed, isNull);
   });
 
   test('doctor names in capitals read naturally', () {

@@ -92,6 +92,11 @@ public class Invoice {
 
     public boolean isPaid() { return PAID.equals(status); }
 
+    /** CareLink can't tell which visits an insurer covers, so bills of RM 100 or more are taken as claimable. */
+    public static final BigDecimal CLAIM_MINIMUM = new BigDecimal("100");
+
+    public boolean isInsuranceClaimable() { return totalAmount.compareTo(CLAIM_MINIMUM) >= 0; }
+
     /** Amount in the currency's smallest unit (sen), as Stripe expects. */
     public long amountInSen() { return totalAmount.movePointRight(2).longValueExact(); }
 

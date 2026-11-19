@@ -37,7 +37,7 @@ class _InvoiceDetailsScreenState extends State<InvoiceDetailsScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Request medical report?'),
         content: Text('Ask $doctor to write your medical report? '
-            'They have 14 days.'),
+            'They have 7 days.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -114,6 +114,7 @@ class _InvoiceDetailsScreenState extends State<InvoiceDetailsScreen> {
               ),
       ];
     }
+    if (!invoice.insuranceClaimable) return const [];
     if (!invoice.treatingDoctorActive) {
       return [
         Text('Please contact the clinic for this report ($phone).',
@@ -199,12 +200,21 @@ class _InvoiceDetailsScreenState extends State<InvoiceDetailsScreen> {
                 onPressed: () =>
                     context.push('/payments/invoice/report', extra: invoice),
               ),
-              CareLinkSecondaryButton(
-                label: 'View insurance claim',
-                onPressed: () =>
-                    context.push('/payments/invoice/claim', extra: invoice),
-              ),
-              Text(InvoiceDocument.insuranceClaim.note!, style: _small),
+              if (invoice.insuranceClaimable) ...[
+                CareLinkSecondaryButton(
+                  label: 'View insurance claim',
+                  onPressed: () =>
+                      context.push('/payments/invoice/claim', extra: invoice),
+                ),
+                Text(InvoiceDocument.insuranceClaim.note!, style: _small),
+              ],
+            ],
+            // Shown greyed out so the patient knows why there is no claim.
+            if (invoice.isPaid && !invoice.insuranceClaimable) ...[
+              const CareLinkSecondaryButton(
+                  label: 'View insurance claim', onPressed: null),
+              Text('Insurance claims are for bills of RM 100 or more.',
+                  style: _small),
             ],
           ],
         );

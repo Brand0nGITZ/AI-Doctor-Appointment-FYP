@@ -85,7 +85,7 @@ public class Treatment {
     }
 
     /** The doctor has this many days from the patient's request to write the report. */
-    public static final int MEDICAL_REPORT_DAYS = 14;
+    public static final int MEDICAL_REPORT_DAYS = 7;
 
     public void requestMedicalReport(Instant now) { medicalReportRequestedAt = now; }
     public Instant getMedicalReportRequestedAt() { return medicalReportRequestedAt; }

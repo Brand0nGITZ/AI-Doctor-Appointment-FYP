@@ -39,7 +39,7 @@ class InsuranceClaimServiceTest {
                 LocalTime.of(10, 0), LocalTime.of(10, 15), "ONLINE", "Fever", 1, null);
         Treatment treatment = new Treatment(clinic, doctor, appointment);
         treatment.update("PT-1", "Aisha Lim", "Dr. Lee", LocalDate.of(2026, 9, 6), "Viral fever", "Private note",
-                new BigDecimal("50.00"), new BigDecimal("9.00"),
+                new BigDecimal("100.00"), new BigDecimal("9.00"),
                 List.of(new TreatmentPrescription("PCM500", "Paracetamol 500 mg", "1 tablet twice daily", 18,
                         new BigDecimal("0.50"))));
         treatment.writeMedicalReport("Fever and body ache for 3 days, with a sore throat and dry cough. No breathing difficulty.",
@@ -62,7 +62,7 @@ class InsuranceClaimServiceTest {
         for (String expected : List.of("Aisha Lim", "900101-10-1234", "KL Family Clinic", "Dr. Lee",
                 "Medical report", "Fever and body ache for 3 days", "Viral fever with dehydration",
                 "Paracetamol for fever; fluids for dehydration", "No doctor's signature or clinic stamp is included.",
-                "Paracetamol 500 mg", "RM 59.00", invoice.getInvoiceNumber(), "Paid at clinic counter",
+                "Paracetamol 500 mg", "RM 109.00", invoice.getInvoiceNumber(), "Paid at clinic counter",
                 InsuranceClaimService.INSURER, "Not sent to any insurer"))
             assertTrue(text.contains(expected), expected);
         assertFalse(text.contains("Private note"));
@@ -80,7 +80,7 @@ class InsuranceClaimServiceTest {
                 "Fever and body ache for 3 days", "Viral fever with dehydration",
                 "Paracetamol for fever; fluids for dehydration", "No doctor's signature or clinic stamp is included."))
             assertTrue(text.contains(expected), expected);
-        for (String absent : List.of("Insurance", InsuranceClaimService.INSURER, "RM 59.00", "Private note"))
+        for (String absent : List.of("Insurance", InsuranceClaimService.INSURER, "RM 109.00", "Private note"))
             assertFalse(text.contains(absent), absent);
     }
 
@@ -112,6 +112,20 @@ class InsuranceClaimServiceTest {
         var error = assertThrows(ApiException.class, () -> service.claimFor(patient, waiting.getId()));
         assertEquals(HttpStatus.CONFLICT, error.getStatus());
         assertTrue(error.getMessage().contains("medical report"));
+    }
+
+    @Test
+    void billsUnderRm100HaveNoClaimButStillHaveTheReport() {
+        Invoice small = new Invoice(invoice.getTreatment());
+        invoice.getTreatment().update("PT-1", "Aisha Lim", "Dr. Lee", LocalDate.of(2026, 9, 6), "Viral fever", null,
+                new BigDecimal("99.99"), BigDecimal.ZERO, List.of());
+        small.syncAmounts();
+        small.markPaidAtCounter(staffUser, Instant.parse("2026-09-06T03:00:00Z"));
+        when(invoices.findPatientInvoice(small.getId(), "patient-uid")).thenReturn(Optional.of(small));
+
+        var error = assertThrows(ApiException.class, () -> service.claimFor(patient, small.getId()));
+        assertEquals("Insurance claims are for bills of RM 100 or more.", error.getMessage());
+        assertNotNull(service.medicalReportFor(patient, small.getId()));
     }
 
     @Test

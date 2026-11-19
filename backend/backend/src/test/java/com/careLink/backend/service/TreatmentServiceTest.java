@@ -153,7 +153,7 @@ class TreatmentServiceTest {
 
         var waiting = service.waitingReportRequests(principal);
         assertEquals(1, waiting.size());
-        assertEquals(java.time.Instant.parse("2026-12-03T02:00:00Z"), waiting.get(0).medicalReportDueAt());
+        assertEquals(java.time.Instant.parse("2026-11-26T02:00:00Z"), waiting.get(0).medicalReportDueAt());
 
         var report = new TreatmentMedicalReportRequest("Cough", "Flu", "Rest");
         service.writeMedicalReport(principal, created.id(), report);

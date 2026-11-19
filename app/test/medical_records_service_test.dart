@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -74,6 +75,23 @@ void main() {
     );
 
     expect(apiError(error), contains('taking longer than expected'));
+  });
+
+  test('a refused PDF download shows the backend message', () {
+    final request =
+        RequestOptions(path: '/api/v1/payments/invoices/a/insurance-claim');
+    final error = DioException(
+      requestOptions: request,
+      response: Response(
+        requestOptions: request,
+        statusCode: 409,
+        data: utf8.encode(
+            '{"message":"Insurance claims are for bills of RM 100 or more."}'),
+      ),
+    );
+
+    expect(
+        apiError(error), 'Insurance claims are for bills of RM 100 or more.');
   });
 
   test('manual OCR corrections are sent to the value review endpoint',

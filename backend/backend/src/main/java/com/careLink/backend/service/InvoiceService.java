@@ -98,6 +98,8 @@ public class InvoiceService {
         Treatment treatment = invoice.getTreatment();
         if (!invoice.isPaid())
             throw new ApiException(HttpStatus.CONFLICT, "Pay this bill before asking for the medical report.");
+        if (!invoice.isInsuranceClaimable())
+            throw new ApiException(HttpStatus.CONFLICT, "Medical reports can be requested for bills of RM 100 or more.");
         if (treatment.getMedicalReport() != null)
             throw new ApiException(HttpStatus.CONFLICT, "The medical report is already ready.");
         if (treatment.getMedicalReportRequestedAt() != null)

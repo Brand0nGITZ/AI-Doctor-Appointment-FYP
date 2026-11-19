@@ -83,10 +83,11 @@ class FakePaymentService implements PaymentService {
     reportRequests++;
     final requested = testInvoice(
         id: invoiceId,
+        total: all.firstWhere((item) => item.id == invoiceId).totalAmount,
         paid: true,
         reportReady: false,
         reportRequestedAt: '2026-11-19T02:00:00Z',
-        reportDueAt: '2026-12-03T02:00:00Z');
+        reportDueAt: '2026-11-26T02:00:00Z');
     all = [for (final item in all) item.id == invoiceId ? requested : item];
     return requested;
   }

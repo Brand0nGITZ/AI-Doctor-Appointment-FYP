@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
@@ -33,7 +35,13 @@ String apiError(Object error) {
         error.type == DioExceptionType.sendTimeout) {
       return 'The server is taking longer than expected. Please wait, then check whether the request completed before trying again.';
     }
-    final data = error.response?.data;
+    var data = error.response?.data;
+    // PDF downloads ask for bytes, so the backend's JSON error arrives as bytes.
+    if (data is List<int>) {
+      try {
+        data = jsonDecode(utf8.decode(data));
+      } catch (_) {}
+    }
     if (data is Map && data['message'] is String) {
       return data['message'] as String;
     }
