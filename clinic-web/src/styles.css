@@ -949,6 +949,8 @@ form { display: grid; gap: 18px; }
 .treatment-records article.report-requested { border: 2px solid #9fcfc6; background: #f3faf8; }
 .treatment-records article.report-requested.soon { border-color: #d9a441; background: #fff8e8; }
 .treatment-records article.report-requested.overdue { border-color: #e8a9ad; background: #fff7f7; }
+.treatment-records article.highlighted { outline: 3px solid #00756c; outline-offset: 2px; }
+.clinic-notification-link { width: max-content; margin-top: 4px; color: #005e57; font-size: 13px; font-weight: 700; }
 .report-badge { width: max-content; max-width: 100%; margin-top: 4px; padding: 3px 8px; border-radius: 999px; color: #005e57; background: #e3f1ee; font-size: 12px; font-style: normal; font-weight: 700; }
 .report-requested.soon .report-badge { color: #8a5a00; background: #fff1d6; }
 .report-requested.overdue .report-badge { color: #b4232c; background: #fbecec; }

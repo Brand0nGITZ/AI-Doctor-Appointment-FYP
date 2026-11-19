@@ -25,6 +25,8 @@ export function DoctorMedicalRecordsPage() {
   const [reporting, setReporting] = useState<Treatment | null>(null)
   const [searchParams, setSearchParams] = useSearchParams()
   const openReportFor = searchParams.get('report')
+  const showVisit = searchParams.get('visit')
+  const [highlighted, setHighlighted] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
@@ -47,14 +49,23 @@ export function DoctorMedicalRecordsPage() {
     setSearchParams({}, { replace: true })
   }, [openReportFor, records, setSearchParams])
 
+  // "Show visit" on a report alert: the same patient can have several visits, so mark the one the alert meant.
+  useEffect(() => {
+    if (!showVisit || records.length === 0) return
+    setHighlighted(showVisit)
+    document.getElementById(`visit-${showVisit}`)?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+    setSearchParams({}, { replace: true })
+  }, [showVisit, records, setSearchParams])
+
   return <DoctorLayout><section className="treatment-page">
     <header className="treatment-header"><div><span className="eyebrow">Doctor medical records</span><h1>Medical prescriptions</h1><p>Only consultations and prescriptions completed under your doctor account are shown.</p></div></header>
     {error ? <div className="alert error treatment-alert">{error}</div> : null}
     {loading ? <div className="treatment-loading"><span className="slot-loader" />Loading medical records…</div>
       : records.length === 0 ? <section className="records-section records-empty"><span>Rx</span><h3>No completed prescriptions yet</h3><p>Completed consultations will appear here automatically.</p></section>
       : <section className="records-section"><div className="records-heading"><div><span className="eyebrow">Your completed consultations</span><h2>Prescription history</h2></div><strong>{records.length} record{records.length === 1 ? '' : 's'}</strong></div>
-        <div className="treatment-records">{requestsFirst(records).map(record => <article key={record.id}
-          className={waiting(record) ? `report-requested ${reportUrgency(record)}` : undefined}>
+        <div className="treatment-records">{requestsFirst(records).map(record => <article key={record.id} id={`visit-${record.id}`}
+          className={[waiting(record) ? `report-requested ${reportUrgency(record)}` : '', record.id === highlighted ? 'highlighted' : ''].join(' ').trim() || undefined}
+          aria-current={record.id === highlighted ? 'true' : undefined}>
           <div className="record-patient"><span>{record.patientName.split(' ').map(part => part[0]).join('')}</span><div><strong>{record.patientName}</strong><small>{record.patientReference} · {record.visitDate}</small>
             {waiting(record) ? <em className="report-badge">Report requested · {reportDueLabel(record)}</em> : null}</div></div>
           <div><small>Diagnosis</small><strong>{record.diagnosis}</strong><span>{record.clinicalNotes || 'No clinical notes'}</span></div>

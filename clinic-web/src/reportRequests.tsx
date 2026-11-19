@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from './api'
 import type { Treatment } from './types'
 
@@ -58,6 +59,8 @@ export function reportUrgency(request: Pick<Treatment, 'medicalReportDueAt'>, no
   if (now > due) return 'overdue'
   return due - now <= DUE_SOON_DAYS * DAY_MS ? 'soon' : 'normal'
 }
+
+const money = new Intl.NumberFormat('en-MY', { style: 'currency', currency: 'MYR' })
 
 const shortDate = (value?: string | null) =>
   value ? new Date(value).toLocaleDateString('en-MY', { day: 'numeric', month: 'short', year: 'numeric' }) : ''
@@ -136,8 +139,11 @@ export function DoctorReportAlerts({ owner }: { owner: string }) {
       <div className="clinic-notification-copy">
         <span>Medical report</span>
         <strong>{alert.kind === 'new' ? 'New report request' : alert.kind === 'soon' ? 'Report due soon' : 'Report overdue'}</strong>
-        <p>{alert.request.patientName} asked for the medical report for their visit on {shortDate(alert.request.visitDate)}.</p>
+        {/* A patient can have several visits on one day, so the alert names the visit and links to it. */}
+        <p>{alert.request.patientName} ({alert.request.patientReference}) asked for the medical report for their visit on {shortDate(alert.request.visitDate)}: {alert.request.diagnosis}, {money.format(Number(alert.request.totalAmount))}.</p>
         <small>{reportDueLabel(alert.request)}</small>
+        <Link className="clinic-notification-link" to={`/doctor/medical-records?visit=${alert.request.id}`}
+          onClick={() => showAlerts(visible.filter(item => item.id !== alert.id))}>Show visit</Link>
       </div>
       <button type="button" onClick={() => showAlerts(visible.filter(item => item.id !== alert.id))}
         aria-label={`Dismiss report alert for ${alert.request.patientName}`}>×</button>

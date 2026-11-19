@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { vi } from 'vitest'
 import { DoctorMedicalRecordsPage } from './DoctorMedicalRecordsPage'
+import { DoctorReportAlerts } from './reportRequests'
 import type { Treatment } from './types'
 
 const apiMocks = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }))
@@ -63,5 +64,24 @@ describe('DoctorMedicalRecordsPage medical report', () => {
     expect(rows[0].textContent).toContain('Ben Tan')
     expect(rows[0].textContent).toContain('Report requested · Due by')
     expect(screen.getByRole('button', { name: 'Write report' }).className).toBe('primary')
+  })
+
+  it('the report alert names the visit, and Show visit marks that one of two same-day visits', async () => {
+    const sick: Treatment = { ...visit, id: 'treatment-3', diagnosis: 'Sick', totalAmount: 50.5,
+      medicalReportRequestedAt: '2026-11-19T02:00:00Z', medicalReportDueAt: new Date(Date.now() + 86_400_000).toISOString() }
+    const other: Treatment = { ...visit, id: 'treatment-4', diagnosis: 'Sprain', totalAmount: 68 }
+    apiMocks.get.mockImplementation((url: string) =>
+      Promise.resolve({ data: url.endsWith('/report-requests') ? [sick] : [sick, other] }))
+    render(<MemoryRouter initialEntries={['/doctor/dashboard']}>
+      <DoctorReportAlerts owner="doctor-1" />
+      <Routes><Route path="/doctor/dashboard" element={null} /><Route path="/doctor/medical-records" element={<DoctorMedicalRecordsPage />} /></Routes>
+    </MemoryRouter>)
+
+    const alert = await screen.findByRole('status')
+    expect(alert.textContent).toContain('Aisha Lim (P-001) asked for the medical report for their visit on 2 Nov 2026: Sick, RM')
+    fireEvent.click(screen.getByRole('link', { name: 'Show visit' }))
+
+    await waitFor(() => expect(document.querySelector('[aria-current="true"]')?.id).toBe('visit-treatment-3'))
+    expect(document.getElementById('visit-treatment-4')?.className || '').not.toContain('highlighted')
   })
 })
