@@ -2,6 +2,7 @@ package com.careLink.backend.auth;
 
 import java.time.DateTimeException;
 import java.time.LocalDate;
+import java.time.Period;
 
 /** Patient name, phone and IC rules. The app applies the same ones in patient_input_rules.dart. */
 final class PatientInputRules {
@@ -17,14 +18,24 @@ final class PatientInputRules {
         return name.trim().replaceAll(" +", " ");
     }
 
-    /** Expects the YYMMDD-SS-NNNN format. 2000 is a leap year, so 29 Feb 00 counts as a real date. */
-    static boolean hasRealBirthDate(String ic) {
+    static final int MINIMUM_AGE = 13;
+    static final String MINIMUM_AGE_MESSAGE = "You must be 13 or older to sign up for CareLink.";
+
+    /**
+     * The birth date in a YYMMDD-SS-NNNN IC, or null if it is not a real date. The IC gives only two digits of the
+     * year, so a year after this year's two digits is the 1900s (27 is 1927) and the rest the 2000s (07 is 2007).
+     */
+    static LocalDate birthDate(String ic, LocalDate today) {
+        int year = Integer.parseInt(ic.substring(0, 2));
         try {
-            LocalDate.of(2000 + Integer.parseInt(ic.substring(0, 2)),
+            return LocalDate.of((year > today.getYear() % 100 ? 1900 : 2000) + year,
                     Integer.parseInt(ic.substring(2, 4)), Integer.parseInt(ic.substring(4, 6)));
-            return true;
         } catch (DateTimeException exception) {
-            return false;
+            return null;
         }
+    }
+
+    static boolean oldEnough(LocalDate born, LocalDate today) {
+        return Period.between(born, today).getYears() >= MINIMUM_AGE;
     }
 }

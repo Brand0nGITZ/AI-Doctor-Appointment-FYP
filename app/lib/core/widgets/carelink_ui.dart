@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:patient_app/core/theme/theme.dart';
 
 class CareLinkTextField extends StatelessWidget {
@@ -17,6 +18,7 @@ class CareLinkTextField extends StatelessWidget {
     this.onFieldSubmitted,
     this.suffixIcon,
     this.isRequired = false,
+    this.inputFormatters,
   });
 
   final TextEditingController controller;
@@ -34,6 +36,7 @@ class CareLinkTextField extends StatelessWidget {
 
   /// Adds a red asterisk after the label for compulsory fields.
   final bool isRequired;
+  final List<TextInputFormatter>? inputFormatters;
 
   @override
   Widget build(BuildContext context) {
@@ -64,6 +67,7 @@ class CareLinkTextField extends StatelessWidget {
           controller: controller,
           validator: validator,
           keyboardType: keyboardType,
+          inputFormatters: inputFormatters,
           obscureText: obscureText,
           maxLength: maxLength,
           autofillHints: autofillHints,

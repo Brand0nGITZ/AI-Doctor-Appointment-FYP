@@ -5,6 +5,8 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpMethod;
@@ -32,16 +34,25 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Patient IC must use YYMMDD-SS-NNNN format, for example 070521-10-1234.");
         }
-        if (!PatientInputRules.hasRealBirthDate(input.identityNumber().trim())) {
+        String ic = input.identityNumber().trim();
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur"));
+        LocalDate born = PatientInputRules.birthDate(ic, today);
+        if (born == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Check the birth date in your IC number.");
         }
+        if (!PatientInputRules.oldEnough(born, today)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, PatientInputRules.MINIMUM_AGE_MESSAGE);
+        }
         var identity = tokenVerifier.verify(idToken);
-        releaseIcHeldTooLongWithoutVerifying(input.identityNumber().trim(), identity.uid());
+        releaseIcHeldTooLongWithoutVerifying(ic, identity.uid());
         var profile = object(gateway.request(HttpMethod.POST,
                 "/rest/v1/rpc/register_firebase_patient",
                 Map.of("p_firebase_uid", identity.uid(), "p_email", identity.email(),
                         "p_full_name", PatientInputRules.tidyName(input.fullName()), "p_phone", input.phone().trim(),
-                        "p_ic_number", input.identityNumber().trim())));
+                        "p_ic_number", ic)));
+        // The sign-up function stores only the IC. The birth date gives the AI symptom check the patient's age.
+        gateway.request(HttpMethod.PATCH, "/rest/v1/patients?ic_number=eq." + ic,
+                Map.of("date_of_birth", born.toString()));
         return Map.of("message", "Patient account created.", "user", profile);
     }
 

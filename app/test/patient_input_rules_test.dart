@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:patient_app/features/auth/domain/patient_input_rules.dart';
 
@@ -12,7 +13,15 @@ void main() {
     ]) {
       expect(nameError(name), isNull, reason: name);
     }
-    for (final name in ['', 'A', '12345', 'Ali2', '<script>', '陈大文', 'முத்து']) {
+    for (final name in [
+      '',
+      'A',
+      '12345',
+      'Ali2',
+      '<script>',
+      '陈大文',
+      'முத்து'
+    ]) {
       expect(nameError(name), isNotNull, reason: name);
     }
   });
@@ -63,5 +72,32 @@ void main() {
     ]) {
       expect(icError(ic), isNotNull, reason: ic);
     }
+  });
+
+  test('IC years after this year are the 1900s, and under 13 is refused', () {
+    final today = DateTime(2026, 11, 19);
+    expect(birthDateFromIc('270101-10-1234', today), DateTime(1927, 1, 1));
+    expect(birthDateFromIc('070521-10-1234', today), DateTime(2007, 5, 21));
+    expect(icError('131119-10-1234', today: today), isNull);
+    for (final ic in ['131120-10-1234', '200101-10-1234', '261231-10-1234']) {
+      expect(icError(ic, today: today),
+          'You must be 13 or older to sign up for CareLink',
+          reason: ic);
+    }
+  });
+
+  test('the IC field adds the dashes as the patient types', () {
+    String typed(String text) => IcNumberFormatter()
+        .formatEditUpdate(
+            TextEditingValue.empty,
+            TextEditingValue(
+                text: text,
+                selection: TextSelection.collapsed(offset: text.length)))
+        .text;
+    expect(typed('901212145678'), '901212-14-5678');
+    expect(typed('9012121'), '901212-1');
+    expect(typed('901212'), '901212');
+    expect(typed('901212-14-5678'), '901212-14-5678');
+    expect(typed('901212 14 5678 99'), '901212-14-5678');
   });
 }

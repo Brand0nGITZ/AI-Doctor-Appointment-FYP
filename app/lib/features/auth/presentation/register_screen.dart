@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:patient_app/core/theme/theme.dart';
 import 'package:patient_app/core/widgets/carelink_ui.dart';
@@ -81,6 +82,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     int maxLength = 120,
     bool secret = false,
     TextInputType? keyboardType,
+    List<TextInputFormatter>? inputFormatters,
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -104,6 +106,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               )
             : null,
         keyboardType: keyboardType,
+        inputFormatters: inputFormatters,
         textInputAction: secret ? TextInputAction.done : TextInputAction.next,
         autofillHints: key == 'email'
             ? const [AutofillHints.email]
@@ -189,6 +192,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         '901212-14-5678',
                         'Used to match clinic records securely.',
                         maxLength: 14,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [IcNumberFormatter()],
                       ),
                       _field(
                         'phone',

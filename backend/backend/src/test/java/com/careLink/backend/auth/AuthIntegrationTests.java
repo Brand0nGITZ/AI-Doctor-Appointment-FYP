@@ -22,6 +22,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.json.JsonMapper;
 
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -65,6 +66,28 @@ class AuthIntegrationTests {
         verify(gateway).request(eq(HttpMethod.POST), eq("/rest/v1/rpc/register_firebase_patient"),
                 argThat(body -> body.get("p_firebase_uid").equals("firebase-uid")
                         && body.get("p_email").equals("patient@example.com")));
+        verify(gateway).request(eq(HttpMethod.PATCH), eq("/rest/v1/patients?ic_number=eq.070521-10-1234"),
+                eq(Map.of("date_of_birth", "2007-05-21")));
+    }
+
+    @Test
+    void patientRegistrationRefusesUnder13() throws Exception {
+        var twelve = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kuala_Lumpur")).minusYears(12);
+        String ic = twelve.format(java.time.format.DateTimeFormatter.ofPattern("yyMMdd")) + "-10-1234";
+        register("Test Patient", "0123456789", ic)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(PatientInputRules.MINIMUM_AGE_MESSAGE));
+        verifyNoInteractions(gateway);
+    }
+
+    @Test
+    void icYearsAfterThisYearAreThe1900s() {
+        var today = java.time.LocalDate.of(2026, 11, 19);
+        assertEquals(java.time.LocalDate.of(1927, 1, 1), PatientInputRules.birthDate("270101-10-1234", today));
+        assertEquals(java.time.LocalDate.of(2007, 5, 21), PatientInputRules.birthDate("070521-10-1234", today));
+        assertTrue(PatientInputRules.oldEnough(PatientInputRules.birthDate("131119-10-1234", today), today));
+        assertFalse(PatientInputRules.oldEnough(PatientInputRules.birthDate("131120-10-1234", today), today));
+        assertFalse(PatientInputRules.oldEnough(PatientInputRules.birthDate("261231-10-1234", today), today));
     }
 
     @Test
