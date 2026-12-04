@@ -1,6 +1,7 @@
 # Local editor and tool state
 .idea/
 .vscode/
+.impeccable/
 *.iml
 .carelink-mobile-figma-state.json
 

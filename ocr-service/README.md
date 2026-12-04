@@ -27,6 +27,6 @@ py -3.12 -m venv .venv-gpu
 
 The first OCR request downloads the PaddleOCR model and can take longer than later requests. Check the service with `http://localhost:8001/health`.
 
-Do not log uploaded files or extracted medical text. This prototype uses CPU inference and does not send documents to Gemini or another hosted AI model. Use synthetic reports for development. If a real report is used for a private test, redact names, IC/passport numbers, patient IDs, dates of birth, addresses, phone numbers, email addresses, barcodes, QR codes, signatures, and unrelated third-party details first.
+Do not log uploaded files or extracted medical text. Inference runs locally (CPU by default, or NVIDIA GPU when `.venv-gpu` is installed) and does not send documents to Gemini or another hosted AI model. Use synthetic reports for development. If a real report is used for a private test, redact names, IC/passport numbers, patient IDs, dates of birth, addresses, phone numbers, email addresses, barcodes, QR codes, signatures, and unrelated third-party details first.
 
 The Spring Boot backend applies proof-of-concept structural validation after OCR. Synthetic documents marked `SAMPLE`, `DEMO`, or `NOT FOR CLINICAL USE` are supported. See `docs/poc_medical_document_validation.md` for the accepted fields and safe test templates.

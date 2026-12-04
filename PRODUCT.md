@@ -49,7 +49,6 @@ The whole visit lives in one place, and AI triage starts it. The symptom chatbot
 ## Evidence on Hand
 
 - Logo asset (above).
-- Symptom triage dataset: `docs/symptom_triage_dataset.csv` and `.jsonl`.
 - Demo health report image: `carelink_demo_health_report_1.png`.
 - FYP proposal and report PDFs in the repo root define the functional requirements (P-FR numbers).
 - No real testimonials, clinic partners, usage numbers or pricing exist. Do not invent them.
