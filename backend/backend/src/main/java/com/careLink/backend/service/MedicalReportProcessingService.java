@@ -7,14 +7,17 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
 import java.util.regex.Matcher;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -33,47 +36,55 @@ public class MedicalReportProcessingService {
     private static final Pattern NOT_PROVIDER_NAME = Pattern.compile(
             "(?i)@|\\d{5}|\\b(fax|tel|email|report|refer|verified|rev)\\b");
 
-    private record Source(String filename, String contentType, String objectPath) {}
-
     private final MedicalReportRepository reports;
-    private final MedicalReportStorageService storage;
     private final OcrProcessor ocr;
     private final MedicalDocumentValidator validator;
     private final MedicalDataExtractor extractor;
     private final TransactionTemplate transactions;
+    private final Executor executor;
 
-    public MedicalReportProcessingService(MedicalReportRepository reports, MedicalReportStorageService storage,
-            OcrProcessor ocr, MedicalDocumentValidator validator, MedicalDataExtractor extractor,
-            TransactionTemplate transactions) {
+    public MedicalReportProcessingService(MedicalReportRepository reports, OcrProcessor ocr,
+            MedicalDocumentValidator validator, MedicalDataExtractor extractor, TransactionTemplate transactions,
+            @Qualifier("medicalReportExecutor") Executor executor) {
         this.reports = reports;
-        this.storage = storage;
         this.ocr = ocr;
         this.validator = validator;
         this.extractor = extractor;
         this.transactions = transactions;
+        this.executor = executor;
     }
 
-    /** OCR runs outside a transaction: it can take minutes and the database pool is small. */
-    @Async("medicalReportExecutor")
-    public void process(UUID reportId, String requestedTitle, String requestedProvider,
-            LocalDate requestedDate, String requestedCategory) {
-        Source source = transactions.execute(status -> reports.findById(reportId)
-                .filter(report -> PROCESSING.equals(report.getProcessingStatus()))
-                .map(report -> new Source(report.getOriginalFilename(), report.getContentType(), report.getObjectPath()))
-                .orElse(null));
-        if (source == null) return;
-        Consumer<MedicalReport> outcome;
-        try {
-            outcome = read(source, requestedTitle, requestedProvider, requestedDate, requestedCategory);
-        } catch (Exception exception) {
-            log.warn("OCR failed for medical report {}: {}", reportId, exception.getClass().getSimpleName());
-            outcome = report -> fail(report, "OCR could not finish reading this document. Try a clear, well-lit image of one page.");
-        }
-        Consumer<MedicalReport> finish = outcome;
-        // Reload the report: the patient may have deleted it while OCR was running.
-        transactions.executeWithoutResult(status -> reports.findById(reportId)
-                .filter(report -> PROCESSING.equals(report.getProcessingStatus()))
-                .ifPresent(finish));
+    /**
+     * Starts OCR on the uploaded bytes straight away, so it runs while the file is still being stored
+     * instead of waiting for the upload and then downloading the same file back.
+     */
+    public CompletableFuture<OcrProcessor.Result> startReading(String filename, String contentType, byte[] content) {
+        return CompletableFuture.supplyAsync(() -> ocr.extract(filename, contentType, content), executor);
+    }
+
+    /**
+     * Saves the OCR outcome once both OCR and the upload's transaction have finished. It runs on the OCR executor,
+     * never in the committing request, and outside a transaction while OCR runs: the database pool is small.
+     */
+    public void process(UUID reportId, CompletableFuture<OcrProcessor.Result> reading, String requestedTitle,
+            String requestedProvider, LocalDate requestedDate, String requestedCategory) {
+        reading.whenCompleteAsync((result, error) -> {
+            Consumer<MedicalReport> outcome;
+            try {
+                if (error != null) throw error;
+                outcome = read(result, requestedTitle, requestedProvider, requestedDate, requestedCategory);
+            } catch (Throwable exception) {
+                Throwable cause = exception instanceof CompletionException && exception.getCause() != null
+                        ? exception.getCause() : exception;
+                log.warn("OCR failed for medical report {}: {}", reportId, cause.getClass().getSimpleName());
+                outcome = report -> fail(report, "OCR could not finish reading this document. Try a clear, well-lit image of one page.");
+            }
+            Consumer<MedicalReport> finish = outcome;
+            // Reload the report: the patient may have deleted it while OCR was running.
+            transactions.executeWithoutResult(status -> reports.findById(reportId)
+                    .filter(report -> PROCESSING.equals(report.getProcessingStatus()))
+                    .ifPresent(finish));
+        }, executor);
     }
 
     /** OCR work does not survive a restart, so reports left processing would otherwise poll forever. */
@@ -88,9 +99,8 @@ public class MedicalReportProcessingService {
         }
     }
 
-    private Consumer<MedicalReport> read(Source source, String requestedTitle, String requestedProvider,
+    private Consumer<MedicalReport> read(OcrProcessor.Result result, String requestedTitle, String requestedProvider,
             LocalDate requestedDate, String requestedCategory) {
-        OcrProcessor.Result result = ocr.extract(source.filename(), source.contentType(), storage.download(source.objectPath()));
         String category = valueOr(requestedCategory, inferCategory(result.text()));
         MedicalDocumentValidator.ValidationResult validation = validator.validate(category, result.text());
         if (!validation.accepted()) return report -> fail(report, validation.message());

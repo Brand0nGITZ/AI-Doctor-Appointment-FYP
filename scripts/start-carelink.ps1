@@ -131,6 +131,11 @@ $env:ANDROID_SDK_ROOT = $androidSdk
 # OCR service
 $ocrDirectory = Join-Path $root "ocr-service"
 $ocrPython = Join-Path $ocrDirectory ".venv\Scripts\python.exe"
+# The GPU environment (ocr-service\README.md) reads a report several times faster.
+$ocrGpuPython = Join-Path $ocrDirectory ".venv-gpu\Scripts\python.exe"
+if (Test-Path -LiteralPath $ocrGpuPython) {
+    $ocrPython = $ocrGpuPython
+}
 if (Test-Port 8001) {
     Write-Host "[RUNNING] OCR service on http://127.0.0.1:8001" -ForegroundColor Yellow
 } elseif (-not (Test-Path -LiteralPath $ocrPython)) {

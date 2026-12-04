@@ -5,8 +5,10 @@ import com.careLink.backend.entity.*;
 import com.careLink.backend.exception.ApiException;
 import com.careLink.backend.repository.*;
 import com.careLink.backend.security.ClinicPrincipal;
+import java.io.IOException;
 import java.time.LocalDate;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,16 +60,26 @@ public class MedicalReportService {
         String originalName = Optional.ofNullable(file.getOriginalFilename()).filter(name -> !name.isBlank())
                 .orElse("medical-report");
         String contentType = storage.validateAndGetContentType(file);
-        String path = storage.upload(principal.uid(), file);
         String initialCategory = valueOr(category, "Other");
         String initialProvider = valueOr(provider, "Detecting clinic or laboratory…");
         LocalDate initialDate = reportDate == null ? LocalDate.now() : reportDate;
         String initialTitle = valueOr(title, filenameTitle(originalName));
         validateMetadata(initialTitle, initialProvider, initialDate, initialCategory);
+        // OCR reads the bytes while the file is stored, instead of after storing and downloading it again.
+        CompletableFuture<OcrProcessor.Result> reading = processing.startReading(originalName, contentType, bytes(file));
+        String path = storage.upload(principal.uid(), file);
         MedicalReport report = reports.save(new MedicalReport(patient, initialTitle, initialProvider, initialDate, initialCategory,
                 originalName, contentType, file.getSize(), path));
-        processAfterCommit(report.getId(), title, provider, reportDate, category);
+        processAfterCommit(report.getId(), reading, title, provider, reportDate, category);
         return MedicalReportResponse.from(report);
+    }
+
+    private byte[] bytes(MultipartFile file) {
+        try {
+            return file.getBytes();
+        } catch (IOException exception) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "The medical report file could not be read.");
+        }
     }
 
     @Transactional
@@ -173,9 +185,9 @@ public class MedicalReportService {
         return value.matches("[<>]?\\d+(?:\\.\\d+)?");
     }
 
-    private void processAfterCommit(UUID reportId, String title, String provider,
-            LocalDate reportDate, String category) {
-        Runnable task = () -> processing.process(reportId, title, provider, reportDate, category);
+    private void processAfterCommit(UUID reportId, CompletableFuture<OcrProcessor.Result> reading, String title,
+            String provider, LocalDate reportDate, String category) {
+        Runnable task = () -> processing.process(reportId, reading, title, provider, reportDate, category);
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             task.run();
             return;

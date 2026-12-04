@@ -16,9 +16,19 @@ ALLOWED_TYPES = {"application/pdf", "image/jpeg", "image/png"}
 app = FastAPI(title="CareLink PaddleOCR service", version="0.1.0")
 
 
+def _device() -> str:
+    """Use the NVIDIA GPU when the GPU build of Paddle is installed and a GPU is present, otherwise the CPU."""
+    configured = os.getenv("OCR_DEVICE")
+    if configured:
+        return configured
+    import paddle
+    return "gpu:0" if paddle.device.is_compiled_with_cuda() and paddle.device.cuda.device_count() > 0 else "cpu"
+
+
 @lru_cache(maxsize=1)
 def model() -> PaddleOCR:
     return PaddleOCR(
+        device=_device(),
         text_detection_model_name=os.getenv("OCR_DETECTION_MODEL", "PP-OCRv5_mobile_det"),
         text_recognition_model_name=os.getenv("OCR_RECOGNITION_MODEL", "en_PP-OCRv5_mobile_rec"),
         use_doc_orientation_classify=False,

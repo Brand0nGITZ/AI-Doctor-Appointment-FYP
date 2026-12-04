@@ -712,7 +712,8 @@ class _ReportUploadedScreenState extends State<ReportUploadedScreen> {
   }
 
   void _pollAgain() {
-    _pollTimer = Timer(const Duration(seconds: 2), _refresh);
+    // OCR finishes in a few seconds, so a long gap here is most of the wait.
+    _pollTimer = Timer(const Duration(seconds: 1), _refresh);
   }
 
   void _leaveRemovedReport() {
